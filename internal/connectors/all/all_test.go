@@ -38,6 +38,8 @@ func TestRegister(t *testing.T) {
 		{connectors.Salesforce, "api"},
 		{connectors.Freshdesk, "api"},
 		{connectors.Postgres, "api"},
+		{connectors.LinkedIn, "api"},
+		{connectors.LinkedInPages, "api"},
 		{connectors.Kubernetes, "api"},
 		{connectors.AWS, "api"},
 		{connectors.Azure, "api"},
@@ -94,7 +96,8 @@ var signIns = []connectors.Kind{
 	connectors.Jira, connectors.Confluence,
 	connectors.GoogleDocs, connectors.GoogleSheets, connectors.GoogleSlides, connectors.GoogleCalendar, connectors.GoogleMeet, connectors.Gmail,
 	connectors.Outlook, connectors.OutlookCalendar,
-	connectors.Salesforce, connectors.Kubernetes, connectors.AWS, connectors.Azure, connectors.GCP,
+	connectors.Salesforce, connectors.LinkedIn, connectors.LinkedInPages,
+	connectors.Kubernetes, connectors.AWS, connectors.Azure, connectors.GCP,
 }
 
 // checkSignIn checks a kind people sign in to says how to set it up. A chat

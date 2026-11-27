@@ -11,6 +11,7 @@ and opens a pull or merge request for a person to review. And it works in the
 business's other services through typed tools: **Jira**, **Confluence**,
 **Trello**, **Google Docs, Sheets, Slides, Calendar and Meet**, **Gmail**,
 **Outlook Mail and Calendar**, **HubSpot**, **Salesforce**, **Freshdesk**,
+**LinkedIn** (as a person or a company page),
 **PostgreSQL**, **Kubernetes**, **AWS**, **Azure** and **Google Cloud**. It
 searches the web with **Brave Search**.
 

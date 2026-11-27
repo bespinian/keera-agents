@@ -2,10 +2,12 @@ package oauth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
@@ -37,6 +39,11 @@ type AccountsConfig struct {
 	// token, as a Kubernetes cluster or AWS STS take one from an identity
 	// provider they trust.
 	IDToken bool
+	// KeepAccess keeps a sign-in that comes without a refresh token, as
+	// LinkedIn gives some apps none: the access token is sealed in place of
+	// the refresh token and used until it runs out. Then the person signs in
+	// again.
+	KeepAccess bool
 }
 
 func NewAccounts(c AccountsConfig) Accounts { return Accounts{c: c} }
@@ -67,13 +74,16 @@ func (s Accounts) Exchange(ctx context.Context, conn connectors.Connection, redi
 	if err != nil {
 		return connectors.Grant{}, Describe(s.c.Service, err)
 	}
-	if tok.Refresh == "" {
+	if tok.Refresh == "" && !s.c.KeepAccess {
 		return connectors.Grant{}, fmt.Errorf("no refresh token came from %s, so agents could not keep working as you; "+
 			"check the app may keep access, and try again", s.c.Service)
 	}
 	g, err := s.grant(tok)
 	if err != nil {
 		return g, err
+	}
+	if g.Refresh == "" {
+		g.Refresh = hold(g)
 	}
 	g.Account = Email(tok.IDToken)
 	if g.Account == "" && s.c.Who != nil {
@@ -84,6 +94,12 @@ func (s Accounts) Exchange(ctx context.Context, conn connectors.Connection, redi
 }
 
 func (s Accounts) Refresh(ctx context.Context, conn connectors.Connection, refresh string) (connectors.Grant, error) {
+	if access, expiry, ok := unhold(refresh); ok && s.c.KeepAccess {
+		if !time.Now().Before(expiry) {
+			return connectors.Grant{}, fmt.Errorf("the %s sign-in has run out", s.c.Service)
+		}
+		return connectors.Grant{Access: access, Expiry: expiry}, nil
+	}
 	app, err := s.c.App(conn)
 	if err != nil {
 		return connectors.Grant{}, err
@@ -121,6 +137,33 @@ func (s Accounts) CheckClient(ctx context.Context, conn connectors.Connection) e
 		return fmt.Errorf("%w; check the OAuth client's ID and secret", Describe(s.c.Service, err))
 	}
 	return nil
+}
+
+// heldPrefix marks an access token kept in place of a refresh token.
+// Refresh tokens are opaque, and none starts with it.
+const heldPrefix = "keera-access:"
+
+type held struct {
+	Access string `json:"a"`
+	Expiry int64  `json:"e"`
+}
+
+func hold(g connectors.Grant) string {
+	b, _ := json.Marshal(held{Access: g.Access, Expiry: g.Expiry.Unix()})
+	return heldPrefix + string(b)
+}
+
+func unhold(refresh string) (string, time.Time, bool) {
+	rest, ok := strings.CutPrefix(refresh, heldPrefix)
+	if !ok {
+		return "", time.Time{}, false
+	}
+	var h held
+	if err := json.Unmarshal([]byte(rest), &h); err != nil || h.Access == "" {
+		// A broken one has run out as surely as an old one.
+		return "", time.Time{}, true
+	}
+	return h.Access, time.Unix(h.Expiry, 0), true
 }
 
 // ErrNoToken is a call on a connector people sign in to that is for nobody.

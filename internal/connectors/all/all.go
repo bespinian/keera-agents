@@ -22,6 +22,8 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/hubspot"
 	"github.com/bespinian/keera-agents/internal/connectors/jira"
 	"github.com/bespinian/keera-agents/internal/connectors/kubernetes"
+	"github.com/bespinian/keera-agents/internal/connectors/linkedin"
+	"github.com/bespinian/keera-agents/internal/connectors/linkedinpages"
 	"github.com/bespinian/keera-agents/internal/connectors/onedrive"
 	"github.com/bespinian/keera-agents/internal/connectors/outlook"
 	"github.com/bespinian/keera-agents/internal/connectors/outlookcalendar"
@@ -52,6 +54,7 @@ func adapters(opts connectors.Options) []connectors.Adapter {
 		gdocs.New(opts), gsheets.New(opts), gslides.New(opts), gcalendar.New(opts), gmeet.New(opts), gmail.New(opts),
 		outlook.New(opts), outlookcalendar.New(opts),
 		hubspot.New(opts), salesforce.New(opts), freshdesk.New(opts), postgres.New(opts),
+		linkedin.New(opts), linkedinpages.New(opts),
 		kubernetes.New(opts), aws.New(opts), azure.New(opts), gcp.New(opts),
 		brave.New(opts),
 	}
