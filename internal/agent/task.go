@@ -130,6 +130,15 @@ func (c *conversation) trim() bool {
 			changed = true
 		}
 	}
+	// Images take much of the context: those of tools are kept only for
+	// the last calls.
+	for i := range c.msgs {
+		if m := &c.msgs[i]; m.fromTools && i < last && len(m.Images) > 0 {
+			m.Images = nil
+			m.Content = "[The images of these tool results were left out to fit the model's context]"
+			changed = true
+		}
+	}
 	return changed
 }
 
@@ -191,7 +200,7 @@ func (r *runner) work(ctx context.Context, task protocol.Task, ev *eventSink) (s
 			ev.add(protocol.EventMessage, truncate(text, protocol.MaxEventText), nil)
 			last = text
 		}
-		if err := runCalls(ctx, tools, msg.ToolCalls, conv, ev); err != nil {
+		if err := runCalls(ctx, tools, msg.ToolCalls, conv, ev, textOnly); err != nil {
 			return last, err
 		}
 	}
@@ -200,8 +209,10 @@ func (r *runner) work(ctx context.Context, task protocol.Task, ev *eventSink) (s
 }
 
 // runCalls runs the model's tool calls in order and adds their results to
-// the conversation.
-func runCalls(ctx context.Context, tools *toolbox, calls []toolCall, conv *conversation, ev *eventSink) error {
+// the conversation. A tool message carries only text, so the images the
+// tools return follow, in a message of their own.
+func runCalls(ctx context.Context, tools *toolbox, calls []toolCall, conv *conversation, ev *eventSink, textOnly bool) error {
+	var seen []string
 	for _, tc := range calls {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -210,16 +221,52 @@ func runCalls(ctx context.Context, tools *toolbox, calls []toolCall, conv *conve
 		ev.add(protocol.EventToolCall, tools.summary(name, tc.Function.Arguments), map[string]any{
 			"tool": name, "call_id": tc.ID, "arguments": truncate(tc.Function.Arguments, 2<<10),
 		})
-		out, failed := tools.call(ctx, name, tc.Function.Arguments)
-		if strings.TrimSpace(out) == "" {
+		out, images, failed := tools.call(ctx, name, tc.Function.Arguments)
+		if strings.TrimSpace(out) == "" && len(images) == 0 {
 			out = "(no output)"
+		}
+		if len(images) > 0 {
+			out = strings.TrimSpace(out + "\n" + imagesNote(len(images), textOnly))
+			if !textOnly {
+				seen = append(seen, images...)
+			}
 		}
 		ev.add(protocol.EventToolResult, truncate(out, 500), map[string]any{
 			"tool": name, "call_id": tc.ID, "is_error": failed,
 		})
 		conv.msgs = append(conv.msgs, message{Role: "tool", ToolCallID: tc.ID, Content: out})
 	}
+	if len(seen) > 0 {
+		conv.msgs = append(conv.msgs, message{
+			Role: "user", Content: "[The images from the tool results above]", Images: seen, fromTools: true,
+		})
+	}
 	return nil
+}
+
+// imagesNote tells the model where a tool's images are, or that it cannot
+// see them.
+func imagesNote(n int, textOnly bool) string {
+	what := "the image"
+	if n > 1 {
+		what = fmt.Sprintf("the %d images", n)
+	}
+	if textOnly {
+		return "[" + strings.ToUpper(what[:1]) + what[1:] + " left out: this model reads text only, so you cannot see images]"
+	}
+	return "[You see " + what + " in the next message]"
+}
+
+// toolImages keeps the images a model API accepts, so one bad image does
+// not fail the model's call.
+func toolImages(images []string) []string {
+	var out []string
+	for _, img := range images {
+		if protocol.ToolImage(img) && len(out) < protocol.MaxImages {
+			out = append(out, img)
+		}
+	}
+	return out
 }
 
 // step makes one model call. A 401 means the key was replaced, so it fetches
@@ -281,17 +328,17 @@ func (r *runner) addRemoteTools(b *toolbox, boot protocol.Bootstrap, session, to
 			name:        spec.Name,
 			description: spec.Description,
 			parameters:  spec.Parameters,
-			run: func(ctx context.Context, args json.RawMessage) (string, error) {
+			see: func(ctx context.Context, args json.RawMessage) (string, []string, error) {
 				ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 				defer cancel()
 				res, err := r.cp.tool(ctx, tools, spec.Name, args)
 				if err != nil {
-					return "", err
+					return "", nil, err
 				}
 				if res.IsError {
-					return "", errors.New(res.Content)
+					return "", nil, errors.New(res.Content)
 				}
-				return res.Content, nil
+				return res.Content, toolImages(res.Images), nil
 			},
 		})
 	}
@@ -301,7 +348,7 @@ func (r *runner) addRemoteTools(b *toolbox, boot protocol.Bootstrap, session, to
 				name:        mcpToolName(conn.client.alias, t.Name),
 				description: truncate("["+conn.client.alias+"] "+t.Description, 1024),
 				parameters:  t.InputSchema,
-				run: func(ctx context.Context, args json.RawMessage) (string, error) {
+				see: func(ctx context.Context, args json.RawMessage) (string, []string, error) {
 					return conn.client.call(ctx, session, t.Name, args)
 				},
 			})

@@ -29,6 +29,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -353,7 +354,33 @@ type ToolSpec struct {
 // ToolResult is what the model sees.
 type ToolResult struct {
 	Content string `json:"content"`
-	IsError bool   `json:"is_error,omitempty"`
+	// Images are data URLs, such as a stored picture an agent reads, which
+	// a model that reads images sees after the tool's results.
+	Images  []string `json:"images,omitempty"`
+	IsError bool     `json:"is_error,omitempty"`
+}
+
+// MaxImageBytes bounds an image a tool returns. As a data URL, a third
+// larger, it stays within every model API's limit.
+const MaxImageBytes = 3 << 20
+
+// ImageURL is an image as a data URL, or "" when it is not one every model
+// API reads, or larger than MaxImageBytes.
+func ImageURL(mime string, data []byte) string {
+	if len(data) == 0 || len(data) > MaxImageBytes {
+		return ""
+	}
+	url := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+	if !slices.ContainsFunc(imagePrefixes, func(p string) bool { return strings.HasPrefix(url, p) }) {
+		return ""
+	}
+	return url
+}
+
+// ToolImage reports whether url is an image a tool may return: a data URL
+// that ImageURL could have made.
+func ToolImage(url string) bool {
+	return len(url) <= base64.StdEncoding.EncodedLen(MaxImageBytes)+32 && validImage(url)
 }
 
 // MaxToolResult bounds a tool's answer, so one answer cannot fill the

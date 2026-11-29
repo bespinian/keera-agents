@@ -25,6 +25,9 @@ type message struct {
 	Images     []string   `json:"-"`
 	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+	// fromTools marks a message with the images tools returned, which may
+	// be left out to fit the model's context.
+	fromTools bool
 }
 
 type contentPart struct {

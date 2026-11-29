@@ -17,15 +17,15 @@ func TestAPanickingToolTellsTheModel(t *testing.T) {
 	b.add(tool{name: "boom", run: func(context.Context, json.RawMessage) (string, error) {
 		panic("nil map")
 	}})
-	out, failed := b.call(context.Background(), "boom", `{}`)
+	out, _, failed := b.call(context.Background(), "boom", `{}`)
 	if !failed || !strings.Contains(out, "crashed: nil map") {
 		t.Errorf("call = %q, %v", out, failed)
 	}
-	if out, failed := b.call(context.Background(), "boom", `{bad`); !failed ||
+	if out, _, failed := b.call(context.Background(), "boom", `{bad`); !failed ||
 		!strings.Contains(out, "not valid JSON") {
 		t.Errorf("bad arguments = %q", out)
 	}
-	if out, _ := b.call(context.Background(), "nope", `{}`); !strings.Contains(out, "no tool") {
+	if out, _, _ := b.call(context.Background(), "nope", `{}`); !strings.Contains(out, "no tool") {
 		t.Errorf("unknown tool = %q", out)
 	}
 }
@@ -81,11 +81,24 @@ func TestReadSSEReplySkipsOtherMessages(t *testing.T) {
 	}
 }
 
-func TestToolResultText(t *testing.T) {
-	got, isError := toolResultText(json.RawMessage(`{"content":[{"type":"text","text":"a"},` +
-		`{"type":"image","mimeType":"image/png","data":"..."}],"isError":true}`))
-	if got != "a\n[image image/png omitted]" || !isError {
-		t.Errorf("toolResultText = %q, %v", got, isError)
+func TestToolResult(t *testing.T) {
+	got, images, isError := toolResult(json.RawMessage(`{"content":[{"type":"text","text":"a"},` +
+		`{"type":"image","mimeType":"image/png","data":"..."},` +
+		`{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="}],"isError":true}`))
+	if got != "a\n[image image/png omitted]" || !isError || len(images) != 1 || images[0] != "data:image/png;base64,iVBORw0KGgo=" {
+		t.Errorf("toolResult = %q, %v, %v", got, images, isError)
+	}
+}
+
+func TestMCPContent(t *testing.T) {
+	got := mcpContent("Quittung.jpg", []string{"data:image/png;base64,iVBORw0KGgo="}, false)
+	if len(got) != 2 || got[0]["text"] != "Quittung.jpg" || got[1]["type"] != "image" ||
+		got[1]["mimeType"] != "image/png" || got[1]["data"] != "iVBORw0KGgo=" {
+		t.Errorf("content = %v", got)
+	}
+	got = mcpContent("Quittung.jpg", []string{"data:image/png;base64,iVBORw0KGgo="}, true)
+	if len(got) != 1 || !strings.Contains(got[0]["text"], "left out") {
+		t.Errorf("text only = %v", got)
 	}
 }
 
@@ -95,7 +108,7 @@ func TestMCPResultSaysItWasCut(t *testing.T) {
 	long, _ := json.Marshal(map[string]any{"content": []map[string]string{
 		{"type": "text", "text": strings.Repeat("a", protocol.MaxToolResult+1)},
 	}})
-	got, _ := toolResultText(long)
+	got, _, _ := toolResult(long)
 	if len(got) > protocol.MaxToolResult || !strings.Contains(got, "Ask for less") {
 		t.Fatalf("cut to %d bytes, ending %q", len(got), got[len(got)-80:])
 	}
@@ -127,7 +140,7 @@ func TestMCPReconnectsAForgottenSession(t *testing.T) {
 	if err := c.initialize(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	out, err := c.call(context.Background(), "", "t", json.RawMessage(`{}`))
+	out, _, err := c.call(context.Background(), "", "t", json.RawMessage(`{}`))
 	if err != nil || out != "ok" || inits != 2 {
 		t.Errorf("call = %q, %v after %d initializations", out, err, inits)
 	}

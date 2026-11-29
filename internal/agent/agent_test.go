@@ -35,6 +35,8 @@ type fakeControlPlane struct {
 	finished   chan protocol.Finish
 	// finishFails is how many finishes to refuse with 503 first.
 	finishFails int
+	// toolImages are returned with every platform tool's result.
+	toolImages []string
 }
 
 func newFakeControlPlane(t *testing.T) *fakeControlPlane {
@@ -81,7 +83,7 @@ func newFakeControlPlane(t *testing.T) *fakeControlPlane {
 			call := platformCall{Path: r.URL.Path}
 			_ = json.NewDecoder(r.Body).Decode(&call.Args)
 			f.toolCalls = append(f.toolCalls, call)
-			_ = json.NewEncoder(w).Encode(protocol.ToolResult{Content: "posted to #general"})
+			_ = json.NewEncoder(w).Encode(protocol.ToolResult{Content: "posted to #general", Images: f.toolImages})
 		default:
 			http.NotFound(w, r)
 		}
@@ -754,6 +756,68 @@ func TestLeavesImagesOutForATextOnlyModel(t *testing.T) {
 	if strings.Contains(req.Raw, "image_url") || !strings.HasPrefix(req.Body.Messages[1].Content,
 		"[1 image left out here: this model reads text only]") {
 		t.Errorf("request = %s", req.Raw)
+	}
+}
+
+func TestShowsTheModelTheImagesToolsReturn(t *testing.T) {
+	const img = "data:image/png;base64,iVBORw0KGgo="
+	for _, textOnly := range []bool{false, true} {
+		cp := newFakeControlPlane(t)
+		cp.toolImages = []string{img, "data:image/tiff;base64,AAAA"}
+		gw := newFakeGateway(t, func(n int, _ gwRequest) (int, string) {
+			if n == 0 {
+				return 200, callTools([2]string{"files_read", `{}`}, [2]string{"files_read", `{}`})
+			}
+			return 200, answer("A receipt.")
+		})
+		boot := baseBoot(gw)
+		boot.Agent.TextOnly = textOnly
+		boot.Tools = []protocol.ToolSpec{{Name: "files_read", Description: "Read a file."}}
+		cp.setBoot(func(b *protocol.Bootstrap) { *b = boot })
+		cp.push(protocol.Task{ID: "tsk_1", Prompt: "What is in Quittung.jpg?"})
+		startRunner(t, cp)
+		cp.wait(t)
+
+		msgs := gw.requests()[1].Body.Messages
+		roles := []string{}
+		for _, m := range msgs {
+			roles = append(roles, m.Role)
+		}
+		tool := msgs[3].Content
+		switch {
+		case textOnly:
+			// The image a model API refuses is left out too.
+			if strings.Join(roles, " ") != "system user assistant tool tool" ||
+				tool != "posted to #general\n[The image left out: this model reads text only, so you cannot see images]" {
+				t.Errorf("text only: %v, %q", roles, tool)
+			}
+		default:
+			// A tool message carries only text: the images of both calls
+			// follow the results, in one message.
+			last := msgs[len(msgs)-1]
+			if strings.Join(roles, " ") != "system user assistant tool tool user" ||
+				tool != "posted to #general\n[You see the image in the next message]" ||
+				len(last.Images) != 2 || last.Images[0] != img {
+				t.Errorf("roles %v, tool %q, last %+v", roles, tool, last)
+			}
+		}
+	}
+}
+
+func TestTrimLeavesOutEarlierToolImages(t *testing.T) {
+	conv := &conversation{msgs: []message{
+		{Role: "system"},
+		{Role: "user"},
+		{Role: "tool", Content: "a"},
+		{Role: "user", Images: []string{"x"}, fromTools: true},
+		{Role: "tool", Content: "b"},
+		{Role: "user", Images: []string{"y"}, fromTools: true},
+	}}
+	if !conv.trim() {
+		t.Fatal("nothing trimmed")
+	}
+	if len(conv.msgs[3].Images) != 0 || !strings.Contains(conv.msgs[3].Content, "left out") || len(conv.msgs[5].Images) != 1 {
+		t.Errorf("msgs = %+v", conv.msgs)
 	}
 }
 

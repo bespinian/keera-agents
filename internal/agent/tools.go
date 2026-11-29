@@ -20,6 +20,9 @@ type tool struct {
 	// summary is the panel's line for a call, such as "shell: ls -la".
 	summary func(args json.RawMessage) string
 	run     func(ctx context.Context, args json.RawMessage) (string, error)
+	// see, set instead of run, also returns images for the model to see,
+	// as data URLs.
+	see func(ctx context.Context, args json.RawMessage) (string, []string, error)
 }
 
 // toolbox is the tools of one task, in the order the model sees them.
@@ -77,31 +80,37 @@ func (b *toolbox) defs() []toolDef {
 	return defs
 }
 
-// call runs a tool and always returns text for the model. A tool that fails
-// or panics says so in the text; the task goes on.
-func (b *toolbox) call(ctx context.Context, name, args string) (out string, failed bool) {
+// call runs a tool and always returns text for the model, and the images
+// it returns. A tool that fails or panics says so in the text; the task goes
+// on.
+func (b *toolbox) call(ctx context.Context, name, args string) (out string, images []string, failed bool) {
 	t, ok := b.tools[name]
 	if !ok {
-		return fmt.Sprintf("error: there is no tool %q", name), true
+		return fmt.Sprintf("error: there is no tool %q", name), nil, true
 	}
 	raw := json.RawMessage(args)
 	if s := strings.TrimSpace(args); s == "" || s == "null" {
 		raw = json.RawMessage(`{}`)
 	}
 	if !json.Valid(raw) {
-		return "error: the arguments are not valid JSON: " + truncate(args, 200), true
+		return "error: the arguments are not valid JSON: " + truncate(args, 200), nil, true
 	}
 	defer func() {
 		if r := recover(); r != nil {
 			b.log.Error("agent: a tool panicked", "tool", name, "panic", r, "stack", string(debug.Stack()))
-			out, failed = fmt.Sprintf("error: the tool %s crashed: %v", name, r), true
+			out, images, failed = fmt.Sprintf("error: the tool %s crashed: %v", name, r), nil, true
 		}
 	}()
-	res, err := t.run(ctx, raw)
-	if err != nil {
-		return "error: " + err.Error(), true
+	var err error
+	if t.see != nil {
+		out, images, err = t.see(ctx, raw)
+	} else {
+		out, err = t.run(ctx, raw)
 	}
-	return res, false
+	if err != nil {
+		return "error: " + err.Error(), nil, true
+	}
+	return out, images, false
 }
 
 func (b *toolbox) summary(name, args string) string {

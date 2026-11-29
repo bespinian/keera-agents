@@ -128,11 +128,8 @@ func (r *runner) mcpMethod(ctx context.Context, msg rpcMessage) (any, error) {
 		if err := json.Unmarshal(raw, &p); err != nil || p.Name == "" {
 			return nil, &rpcError{Code: -32602, Message: "tools/call needs a name"}
 		}
-		text, isError := r.bridgeTools().call(ctx, p.Name, string(p.Arguments))
-		return map[string]any{
-			"content": []map[string]string{{"type": "text", "text": text}},
-			"isError": isError,
-		}, nil
+		text, images, isError := r.bridgeTools().call(ctx, p.Name, string(p.Arguments))
+		return map[string]any{"content": mcpContent(text, images, r.snapshot().Agent.TextOnly), "isError": isError}, nil
 	default:
 		return nil, &rpcError{Code: -32601, Message: "no method " + msg.Method}
 	}
@@ -161,4 +158,22 @@ func (r *runner) mcpTools() []bridgeTool {
 		})
 	}
 	return out
+}
+
+// mcpContent is a tool's result as MCP content: its text, then its images,
+// which a coding agent shows its model. A model that reads only text is
+// told they were left out.
+func mcpContent(text string, images []string, textOnly bool) []map[string]string {
+	if len(images) > 0 && textOnly {
+		text = strings.TrimSpace(text + "\n" + imagesNote(len(images), true))
+		images = nil
+	}
+	content := []map[string]string{{"type": "text", "text": text}}
+	for _, url := range images {
+		mime, data, ok := strings.Cut(strings.TrimPrefix(url, "data:"), ";base64,")
+		if ok {
+			content = append(content, map[string]string{"type": "image", "mimeType": mime, "data": data})
+		}
+	}
+	return content
 }

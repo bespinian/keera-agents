@@ -129,28 +129,30 @@ func (c *mcpClient) initialize(ctx context.Context) error {
 	return nil
 }
 
-// call runs a tool and turns its result into text for the model.
-func (c *mcpClient) call(ctx context.Context, taskID, name string, args json.RawMessage) (string, error) {
+// call runs a tool and turns its result into text and images for the
+// model.
+func (c *mcpClient) call(ctx context.Context, taskID, name string, args json.RawMessage) (string, []string, error) {
 	ctx, cancel := context.WithTimeout(ctx, mcpCallTimeout)
 	defer cancel()
 	raw, err := c.request(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, taskID, true)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	text, isError := toolResultText(raw)
+	text, images, isError := toolResult(raw)
 	if isError {
-		return "", errors.New(text)
+		return "", nil, errors.New(text)
 	}
-	return text, nil
+	return text, images, nil
 }
 
-// toolResultText turns a result into text, and says whether the server
-// reported it as an error.
-func toolResultText(raw json.RawMessage) (string, bool) {
+// toolResult turns a result into text and images, as data URLs, and says
+// whether the server reported it as an error.
+func toolResult(raw json.RawMessage) (string, []string, bool) {
 	var res struct {
 		Content []struct {
 			Type     string `json:"type"`
 			Text     string `json:"text"`
+			Data     string `json:"data"`
 			MimeType string `json:"mimeType"`
 			Resource struct {
 				URI  string `json:"uri"`
@@ -162,10 +164,18 @@ func toolResultText(raw json.RawMessage) (string, bool) {
 		IsError           bool            `json:"isError"`
 	}
 	if json.Unmarshal(raw, &res) != nil {
-		return protocol.CutResult(string(raw)), false
+		return protocol.CutResult(string(raw)), nil, false
 	}
 	var b strings.Builder
+	var images []string
 	for _, c := range res.Content {
+		if c.Type == "image" {
+			url := "data:" + c.MimeType + ";base64," + c.Data
+			if protocol.ToolImage(url) && len(images) < protocol.MaxImages {
+				images = append(images, url)
+				continue
+			}
+		}
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
@@ -187,7 +197,7 @@ func toolResultText(raw json.RawMessage) (string, bool) {
 	if b.Len() == 0 && len(res.StructuredContent) > 0 {
 		b.Write(res.StructuredContent)
 	}
-	return protocol.CutResult(b.String()), res.IsError
+	return protocol.CutResult(b.String()), images, res.IsError
 }
 
 func (c *mcpClient) notify(ctx context.Context, method string) error {
