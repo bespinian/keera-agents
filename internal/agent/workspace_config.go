@@ -74,6 +74,9 @@ func (r *runner) writeConfigs(ctx context.Context, starting bool) {
 			r.log.Warn("workspace: could not write a configuration file", "path", f.path, "error", err)
 		}
 	}
+	if err := r.syncSkills(ctx, workspaceSkillsDir(home), r.snapshot().Skills); err != nil {
+		r.log.Warn("workspace: could not write the skills for the coding agent", "error", err)
+	}
 	// Cline keeps its state in memory and writes the whole file on each
 	// change. Written while it runs, it could lose ours or we its.
 	if starting {

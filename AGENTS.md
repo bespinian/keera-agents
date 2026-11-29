@@ -29,6 +29,7 @@ calls its control API and never imports its code.
 | `internal/stream`          | Connections passed through HTTP, to a port inside a workspace.             |
 | `internal/dispatch`        | Tasks from chats, schedules, cards and folders; delivery; tools.           |
 | `internal/schedule`        | Cron expressions.                                                          |
+| `internal/skill`           | Skills in the Agent Skills format: SKILL.md, and zips of a skill's folder. |
 | `internal/connectors`      | The adapters, one package per service.                                     |
 | `internal/connectors/all`  | Registers every adapter.                                                   |
 | `internal/pdf`             | The text of a PDF, page by page, for agents reading files.                 |

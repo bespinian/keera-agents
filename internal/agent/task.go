@@ -315,6 +315,13 @@ func (r *runner) toolbox(boot protocol.Bootstrap, task protocol.Task) *toolbox {
 			b.add(webTool(r.web))
 		}
 	}
+	if len(boot.Skills) > 0 {
+		dir := ""
+		if slices.Contains(boot.Agent.Builtins, protocol.BuiltinShell) {
+			dir = agentSkillsDir(r.cfg.Workspace)
+		}
+		b.add(r.skillTool(boot.Skills, dir))
+	}
 	r.addRemoteTools(b, boot, task.ID, taskPath(task.ID, "tools"))
 	return b
 }
@@ -413,6 +420,7 @@ func (r *runner) systemPrompt(boot protocol.Bootstrap) string {
 	if s := strings.TrimSpace(a.Instructions); s != "" {
 		b.WriteString("\n## Your instructions\n\n" + s + "\n")
 	}
+	b.WriteString(skillsSection(boot.Skills))
 	if mem := r.ws.memory(); mem != "" {
 		b.WriteString("\n## Your memory (" + memoryFile + ")\n\n" + mem + "\n")
 	}

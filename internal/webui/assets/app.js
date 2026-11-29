@@ -31,6 +31,7 @@ import { tasksView, taskView } from "./views/tasks.js";
 import { schedulesView } from "./views/schedules.js";
 import { workspacesView } from "./views/workspaces.js";
 import { workspaceView } from "./views/workspace.js";
+import { skillsView, skillView } from "./views/skills.js";
 import { connectorsView, connectorView, catalogueView } from "./views/connectors.js";
 import { auditView } from "./views/audit.js";
 import { billingView, gatewayBilling } from "./views/billing.js";
@@ -111,6 +112,15 @@ const routes = [
     icon: "schedules",
     view: schedulesView,
     perOrg: "Schedules",
+  },
+  {
+    path: "/skills",
+    group: "Organisation",
+    label: "Skills",
+    icon: "skills",
+    view: skillsView,
+    perOrg: "Skills",
+    detail: { label: "Skill", view: skillView },
   },
   {
     path: "/connectors",

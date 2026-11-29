@@ -86,10 +86,15 @@ func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request, p Principa
 	if err != nil {
 		return err
 	}
+	skills, err := s.st.AgentSkills(r.Context(), a.ID)
+	if err != nil {
+		return err
+	}
 	return writeJSON(w, http.StatusOK, struct {
 		workspaceView
 		Bindings []store.Binding `json:"bindings"`
-	}{viewWorkspace(p, a), bindings})
+		Skills   []store.Skill   `json:"skills"`
+	}{viewWorkspace(p, a), bindings, skills})
 }
 
 // workspaceInput is what people set on a workspace: an agent's machine

@@ -154,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/v1/agents/{id}/logs", s.agentLogs)
 	route("POST /api/v1/agents/{id}/tasks", s.giveTask)
 	route("POST /api/v1/agents/{id}/bindings", s.createBinding)
+	route("PUT /api/v1/agents/{id}/skills", s.setAgentSkills)
 	route("DELETE /api/v1/bindings/{id}", s.deleteBinding)
 
 	// {id} is a workspace's id, or the name of one of the caller's own.
@@ -167,6 +168,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/v1/workspaces/{id}/logs", s.workspaceLogs)
 	route("GET /api/v1/workspaces/{id}/cost", s.workspaceCost)
 	route("POST /api/v1/workspaces/{id}/bindings", s.createWorkspaceBinding)
+	route("PUT /api/v1/workspaces/{id}/skills", s.setWorkspaceSkills)
 	route("POST /api/v1/workspaces/{id}/connect", s.connectWorkspace)
 
 	route("GET /api/v1/me/ssh-keys", s.listSSHKeys)
@@ -190,6 +192,14 @@ func (s *Server) Handler() http.Handler {
 	route("PATCH /api/v1/cards/{id}", s.updateCard)
 	route("DELETE /api/v1/cards/{id}", s.deleteCard)
 	route("POST /api/v1/cards/{id}/comments", s.addComment)
+
+	route("GET /api/v1/skills", s.listSkills)
+	route("POST /api/v1/skills", s.createSkill)
+	route("POST /api/v1/skills/parse", s.parseSkill)
+	route("GET /api/v1/skills/{id}", s.getSkill)
+	route("PATCH /api/v1/skills/{id}", s.updateSkill)
+	route("DELETE /api/v1/skills/{id}", s.deleteSkill)
+	route("GET /api/v1/skills/{id}/download", s.downloadSkill)
 
 	route("GET /api/v1/chat/agents", s.chatAgents)
 	route("POST /api/v1/chat/agents/{id}/messages", s.chatMessage)

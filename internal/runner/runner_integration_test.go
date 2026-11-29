@@ -781,3 +781,43 @@ func TestGitWorksOnlyDuringATaskAndOnlyForBoundRepositories(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAgentFetchesItsSkills(t *testing.T) {
+	tr := openTest(t)
+	a, token := tr.agent(t, "org_a", "scout", store.KindAgent, true)
+	_, other := tr.agent(t, "org_a", "writer", store.KindAgent, true)
+	k, err := tr.st.CreateSkill(tr.ctx, store.Skill{
+		ID: id.New("skl"), OrgID: "org_a", Name: "write-offers", Description: "Write offers.", Body: "# Offers",
+		Files: map[string]string{"references/prices.md": "# Prices"}, CreatedBy: "ada", CreatedByID: "usr_ada",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before protocol.Bootstrap
+	tr.do(t, "GET", protocol.BootstrapPath, token, nil, &before)
+	if err := tr.st.SetAgentSkills(tr.ctx, a.ID, []string{k.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The bootstrap lists it by name, and its version changes with it.
+	var b protocol.Bootstrap
+	if code := tr.do(t, "GET", protocol.BootstrapPath, token, nil, &b); code != http.StatusOK {
+		t.Fatalf("bootstrap = %d", code)
+	}
+	if len(b.Skills) != 1 || b.Skills[0].Name != "write-offers" || b.Skills[0].Description != "Write offers." ||
+		b.Skills[0].Version == "" || b.Version == before.Version {
+		t.Fatalf("skills = %+v, version %q, was %q", b.Skills, b.Version, before.Version)
+	}
+
+	var whole protocol.Skill
+	if code := tr.do(t, "GET", protocol.SkillPath+"/write-offers", token, nil, &whole); code != http.StatusOK {
+		t.Fatalf("skill = %d", code)
+	}
+	if whole.Body != "# Offers" || whole.Files["references/prices.md"] != "# Prices" || whole.Version != b.Skills[0].Version {
+		t.Fatalf("skill = %+v", whole)
+	}
+	// Another agent, not given it, cannot read it.
+	if code := tr.do(t, "GET", protocol.SkillPath+"/write-offers", other, nil, nil); code != http.StatusNotFound {
+		t.Fatalf("another agent's skill = %d", code)
+	}
+}

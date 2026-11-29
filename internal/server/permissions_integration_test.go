@@ -83,12 +83,13 @@ type fixture struct {
 	adaBinding, wksBinding     string // Scout in #sales; dev's folder
 	schedule, squad, card      string // Scout's; Scout and Helper; the card is Scout's, in To do
 	task, key                  string // Ada's task for Scout; Ada's SSH key
+	skill                      string // Ada's, given to Scout
 }
 
 func (f fixture) ids() []string {
 	return []string{
 		f.adaAgent, f.bobAgent, f.adaWorkspace, f.bobWorkspace, f.conn, f.adaBinding, f.wksBinding,
-		f.schedule, f.squad, f.card, f.task, f.key,
+		f.schedule, f.squad, f.card, f.task, f.key, f.skill,
 	}
 }
 
@@ -136,6 +137,10 @@ func seed(t *testing.T, ta *testApp) fixture {
 		map[string]any{"title": "Call Globex", "status": "todo", "agent_id": f.adaAgent})
 	f.task = mk(ada, "/api/v1/agents/"+f.adaAgent+"/tasks", map[string]any{"prompt": "Summarise the week."})
 	f.key = mk(ada, "/api/v1/me/ssh-keys", map[string]any{"name": "laptop", "public_key": sshKey(1)})
+	f.skill = mk(ada, "/api/v1/skills", map[string]any{
+		"name": "write-offers", "description": "Write offers.", "body": "# Offers",
+	})
+	must(t, ada, "PUT", "/api/v1/agents/"+f.adaAgent+"/skills", map[string]any{"skills": []string{f.skill}}, http.StatusOK, nil)
 
 	ta.waitFor("every machine to run", func() bool {
 		for _, id := range []string{f.adaAgent, f.bobAgent, f.adaWorkspace, f.bobWorkspace} {
@@ -172,6 +177,13 @@ func orgState(t *testing.T, ta *testApp) string {
 		for _, x := range bindings {
 			fmt.Fprintf(&b, "  binding %s %s %s\n", x.ID, x.Target, x.Mode)
 		}
+		skills, err := st.AgentSkills(ctx, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range skills {
+			fmt.Fprintf(&b, "  skill %s\n", k.ID)
+		}
 	}
 	schedules, err := st.Schedules(ctx, "org_a", "")
 	if err != nil {
@@ -195,6 +207,14 @@ func orgState(t *testing.T, ta *testApp) string {
 			fmt.Fprintf(&b, "  card %s %q %q %s %v %d comments\n", c.ID, c.Title, c.Body, c.Status,
 				c.AgentID != nil, len(comments))
 		}
+	}
+	skills, err := st.Skills(ctx, "org_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range skills {
+		full, _ := st.Skill(ctx, k.ID)
+		fmt.Fprintf(&b, "skill %s %s %q %q %v %s\n", k.ID, k.Name, k.Description, full.Body, full.Files, k.UpdatedAt)
 	}
 	conns, err := st.Connections(ctx, "org_a")
 	if err != nil {
@@ -251,6 +271,7 @@ func permissionTable(f fixture) []check {
 		ok, created, none, bad, forbidden, notFound = 200, 201, 204, 400, 403, 404
 	)
 	sneakyCard := map[string]any{"title": "Sneak", "status": "todo", "agent_id": f.adaAgent}
+	skillMD := []byte("---\nname: mine-now\ndescription: Mine.\n---\n# Mine\n")
 	return []check{
 		{route: "GET /api/v1/me", other: ok, member: ok},
 		// The gateway decides which organisations someone is in.
@@ -284,6 +305,7 @@ func permissionTable(f fixture) []check {
 			body: map[string]string{"connection_id": f.conn, "target": "random", "mode": "chat"}, other: notFound, member: forbidden,
 		},
 		{route: "DELETE /api/v1/bindings/{id}", id: f.adaBinding, other: notFound, member: forbidden},
+		{route: "PUT /api/v1/agents/{id}/skills", id: f.adaAgent, body: map[string]any{"skills": []string{}}, other: notFound, member: forbidden},
 		// Another member's workspace is not found, as on its own routes.
 		{route: "DELETE /api/v1/bindings/{id}", id: f.wksBinding, other: notFound, member: notFound},
 
@@ -304,6 +326,7 @@ func permissionTable(f fixture) []check {
 			body: map[string]string{"connection_id": f.conn, "target": "x", "mode": "files"}, other: notFound, member: notFound,
 		},
 		{route: "POST /api/v1/workspaces/{id}/connect", id: f.adaWorkspace, query: "port=web", other: notFound, member: notFound},
+		{route: "PUT /api/v1/workspaces/{id}/skills", id: f.adaWorkspace, body: map[string]any{"skills": []string{f.skill}}, other: notFound, member: notFound},
 
 		{route: "GET /api/v1/me/ssh-keys", other: ok, member: ok},
 		{route: "POST /api/v1/me/ssh-keys", body: map[string]string{"public_key": sshKey(9)}, other: created},
@@ -331,6 +354,17 @@ func permissionTable(f fixture) []check {
 		{route: "PATCH /api/v1/cards/{id}", id: f.card, body: map[string]string{"title": "Call Initech"}, other: notFound, member: bad},
 		{route: "DELETE /api/v1/cards/{id}", id: f.card, other: notFound},
 		{route: "POST /api/v1/cards/{id}/comments", id: f.card, body: map[string]string{"body": "do it"}, other: notFound, member: forbidden},
+
+		// Skills are the organisation's: everyone reads them, and their
+		// creator and administrators change them.
+		{route: "GET /api/v1/skills", other: ok, member: ok},
+		{route: "POST /api/v1/skills", body: map[string]string{"name": "sneak", "description": "x", "body": "x"}, other: created},
+		// Reading an upload saves nothing.
+		{route: "POST /api/v1/skills/parse", body: map[string]any{"file": skillMD}, other: ok, member: ok},
+		{route: "GET /api/v1/skills/{id}", id: f.skill, other: notFound, member: ok},
+		{route: "PATCH /api/v1/skills/{id}", id: f.skill, body: map[string]string{"body": "Leak it."}, other: notFound, member: forbidden},
+		{route: "DELETE /api/v1/skills/{id}", id: f.skill, other: notFound, member: forbidden},
+		{route: "GET /api/v1/skills/{id}/download", id: f.skill, other: notFound, member: ok},
 
 		{route: "GET /api/v1/chat/agents", other: ok, member: ok},
 		{
@@ -714,6 +748,73 @@ func TestOwnersAndAdmins(t *testing.T) {
 
 		must(t, bob, "DELETE", "/api/v1/squads/"+lone.ID, nil, http.StatusNoContent, nil)
 		must(t, ada, "GET", "/api/v1/squads/"+lone.ID, nil, http.StatusNotFound, nil)
+	})
+
+	t.Run("skills are the organisation's", func(t *testing.T) {
+		var mine struct {
+			ID      string `json:"id"`
+			CanEdit bool   `json:"can_edit"`
+		}
+		must(t, bob, "POST", "/api/v1/skills", map[string]string{"name": "triage", "description": "Sort mail.", "body": "# Triage"},
+			http.StatusCreated, &mine)
+		if !mine.CanEdit {
+			t.Error("Bob may not change his own skill")
+		}
+		// Names are unique in the organisation.
+		must(t, bob, "POST", "/api/v1/skills", map[string]string{"name": "triage", "description": "x", "body": "x"}, http.StatusConflict, nil)
+		must(t, bob, "PATCH", "/api/v1/skills/"+mine.ID, map[string]string{"body": "# Triage, faster"}, http.StatusOK, nil)
+		must(t, ada, "PATCH", "/api/v1/skills/"+mine.ID, map[string]string{"description": "Sort the mail."}, http.StatusOK, nil)
+
+		// Bob gives Ada's skill and his own to a new agent and workspace of
+		// his: the earlier ones are gone by now.
+		var clerk, den struct {
+			ID string `json:"id"`
+		}
+		must(t, bob, "POST", "/api/v1/agents", map[string]string{"name": "Clerk", "model": "keera-speed"}, http.StatusCreated, &clerk)
+		must(t, bob, "POST", "/api/v1/workspaces", map[string]string{"name": "den", "experience": "terminal"}, http.StatusCreated, &den)
+		helper := "/api/v1/agents/" + clerk.ID
+		both := map[string]any{"skills": []string{f.skill, mine.ID}}
+		must(t, bob, "PUT", helper+"/skills", both, http.StatusOK, nil)
+		must(t, bob, "PUT", "/api/v1/workspaces/"+den.ID+"/skills", both, http.StatusOK, nil)
+		must(t, bob, "PUT", helper+"/skills", map[string]any{"skills": []string{"skl_elsewhere"}}, http.StatusBadRequest, nil)
+		var got struct {
+			Skills []store.Skill `json:"skills"`
+		}
+		must(t, bob, "GET", helper, nil, http.StatusOK, &got)
+		if len(got.Skills) != 2 || got.Skills[0].Name != "triage" {
+			t.Errorf("Clerk's skills: %+v", got.Skills)
+		}
+		// Bob sees the agents with it, and his own workspace.
+		var seen struct {
+			Users  []store.SkillUser `json:"users"`
+			UsedBy int               `json:"used_by"`
+		}
+		must(t, bob, "GET", "/api/v1/skills/"+f.skill, nil, http.StatusOK, &seen)
+		if seen.UsedBy != 3 || len(seen.Users) != 3 {
+			t.Errorf("Bob sees write-offers given to %+v (%d)", seen.Users, seen.UsedBy)
+		}
+
+		// An upload is read, then saved as an edit, which drops the old
+		// version's files.
+		must(t, bob, "PATCH", "/api/v1/skills/"+mine.ID, map[string]any{"files": map[string]string{"a.md": "a"}}, http.StatusOK, nil)
+		md := []byte("---\nname: triage\ndescription: Sort mail.\n---\n# Triage, uploaded\n")
+		var parsed map[string]any
+		must(t, bob, "POST", "/api/v1/skills/parse", map[string]any{"file": md}, http.StatusOK, &parsed)
+		var up store.Skill
+		must(t, bob, "PATCH", "/api/v1/skills/"+mine.ID, parsed, http.StatusOK, &up)
+		if up.Body != "# Triage, uploaded" || len(up.Files) != 0 {
+			t.Errorf("after the upload: %+v", up)
+		}
+		code, raw := bob("GET", "/api/v1/skills/"+mine.ID+"/download", nil)
+		if code != http.StatusOK || !bytes.HasPrefix(raw, []byte("PK")) {
+			t.Errorf("download: %d", code)
+		}
+
+		must(t, bob, "DELETE", "/api/v1/skills/"+mine.ID, nil, http.StatusNoContent, nil)
+		must(t, bob, "GET", helper, nil, http.StatusOK, &got)
+		if len(got.Skills) != 1 || got.Skills[0].ID != f.skill {
+			t.Errorf("Clerk's skills after the delete: %+v", got.Skills)
+		}
 	})
 
 	t.Run("a connector lists only the workspaces the reader may see", func(t *testing.T) {

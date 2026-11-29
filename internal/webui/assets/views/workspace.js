@@ -22,6 +22,7 @@ import {
 import { agentStatePill, isUp, workspacePath, detailTabs, settingsCard, machineText, EXPERIENCES } from "../common.js";
 import { noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
+import { skillsTab } from "./skills.js";
 import { logPane } from "./logs.js";
 import { workspaceForm, connectSteps } from "./workspaces.js";
 import { agentCostCard } from "./billing.js";
@@ -54,6 +55,7 @@ export async function workspaceView(ctx) {
     [
       { value: "overview", label: "Overview", view: overviewTab },
       { value: "settings", label: "Settings", view: settingsTab },
+      { value: "skills", label: "Skills", count: (w.skills || []).length, view: skillsTab },
       { value: "connectors", label: "Connectors", count: (w.bindings || []).length, view: bindingsTab },
       { value: "logs", label: "Logs", view: logPane },
     ],

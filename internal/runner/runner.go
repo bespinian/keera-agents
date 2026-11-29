@@ -70,6 +70,7 @@ func (rn *Runner) Handler() http.Handler {
 	mux.HandleFunc("POST "+protocol.TaskPath+"/{id}/tools/{name}", rn.auth(rn.tool))
 	mux.HandleFunc(protocol.GitPath+"/{binding}/{path...}", rn.auth(rn.git))
 	mux.HandleFunc("POST "+protocol.WorkspaceToolPath+"/{name}", rn.auth(rn.workspaceTool))
+	mux.HandleFunc("GET "+protocol.SkillPath+"/{name}", rn.auth(rn.skill))
 	return mux
 }
 
@@ -130,6 +131,10 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 	if err != nil {
 		return protocol.Bootstrap{}, err
 	}
+	skills, err := rn.st.AgentSkills(ctx, a.ID)
+	if err != nil {
+		return protocol.Bootstrap{}, err
+	}
 	b := protocol.Bootstrap{
 		Agent: protocol.Agent{
 			ID: a.ID, Name: a.Name, Instructions: a.Instructions, Model: a.Model,
@@ -139,6 +144,9 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 		Gateway:   protocol.GatewayInfo{BaseURL: rn.opts.GatewayURL + gateway.ModelPrefix},
 		Tools:     tools,
 		Connected: conn,
+	}
+	for _, k := range skills {
+		b.Skills = append(b.Skills, protocol.SkillRef{Name: k.Name, Description: k.Description, Version: k.Version()})
 	}
 	if cat, err := rn.gw.Catalog(ctx, a.OrgID, a.ProjectID); err == nil {
 		if m, ok := cat.Model(a.Model); ok {
@@ -164,6 +172,24 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 	}
 	b.Version = version(b, a.GatewayKeyID)
 	return b, nil
+}
+
+// skill answers one of the agent's skills whole. The bootstrap lists them by
+// name only, so a prompt carries just what each is for.
+func (rn *Runner) skill(w http.ResponseWriter, r *http.Request, a store.Agent) {
+	k, err := rn.st.AgentSkill(r.Context(), a.ID, r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "this agent has no skill of that name")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "could not read the skill")
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.Skill{
+		SkillRef: protocol.SkillRef{Name: k.Name, Description: k.Description, Version: k.Version()},
+		Body:     k.Body, Files: k.Files,
+	})
 }
 
 func (rn *Runner) workspaceInfo(ctx context.Context, a store.Agent) (*protocol.WorkspaceInfo, error) {

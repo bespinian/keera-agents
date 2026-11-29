@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,8 @@ type runner struct {
 	boot   protocol.Bootstrap
 	bootAt time.Time
 	mcp    []mcpConn
+	// skills are the skills fetched whole, by name.
+	skills map[string]protocol.Skill
 
 	// Timings, shortened by tests.
 	wait         time.Duration
@@ -234,9 +237,21 @@ func (r *runner) refresh(ctx context.Context) error {
 	r.mu.Lock()
 	r.mcp = conns
 	r.mu.Unlock()
+
+	// An agent's shell finds its skills' files on disk; a workspace's
+	// coding agent finds them where writeConfigs puts them.
+	if boot.Workspace == nil {
+		var skills []protocol.SkillRef
+		if slices.Contains(boot.Agent.Builtins, protocol.BuiltinShell) {
+			skills = boot.Skills
+		}
+		if err := r.syncSkills(ctx, agentSkillsDir(r.cfg.Workspace), skills); err != nil {
+			r.log.Warn("agent: could not write its skills to disk", "error", err)
+		}
+	}
 	r.log.Info("agent: bootstrapped", "name", boot.Agent.Name, "model", boot.Agent.Model,
 		"version", boot.Version, "builtins", boot.Agent.Builtins, "platform_tools", len(boot.Tools),
-		"mcp_servers", len(conns))
+		"mcp_servers", len(conns), "skills", len(boot.Skills))
 	return nil
 }
 

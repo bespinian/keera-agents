@@ -37,6 +37,11 @@ export function connectorPath(id) {
   return `/connectors/${encodeURIComponent(id)}`;
 }
 
+/** skillPath is a skill's screen. */
+export function skillPath(id) {
+  return `/skills/${encodeURIComponent(id)}`;
+}
+
 /** workspacePath is a workspace's screen, or one of its tabs. */
 export function workspacePath(id, tab) {
   return `/workspaces/${encodeURIComponent(id)}` + (tab ? `/${tab}` : "");

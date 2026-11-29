@@ -194,6 +194,8 @@ export const icons = {
     "M11 8.5V7.5A2.5 2.5 0 0 1 13.5 5h6A2.5 2.5 0 0 1 22 7.5v5a2.5 2.5 0 0 1-2.5 2.5H16.5" +
     "M16.5 5V2.5M15 9.5h.01M19 9.5h.01",
   tasks: "M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9",
+  // A light bulb: know-how an agent switches on when a task needs it.
+  skills: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.74V17h8v-2.26A7 7 0 0 0 12 2z",
   schedules: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2",
   // A power plug: a connector plugs a service in.
   connections: "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z",

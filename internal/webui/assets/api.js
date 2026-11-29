@@ -78,6 +78,7 @@ async function request(method, path, body, { raw, signal } = {}) {
 const get = (path, opts) => request("GET", path, undefined, opts);
 const post = (path, body = {}) => request("POST", path, body);
 const patch = (path, body) => request("PATCH", path, body);
+const put = (path, body) => request("PUT", path, body);
 const del = (path) => request("DELETE", path);
 
 function query(params) {
@@ -129,6 +130,9 @@ export const api = {
   giveTask: (id, prompt) => post(V1 + path`/agents/${id}/tasks`, { prompt }),
 
   addBinding: (agentID, body) => post(V1 + path`/agents/${agentID}/bindings`, body),
+  // Gives an agent or a workspace exactly these skills, by id.
+  setAgentSkills: (id, skills) => put(V1 + path`/agents/${id}/skills`, { skills }),
+  setWorkspaceSkills: (id, skills) => put(V1 + path`/workspaces/${id}/skills`, { skills }),
   addWorkspaceBinding: (id, body) => post(V1 + path`/workspaces/${id}/bindings`, body),
   deleteBinding: (id) => del(V1 + path`/bindings/${id}`),
 
@@ -150,6 +154,17 @@ export const api = {
   updateCard: (id, body) => patch(V1 + path`/cards/${id}`, body),
   deleteCard: (id) => del(V1 + path`/cards/${id}`),
   comment: (id, body) => post(V1 + path`/cards/${id}/comments`, { body }),
+
+  skills: () => get(V1 + "/skills"),
+  skill: (id) => get(V1 + path`/skills/${id}`),
+  createSkill: (body) => post(V1 + "/skills", body),
+  updateSkill: (id, body) => patch(V1 + path`/skills/${id}`, body),
+  deleteSkill: (id) => del(V1 + path`/skills/${id}`),
+  // file is a SKILL.md or a zip, as base64. It answers what the file holds,
+  // to save with createSkill or updateSkill.
+  parseSkill: (file) => post(V1 + "/skills/parse", { file }),
+  // A link, not a call: the browser downloads the zip.
+  skillDownloadURL: (id) => withOrg(V1 + path`/skills/${id}/download`),
 
   // params: agent_id, state, source, limit, before.
   tasks: (params) => get(V1 + "/tasks" + query(params)),

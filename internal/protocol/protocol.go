@@ -10,11 +10,13 @@
 //	POST /runtime/v1/tasks/{id}/events        what it did, as it goes
 //	POST /runtime/v1/tasks/{id}/finish        how the task ended
 //	POST /runtime/v1/tasks/{id}/tools/{name}  a platform tool, run by the control plane
+//	GET  /runtime/v1/skills/{name}            one of its skills, whole
 //	*    /runtime/v1/git/{binding}/...        git over HTTP to a repository it is bound to
 //	POST /runtime/v1/workspace/tools/{name}   a platform tool, for a workspace
 //
 // A workspace runs `keera-agents-runtime workspace` instead. It takes no tasks, so it
-// calls only the bootstrap, the git proxy and the workspace's tools route.
+// calls only the bootstrap, the skills, the git proxy and the workspace's
+// tools route.
 // It is the one container that is called: keera-agents dials its front on
 // FrontPort to pass its owner's connections through (see Stream).
 //
@@ -49,6 +51,8 @@ const (
 	// WorkspaceToolPath is followed by /{name}. The body is the tool's
 	// arguments.
 	WorkspaceToolPath = prefix + "/workspace/tools"
+	// SkillPath is followed by /{name}, a skill's name.
+	SkillPath = prefix + "/skills"
 
 	// MaxWait bounds a long poll for the next task.
 	MaxWait = 50 * time.Second
@@ -119,6 +123,9 @@ type Bootstrap struct {
 	// Connected lists what the agent is connected to, for its prompt: the
 	// tools' descriptions alone are easy to miss.
 	Connected []Connected `json:"connected,omitempty"`
+	// Skills are the skills it was given. The runtime fetches one whole
+	// from SkillPath when it needs it.
+	Skills []SkillRef `json:"skills,omitempty"`
 	// Workspace is set for a workspace only.
 	Workspace *WorkspaceInfo `json:"workspace,omitempty"`
 }

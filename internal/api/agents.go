@@ -145,6 +145,10 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request, p Principal) e
 	if err != nil {
 		return err
 	}
+	skills, err := s.st.AgentSkills(ctx, a.ID)
+	if err != nil {
+		return err
+	}
 	type stats struct {
 		LastTaskAt *time.Time `json:"last_task_at"`
 	}
@@ -152,10 +156,11 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request, p Principal) e
 		agentView
 		Bindings  []store.Binding `json:"bindings"`
 		Schedules []scheduleView  `json:"schedules"`
+		Skills    []store.Skill   `json:"skills"`
 		Stats     stats           `json:"stats"`
 	}{
 		agentView: viewAgent(p, a, l, len(bindings)),
-		Bindings:  bindings, Schedules: viewSchedules(schedules), Stats: stats{l.LastTaskAt},
+		Bindings:  bindings, Schedules: viewSchedules(schedules), Skills: skills, Stats: stats{l.LastTaskAt},
 	})
 }
 

@@ -57,6 +57,7 @@ import {
 } from "../common.js";
 import { agentForm, noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
+import { skillsTab } from "./skills.js";
 import { scheduleTable, openScheduleEditor } from "./schedules.js";
 import { taskList, giveTask } from "./tasks.js";
 import { logPane } from "./logs.js";
@@ -91,6 +92,7 @@ export async function agentView(ctx) {
     [
       { value: "overview", label: "Overview", view: overviewTab },
       { value: "settings", label: "Settings", view: settingsTab },
+      { value: "skills", label: "Skills", count: (agent.skills || []).length, view: skillsTab },
       { value: "connectors", label: "Connectors", count: (agent.bindings || []).length, view: bindingsTab },
       { value: "schedules", label: "Schedules", count: (agent.schedules || []).length, view: schedulesTab },
       { value: "tasks", label: "Tasks", view: (ctx) => h("div", {}, taskList(ctx, { agentID: ctx.param })) },
