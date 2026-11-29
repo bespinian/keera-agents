@@ -223,7 +223,7 @@ func podmanState(in podmanInspect) (State, string) {
 		// A stop looks like this. A crash with on-failure is restarted, so a
 		// container that stays down with these codes was stopped.
 		if s.ExitCode == 0 || s.ExitCode == exitSIGTERM || s.ExitCode == exitSIGKILL {
-			return Suspended, "stopped; its volume is kept"
+			return Suspended, "its files are kept"
 		}
 		detail := fmt.Sprintf("the runtime exited with status %d", s.ExitCode)
 		if s.Error != "" {

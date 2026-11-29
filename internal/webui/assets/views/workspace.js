@@ -28,6 +28,8 @@ import {
   machineText,
   EXPERIENCES,
   gatewayKeyLink,
+  stateNote,
+  workspaceState,
 } from "../common.js";
 import { noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
@@ -76,6 +78,7 @@ export async function workspaceView(ctx) {
 }
 
 function head(ctx, w) {
+  const state = workspaceState(w);
   const act = (action, done) => async () => {
     await api.workspaceAction(w.id, action);
     toast(`${w.name} ${done}`, "good");
@@ -117,9 +120,9 @@ function head(ctx, w) {
     ctx,
     ["/workspaces", "Workspaces"],
     [
-      agentStatePill(w.enabled === false ? "stopped" : w.state),
+      agentStatePill(state, w.state_detail),
       pill(EXPERIENCES[w.experience]?.name || w.experience),
-      w.state_detail ? h("span", { class: "faint small", style: { alignSelf: "center" } }, w.state_detail) : null,
+      stateNote(state, w.state_detail),
     ],
     h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, control, gatewayKeyLink(ctx, w), connect),
   );

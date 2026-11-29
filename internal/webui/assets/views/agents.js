@@ -28,7 +28,16 @@ import {
   agentIconPath,
   icon,
 } from "../ui.js";
-import { agentStatePill, agentPath, machineFold, fillModels, AGENT_STATES, BUILTINS, ACCESS } from "../common.js";
+import {
+  agentStatePill,
+  agentPath,
+  machineFold,
+  fillModels,
+  stateNote,
+  AGENT_STATES,
+  BUILTINS,
+  ACCESS,
+} from "../common.js";
 
 export async function agentsView(ctx) {
   const agents = (await api.agents()).data || [];
@@ -88,8 +97,8 @@ function agentTable(ctx, agents) {
           h(
             "div",
             { class: "stack" },
-            h("div", { class: "row-tight" }, agentStatePill(a.state)),
-            a.state === "failed" && a.state_detail ? h("div", { class: "faint small" }, a.state_detail) : null,
+            h("div", { class: "row-tight" }, agentStatePill(a.state, a.state_detail)),
+            stateNote(a.state, a.state_detail),
           ),
         sortKey: (a) => a.state,
       },

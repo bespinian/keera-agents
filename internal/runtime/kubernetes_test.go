@@ -352,7 +352,7 @@ func TestStatus(t *testing.T) {
 		{
 			"suspended",
 			`{"spec":{"replicas":0},"status":{"observedGeneration":3}}`,
-			"", Suspended, "suspended; its volume is kept",
+			"", Suspended, "its files are kept",
 		},
 		{
 			"a change not seen yet",

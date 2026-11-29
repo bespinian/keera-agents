@@ -430,7 +430,7 @@ func (k *Kubernetes) Status(ctx context.Context, agentID string) (Status, error)
 		return Status{}, err
 	}
 	if r := obj.Spec.Replicas; r != nil && *r == 0 {
-		return Status{State: Suspended, Detail: "suspended; its volume is kept"}, nil
+		return Status{State: Suspended, Detail: "its files are kept"}, nil
 	}
 	// After a change, the old pod may still be ready until the controller has
 	// seen the new spec and replaced it.

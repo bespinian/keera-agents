@@ -55,6 +55,7 @@ import {
   settingsCard,
   machineText,
   gatewayKeyLink,
+  stateNote,
 } from "../common.js";
 import { agentForm, noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
@@ -167,16 +168,14 @@ function head(ctx, agent) {
     ctx,
     ["/agents", "Agents"],
     [
-      agentStatePill(agent.state),
+      agentStatePill(agent.state, agent.state_detail),
       agent.running_task_id
         ? link(ctx, taskPath(agent.running_task_id), [h("span", { class: "blip" }), "Working on a task"], {
             class: "pill pill-accent pill-button",
           })
         : null,
       agent.queued ? pill(`${num(agent.queued)} queued`) : null,
-      agent.state_detail
-        ? h("span", { class: "faint small", style: { alignSelf: "center" } }, agent.state_detail)
-        : null,
+      stateNote(agent.state, agent.state_detail),
     ],
     h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, controls),
   );

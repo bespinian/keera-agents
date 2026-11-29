@@ -126,9 +126,29 @@ export const AGENT_STATES = {
   failed: ["Failed", "bad"],
 };
 
-export function agentStatePill(state) {
+/** agentStatePill is a machine's state, with what its driver said about it
+ *  on hover. */
+export function agentStatePill(state, detail) {
   const [label, tone] = AGENT_STATES[state] || [state || "Unknown", ""];
-  return pill(label, tone, { dot: true });
+  const el = pill(label, tone, { dot: true });
+  if (detail) el.title = detail;
+  return el;
+}
+
+/** workspaceState is a workspace's state as the panel shows it: one that is
+ *  turned off is stopped, whatever its machine still does. */
+export function workspaceState(w) {
+  return w.enabled === false ? "stopped" : w.state;
+}
+
+/** stateNote is the driver's detail as text beside the pill, only when it
+ *  tells something to act on: why a machine failed, or why it is slow to
+ *  start. Otherwise the pill's tooltip has it. "starting" is what the
+ *  drivers say while all is well (internal/runtime). */
+export function stateNote(state, detail) {
+  const worth = state === "failed" || (state === "starting" && detail !== "starting");
+  if (!detail || !worth) return null;
+  return h("span", { class: "faint small", style: { alignSelf: "center" } }, detail);
 }
 
 /** isUp reports whether an agent's machine runs or is on its way. */

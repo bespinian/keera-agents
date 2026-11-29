@@ -23,7 +23,16 @@ import {
   confirm,
   modeTiles,
 } from "../ui.js";
-import { agentStatePill, workspacePath, machineFold, fillModels, EXPERIENCES, shellArg } from "../common.js";
+import {
+  agentStatePill,
+  workspacePath,
+  workspaceState,
+  stateNote,
+  machineFold,
+  fillModels,
+  EXPERIENCES,
+  shellArg,
+} from "../common.js";
 import { noRuntime } from "./agents.js";
 import { codeBlock } from "../markdown.js";
 
@@ -72,8 +81,14 @@ function workspaceTable(ctx, workspaces, all) {
       {
         label: "State",
         shrink: true,
-        cell: (w) => h("div", { class: "row-tight" }, agentStatePill(w.enabled === false ? "stopped" : w.state)),
-        sortKey: (w) => w.state,
+        cell: (w) =>
+          h(
+            "div",
+            { class: "stack" },
+            h("div", { class: "row-tight" }, agentStatePill(workspaceState(w), w.state_detail)),
+            stateNote(workspaceState(w), w.state_detail),
+          ),
+        sortKey: workspaceState,
       },
       all
         ? {
