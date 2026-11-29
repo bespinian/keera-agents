@@ -72,9 +72,9 @@ func New(version string) *Registry {
 		folderChecks: counter("keera_agents_folder_checks_total",
 			"Checks of watched folders for new files.", "kind", "outcome"),
 		gatewayCalls: counter("keera_agents_gateway_calls_total",
-			"Calls to Keera Gateway's control API: ok, 4xx, 5xx, unreachable, or error for an answer it could not read.", "op", "outcome"),
+			"Calls to Keera Gateway: ok, 4xx, 5xx, unreachable, or error for an answer it could not read.", "op", "outcome"),
 		gatewayTime: histogram("keera_agents_gateway_call_duration_seconds",
-			"How long a call to Keera Gateway's control API took.", callBuckets, "op", "outcome"),
+			"How long a call to Keera Gateway took.", callBuckets, "op", "outcome"),
 		rounds: histogram("keera_agents_background_round_duration_seconds",
 			"How long one round of the periodic work took, on the replica that ran it.", callBuckets),
 	}
@@ -141,7 +141,7 @@ func (r *Registry) FolderCheck(kind, outcome string) {
 	}
 }
 
-// GatewayCall records one call to the gateway's control API.
+// GatewayCall records one call to the gateway, to its control or model API.
 func (r *Registry) GatewayCall(op, outcome string, d time.Duration) {
 	if r == nil {
 		return

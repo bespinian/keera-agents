@@ -68,7 +68,7 @@ func (app App) key() string {
 	return web.Fingerprint(app.Tenant, app.ClientID, app.Secret, app.Scope)
 }
 
-// Auth gets app-only tokens from Microsoft Entra.
+// Auth gets tokens from Microsoft Entra: an app's own, or a person's.
 type Auth struct {
 	hc    *http.Client
 	login string

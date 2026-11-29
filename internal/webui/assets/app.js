@@ -660,7 +660,6 @@ function orgItems() {
  *  it, the whole panel starts again. */
 async function changeOrg(id) {
   if (state.me.unrestricted) {
-    noteRecent(id);
     leaveDetail();
     await setOrg(id);
     return renderRoute();
@@ -757,9 +756,10 @@ async function loadOrg() {
   await loadSetup();
 }
 
-/** setOrg changes the organisation an operator views and redraws the
- *  sidebar. The caller then draws the screen. */
+/** setOrg changes the organisation an operator views, notes it among the
+ *  recent ones and redraws the sidebar. The caller then draws the screen. */
 async function setOrg(id) {
+  noteRecent(id);
   state.orgID = id || "";
   remember("keera.org", state.orgID || "all", { lasting: true });
   setApiOrg(state.orgID);

@@ -2164,9 +2164,6 @@ a.pill-button:hover {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .topbar .select {
-    max-width: 36vw;
-  }
   .grid-4 {
     grid-template-columns: 1fr;
   }

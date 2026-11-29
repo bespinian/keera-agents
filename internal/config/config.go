@@ -60,8 +60,7 @@ type Config struct {
 
 	// TaskTimeout ends a task that has run this long.
 	TaskTimeout time.Duration
-	// WatchInterval is how often watched Drive and OneDrive folders are
-	// checked for new files.
+	// WatchInterval is how often watched folders are checked for new files.
 	WatchInterval time.Duration
 
 	// Egress is where connectors may connect: never to loopback or the

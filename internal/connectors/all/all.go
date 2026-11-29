@@ -36,8 +36,8 @@ import (
 )
 
 // Register creates every adapter with opts and makes it available through
-// connectors.AdapterFor, ChatFor, FilesFor, CodeFor, APIFor, PerUserFor and
-// Descriptors. The server calls it once at start-up.
+// the lookups in package connectors, such as AdapterFor and ChatFor. The
+// server calls it once at start-up.
 func Register(opts connectors.Options) {
 	for _, a := range adapters(opts) {
 		connectors.Register(a)

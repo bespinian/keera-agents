@@ -206,7 +206,7 @@ export function chooseOrg(ctx, what) {
       "div",
       { class: "empty" },
       h("strong", {}, "Pick an organisation"),
-      `${what} belong to one organisation, but the switcher above shows all of them.`,
+      `${what} belong to one organisation. Pick one here or from the account menu.`,
       picker,
     ),
   );

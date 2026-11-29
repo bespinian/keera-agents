@@ -610,7 +610,11 @@ func (s *Server) setMachineEnabled(r *http.Request, p Principal, a store.Agent,
 	if err != nil {
 		return a, runtimeErr(err)
 	}
-	out, _ = s.st.Agent(r.Context(), a.ID)
+	// The fleet may have changed the row; without it, the one set above still
+	// holds what was asked.
+	if fresh, err := s.st.Agent(r.Context(), a.ID); err == nil {
+		out = fresh
+	}
 	return out, nil
 }
 
