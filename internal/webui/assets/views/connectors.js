@@ -27,7 +27,6 @@ import {
   fact,
   sectionHead,
   rowLink,
-  icon,
   date,
   secretField,
   isAdmin,
@@ -260,8 +259,8 @@ export async function connectorView(ctx) {
           () => api.checkConnection(c.id),
           () => ({ label: "Works", tone: "good", title: "The service accepted the credentials" }),
         ),
-        h("button", { class: "btn", onClick: () => openEditor(ctx, kinds, c) }, icon(icons.pencil), "Edit"),
-        h("button", { class: "btn btn-danger", onClick: () => deleteConnector(ctx, c) }, icon(icons.trash), "Delete"),
+        h("button", { class: "btn", onClick: () => openEditor(ctx, kinds, c) }, "Edit"),
+        h("button", { class: "btn btn-danger", onClick: () => deleteConnector(ctx, c) }, "Delete"),
       ]
     : [];
 

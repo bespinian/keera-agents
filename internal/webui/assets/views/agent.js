@@ -119,18 +119,18 @@ function head(ctx, agent) {
       controls.push(
         busyButton(
           { title: "Stop its machine. Its files and memory are kept." },
-          [icon(icons.stop), "Stop"],
+          "Stop",
           act("stop", "is stopping"),
         ),
         busyButton(
           { title: "Stop its machine and start it again" },
-          [icon(icons.restart), "Restart"],
+          "Restart",
           act("restart", "is restarting"),
         ),
       );
     } else {
       controls.push(
-        busyButton({ title: "Start its machine" }, [icon(icons.play), "Start"], act("start", "is starting")),
+        busyButton({ title: "Start its machine" }, "Start", act("start", "is starting")),
       );
     }
   }
@@ -148,7 +148,6 @@ function head(ctx, agent) {
           rel: "noopener",
           title: `Start a chat with ${agent.name} in Keera Chat`,
         },
-        icon(icons.chat),
         "Chat",
       ),
     );
@@ -158,7 +157,6 @@ function head(ctx, agent) {
       h(
         "button",
         { class: "btn", title: "Ask it to do something now", onClick: () => giveTask(ctx, { agent }) },
-        icon(icons.send),
         "Give a task",
       ),
     );
@@ -388,7 +386,6 @@ async function settingsTab(ctx, agent) {
                 },
               }),
           },
-          icon(icons.trash),
           "Delete agent",
         ),
       ),
@@ -432,7 +429,6 @@ function takeOverCard(ctx, agent) {
               ctx,
             }),
         },
-        icon(icons.person),
         "Take over",
       ),
     ),

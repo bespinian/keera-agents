@@ -6,7 +6,6 @@ import {
   h,
   pill,
   fact,
-  icon,
   icons,
   busyButton,
   detailHead,
@@ -90,10 +89,10 @@ function head(ctx, w) {
     w.enabled !== false && isUp(w.state)
       ? busyButton(
           { title: "Stop its machine. Your files are kept." },
-          [icon(icons.stop), "Stop"],
+          "Stop",
           act("stop", "is stopping"),
         )
-      : busyButton({ title: "Start its machine" }, [icon(icons.play), "Start"], act("start", "is starting"));
+      : busyButton({ title: "Start its machine" }, "Start", act("start", "is starting"));
   // Connecting wakes a suspended workspace, but not a stopped one. Only its
   // owner gets in.
   const awake = w.enabled !== false && (isUp(w.state) || w.state === "suspended");
@@ -112,7 +111,6 @@ function head(ctx, w) {
                 wide: true,
               }),
           },
-          icon(icons.terminal),
           "Connect",
         )
       : null;
@@ -200,7 +198,6 @@ async function settingsTab(ctx, w) {
                 },
               }),
           },
-          icon(icons.trash),
           "Delete workspace",
         ),
       ),
