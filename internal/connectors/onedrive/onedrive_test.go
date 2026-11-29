@@ -25,6 +25,7 @@ type fake struct {
 	content    map[string][]byte
 	puts       []put
 	deltaGone  bool
+	searches   []string
 }
 
 type put struct {
@@ -51,7 +52,11 @@ func newFake(t *testing.T) *fake {
 			"DOCX": `{"id":"DOCX","name":"Plan.docx","size":100,"file":{"mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}}`,
 			"XLSX": `{"id":"XLSX","name":"Budget.xlsx","size":4,"file":{"mimeType":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}}`,
 			"BIG":  `{"id":"BIG","name":"video.mp4","size":999999999,"file":{"mimeType":"video/mp4"}}`,
-			"SUB":  `{"id":"SUB","name":"Archive","folder":{"childCount":1}}`,
+			"SUB":  `{"id":"SUB","name":"Archive","folder":{"childCount":1},"parentReference":{"id":"ROOTID"}}`,
+			// Search finds these, in folders below SUB and beside it.
+			"ROOTID": `{"id":"ROOTID","name":"root","folder":{}}`,
+			"NESTED": `{"id":"NESTED","name":"2025","folder":{},"parentReference":{"id":"SUB"}}`,
+			"OTHER":  `{"id":"OTHER","name":"Private","folder":{},"parentReference":{"id":"ROOTID"}}`,
 		},
 		content: map[string][]byte{"TXT": []byte("hello"), "DOCX": docx(t), "XLSX": []byte("PK\x03\x04")},
 	}
@@ -111,6 +116,23 @@ func newFake(t *testing.T) *fake {
 			return
 		}
 		_, _ = w.Write([]byte(it))
+	}))
+	mux.HandleFunc("GET /v1.0/drives/{drive}/items/{id}/{op}", g(func(w http.ResponseWriter, r *http.Request) {
+		f.searches = append(f.searches, r.PathValue("id")+" "+r.PathValue("op"))
+		if r.PathValue("op") == "search(q='forbidden')" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"accessDenied","message":"Access denied"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"value":[
+			{"id":"DEEP","name":"Offerte.pdf","file":{"mimeType":"application/pdf"},"parentReference":{"id":"NESTED","driveId":"b!drive"}},
+			{"id":"SIDE","name":"Lohn.pdf","file":{"mimeType":"application/pdf"},"parentReference":{"id":"OTHER","driveId":"b!drive"}},
+			{"id":"TOP","name":"Notes.pdf","file":{"mimeType":"application/pdf"},"parentReference":{"id":"ROOTID","driveId":"B!DRIVE"}},
+			{"id":"ELSE","name":"Shared.pdf","file":{"mimeType":"application/pdf"},"parentReference":{"id":"X","driveId":"b!other"}},
+			{"id":"REMOTE","name":"Remote.pdf","remoteItem":{"id":"R"}},
+			{"id":"GONE","name":"Lost.pdf","file":{},"parentReference":{"id":"MISSING","driveId":"b!drive"}},
+			{"id":"BAD","name":"Bad.pdf","file":{},"parentReference":{"id":"../x","driveId":"b!drive"}}
+		]}`))
 	}))
 	mux.HandleFunc("GET /v1.0/drives/{drive}/items/{id}/content", g(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/download/"+r.PathValue("id"), http.StatusFound)
@@ -307,5 +329,43 @@ func TestPerUser(t *testing.T) {
 	u, err := a.SignInURL(user, "https://k/cb", "st", "ch")
 	if err != nil || !strings.Contains(u, "/login/tenant-1/oauth2/v2.0/authorize?") || !strings.Contains(u, "Files.ReadWrite.All") {
 		t.Errorf("SignInURL = %s, %v", u, err)
+	}
+}
+
+func TestSearch(t *testing.T) {
+	f := newFake(t)
+	a := f.adapter()
+	c := conn("pw", drive)
+	ids := func(files []connectors.File) string {
+		var out []string
+		for _, file := range files {
+			out = append(out, file.ID)
+		}
+		return strings.Join(out, ",")
+	}
+
+	// In a folder, only what is below it, however deep.
+	files, err := a.Search(context.Background(), c, "SUB", "O'Brien: offer/2025")
+	if err != nil || ids(files) != "DEEP" || files[0].Name != "Offerte.pdf" {
+		t.Errorf("SUB = %q, %v", ids(files), err)
+	}
+	if len(f.searches) != 1 || f.searches[0] != "SUB search(q='O''Brien offer 2025')" {
+		t.Errorf("searches = %q", f.searches)
+	}
+
+	// In the whole drive, everything in it, and nothing from elsewhere.
+	files, err = a.Search(context.Background(), c, "", "offer")
+	if err != nil || ids(files) != "DEEP,SIDE,TOP,GONE,BAD" {
+		t.Errorf("root = %q, %v", ids(files), err)
+	}
+
+	if _, err := a.Search(context.Background(), c, "SUB", " /: "); err == nil {
+		t.Error("empty query accepted")
+	}
+	if _, err := a.Search(context.Background(), c, "../x", "offer"); err == nil {
+		t.Error("bad folder accepted")
+	}
+	if _, err := a.Search(context.Background(), c, "", "forbidden"); err == nil || !strings.Contains(err.Error(), "Sites.Selected") {
+		t.Errorf("forbidden: %v", err)
 	}
 }

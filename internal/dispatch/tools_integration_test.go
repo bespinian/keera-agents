@@ -460,6 +460,91 @@ func TestFileToolsReachOnlyWhatTheTaskHasSeen(t *testing.T) {
 	read(task, mine.ID, "w_notes.txt", "ok")
 }
 
+// fakeSearch is a file store that can search: by name and content, in a
+// folder and the folders inside it.
+type fakeSearch struct{ *fakeFiles }
+
+const searchKind = "dispatchsearch"
+
+func (f fakeSearch) Descriptor() connectors.Descriptor {
+	return connectors.Descriptor{Kind: searchKind, Label: "Test Library"}
+}
+
+func (f fakeSearch) Search(_ context.Context, _ connectors.Connection, folder, query string) ([]connectors.File, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []connectors.File
+	var walk func(dir string)
+	walk = func(dir string) {
+		for _, file := range f.folders[dir] {
+			if strings.Contains(file.Name+" "+f.content[file.ID], query) {
+				out = append(out, file)
+			}
+			if file.Folder {
+				walk(file.ID)
+			}
+		}
+	}
+	walk(folder)
+	return out, nil
+}
+
+func TestFileSearchFindsWhatTheAgentMayRead(t *testing.T) {
+	e := setup(t)
+	connectors.Register(newFakeFiles())
+	search := fakeSearch{newFakeFiles()}
+	connectors.Register(search)
+	scout := e.agent(t, "org_a", "Scout", store.AccessOrg)
+	offer, err := os.ReadFile("../pdf/testdata/basic.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	search.put("lib", connectors.File{ID: "sub", Name: "2025", Folder: true}, "")
+	search.put("sub", connectors.File{ID: "offer", Name: "Offerte.pdf", MimeType: "application/pdf"}, string(offer))
+	search.put("other", connectors.File{ID: "salary", Name: "Lohn Offerte.pdf"}, "")
+	lib := e.bind(t, scout, e.conn(t, "org_a", searchKind, nil), "lib", store.ModeFiles)
+	box := e.bind(t, scout, e.conn(t, "org_a", filesKind, nil), "root", store.ModeFiles)
+
+	// Only a folder that can be searched is offered to files_search.
+	specs, _, err := e.d.Tools(e.ctx, scout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(specs, func(s protocol.ToolSpec) bool { return s.Name == "files_search" })
+	if i < 0 || !strings.Contains(specs[i].Description, lib.ID) || strings.Contains(specs[i].Description, box.ID) {
+		t.Fatalf("files_search: %+v", specs)
+	}
+
+	task := taskFor(scout, "usr_ada", "ada@example.ch")
+	find := func(folder, query, want string) string {
+		t.Helper()
+		return e.call(t, scout, task, "files_search", fmt.Sprintf(`{"folder":%q,"query":%q}`, folder, query), want)
+	}
+	read := func(pages, want string) string {
+		t.Helper()
+		return e.call(t, scout, task, "files_read", fmt.Sprintf(`{"folder":%q,"file_id":"offer","pages":%q}`, lib.ID, pages), want)
+	}
+	read("", "list the folder first")
+	find(lib.ID, " ", "give a query")
+	find(box.ID, "Offerte", "cannot be searched")
+	if got := find(lib.ID, "nothing like it", "ok"); !strings.HasPrefix(got, "Nothing found") {
+		t.Fatalf("no match: %q", got)
+	}
+	// What is found, in a folder inside, may be read; what is outside the
+	// folder is not found.
+	if got := find(lib.ID, "Offerte", "ok"); !strings.Contains(got, `"offer"`) || strings.Contains(got, "salary") {
+		t.Fatalf("found %s", got)
+	}
+	// A PDF is read as its text, page by page.
+	if got := read("", "ok"); !strings.Contains(got, "pages 1-2") || !strings.Contains(got, "--- Page 1 ---\nLetterhead AG, Bern\nGrüezi Zürich") {
+		t.Fatalf("read %q", got)
+	}
+	if got := read("2", "ok"); !strings.HasSuffix(got, "--- Page 2 ---\nOffert02\n") {
+		t.Fatalf("page 2: %q", got)
+	}
+	read("3", "has 2 pages")
+}
+
 func TestFilesReadLargeWordDocuments(t *testing.T) {
 	e := setup(t)
 	files := newFakeFiles()

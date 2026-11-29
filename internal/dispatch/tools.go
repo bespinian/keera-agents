@@ -75,7 +75,7 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 			},
 			protocol.ToolSpec{
 				Name: "files_read",
-				Description: "Read a file found with files_list, or named in your task, as text where " +
+				Description: "Read a file found with files_list or files_search, or named in your task, as text where " +
 					"possible, and an image as a picture you see. A PDF is read page by page; read a long one with pages. A PowerPoint presentation is read slide " +
 					"by slide, with its speaker notes; read a long one with slides. An Excel workbook is read sheet by " +
 					"sheet: each row is its number, then its cells' values from column A, separated by tabs. " +
@@ -98,6 +98,18 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 					"required":["folder","name","content"]}`),
 			},
 		)
+	}
+	if searchable := bindingList(bindings, "Folders you can search", isSearchable); searchable != "" {
+		tools = append(tools, protocol.ToolSpec{
+			Name: "files_search",
+			Description: "Search a folder, and the folders inside it, for files by name and by the words in them. " +
+				"Returns the best matches first, with links to them; read them with files_read. " +
+				"Try other words if nothing fits." + searchable,
+			Parameters: schema(`{"type":"object","properties":{
+				"folder":{"type":"string","description":"A folder id from the list."},
+				"query":{"type":"string","description":"Words the files hold or are named with."}},
+				"required":["folder","query"]}`),
+		})
 	}
 	tools = append(tools, modelTools(a, folders)...)
 	tools = append(tools, codeTools(bindings)...)
@@ -250,6 +262,14 @@ func isChannel(b store.Binding) bool {
 
 func isFolder(b store.Binding) bool { return b.Mode == store.ModeWatch || b.Mode == store.ModeFiles }
 
+func isSearchable(b store.Binding) bool {
+	if !isFolder(b) {
+		return false
+	}
+	_, ok := connectors.FileSearcherFor(connectors.Kind(b.Kind))
+	return ok
+}
+
 // toolArgs holds the arguments of every platform tool; each reads its own.
 type toolArgs struct {
 	Channel string `json:"channel"`
@@ -279,6 +299,7 @@ type toolArgs struct {
 	Draft     bool     `json:"draft"`
 	Model     string   `json:"model"`
 	Prompt    string   `json:"prompt"`
+	Query     string   `json:"query"`
 	Pages     string   `json:"pages"`
 	Slides    string   `json:"slides"`
 	Sheet     string   `json:"sheet"`
@@ -298,7 +319,7 @@ func decodeArgs(raw json.RawMessage) (toolArgs, error) {
 	for _, s := range []*string{
 		&in.Channel, &in.Text, &in.Status, &in.CardID, &in.Squad, in.Title, in.Body, in.Agent, &in.Folder,
 		&in.Subfolder, &in.FileID, &in.Name, &in.MimeType, &in.Repo, &in.Kind, &in.State, &in.Branch, &in.Base, &in.Model,
-		&in.Pages,
+		&in.Query, &in.Pages,
 	} {
 		if s != nil {
 			*s = strings.TrimSpace(*s)
@@ -390,6 +411,8 @@ func (d *Dispatcher) callTool(ctx context.Context, a store.Agent, t store.Task, 
 		out, err = d.toolFilesRead(ctx, a, t, in)
 	case "files_write":
 		out, err = d.toolFilesWrite(ctx, a, t, in)
+	case "files_search":
+		out, err = d.toolFilesSearch(ctx, a, t, in)
 	case "model_transcribe":
 		out, err = d.toolTranscribe(ctx, a, t, in)
 	case "model_ask":
@@ -898,6 +921,13 @@ func newGrants() *grants { return &grants{tasks: map[string]*taskGrants{}} }
 // every grant for every file listed.
 const pruneEvery = time.Hour
 
+// addFiles grants what a listing or a search found.
+func (g *grants) addFiles(taskID, bindingID string, files []connectors.File) {
+	for _, f := range files {
+		g.add(taskID, bindingID, f.ID)
+	}
+}
+
 func (g *grants) add(taskID, bindingID, id string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -960,9 +990,7 @@ func (d *Dispatcher) toolFilesList(ctx context.Context, a store.Agent, t store.T
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range files {
-		d.files.add(t.ID, b.ID, f.ID)
-	}
+	d.files.addFiles(t.ID, b.ID, files)
 	return files, nil
 }
 
@@ -1008,6 +1036,31 @@ func (d *Dispatcher) toolFilesRead(ctx context.Context, a store.Agent, t store.T
 		return nil, fmt.Errorf("%s is a Word document this file store cannot turn into text", f.Name)
 	}
 	return textPart(f, content, in.Part)
+}
+
+// toolFilesSearch searches a folder. What it finds may be read, as if the
+// agent had listed it.
+func (d *Dispatcher) toolFilesSearch(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	if in.Query == "" {
+		return nil, errors.New("give a query: words the files hold or are named with")
+	}
+	b, adapter, conn, err := d.folder(ctx, a, t, in.Folder)
+	if err != nil {
+		return nil, err
+	}
+	searcher, ok := adapter.(connectors.FileSearcher)
+	if !ok {
+		return nil, fmt.Errorf("%s cannot be searched; list it with files_list", in.Folder)
+	}
+	files, err := searcher.Search(ctx, conn, b.Target, in.Query)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return "Nothing found. Try other words, or fewer.", nil
+	}
+	d.files.addFiles(t.ID, b.ID, files)
+	return files, nil
 }
 
 // readFile reads up to limit bytes of a file of a connected folder that the

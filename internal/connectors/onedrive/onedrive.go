@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,10 @@ const (
 	// maxPages bounds one List or Changes call. Changes picks up where it
 	// stopped on the next call.
 	maxPages = 50
+	// maxResults bounds one search: an agent reads the best matches.
+	maxResults = 25
+	// maxDepth bounds how far up a search result's parents are followed.
+	maxDepth = 64
 )
 
 // validID keeps ids to what Graph uses, since they go into paths. Personal
@@ -76,14 +81,15 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "OneDrive and SharePoint",
 		Vendor:   "Microsoft",
 		Category: "Files",
-		Summary:  "Agents watch folders in OneDrive or a SharePoint library, and read and write files in them.",
+		Summary:  "Agents watch folders in OneDrive or a SharePoint library, search them, and read and write files in them.",
 		Fields:   append(microsoft.Fields(), driveField),
 		Setup: "1. In Microsoft Entra, register an app and create a client secret.\n" +
 			"2. Under **API permissions**, add the Microsoft Graph application permission `Files.ReadWrite.All` or `Sites.ReadWrite.All`, " +
 			"and grant admin consent.\n" +
 			"3. Or, to reach one SharePoint site only, add `Sites.Selected` instead, grant admin consent, and then give the app " +
 			"write access to the site: as a SharePoint administrator, in Graph Explorer, " +
-			"`POST /sites/{site-id}/permissions` with the role `write` and the app's client ID.\n" +
+			"`POST /sites/{site-id}/permissions` with the role `write` and the app's client ID. " +
+			"Agents cannot search with `Sites.Selected`: Microsoft's search does not support it.\n" +
 			"4. Look up the ID of the drive to use, as the Drive ID field says.",
 		TargetLabel: "Folder",
 		TargetHelp:  "A folder's item ID, or root.",
@@ -131,8 +137,10 @@ type item struct {
 	} `json:"file"`
 	Folder          *struct{} `json:"folder"`
 	Deleted         *struct{} `json:"deleted"`
+	RemoteItem      *struct{} `json:"remoteItem"`
 	ParentReference struct {
-		ID string `json:"id"`
+		ID      string `json:"id"`
+		DriveID string `json:"driveId"`
 	} `json:"parentReference"`
 }
 
@@ -423,4 +431,110 @@ func (a *Adapter) delta(ctx context.Context, s settings, u, parent string) ([]co
 		u = r.NextLink
 	}
 	return out, u, nil
+}
+
+// Search uses Graph's search, which matches names and the words in files,
+// PDFs among them. New files can take some minutes to be found.
+//
+// Graph documents search on a drive's root; on a folder, it searches the
+// folder and those inside it. Each result is checked to be inside folder
+// all the same, by its parents, since an agent must find nothing outside
+// the folder it is bound to.
+func (a *Adapter) Search(ctx context.Context, conn connectors.Connection, folder, query string) ([]connectors.File, error) {
+	s, err := settingsOf(conn)
+	if err != nil {
+		return nil, err
+	}
+	id, err := itemID(folder)
+	if err != nil {
+		return nil, err
+	}
+	q := searchQuery(query)
+	if q == "" {
+		return nil, errors.New("onedrive: the query is empty")
+	}
+	// OData quotes a quote by doubling it.
+	op := "search(q='" + strings.ReplaceAll(q, "'", "''") + "')"
+	u := a.driveURL(s, "/items/"+url.PathEscape(id)+"/"+url.PathEscape(op), url.Values{"$top": {strconv.Itoa(maxResults)}})
+	var r struct {
+		Value []item `json:"value"`
+	}
+	if err := a.getJSON(ctx, s, u, &r); err != nil {
+		if web.Status(err) == http.StatusForbidden {
+			return nil, fmt.Errorf("onedrive: searching: %w; search needs Files.Read.All or Sites.Read.All, "+
+				"and does not work with Sites.Selected", err)
+		}
+		return nil, fmt.Errorf("onedrive: searching: %w", err)
+	}
+	known := map[string]bool{id: true}
+	var out []connectors.File
+	for _, it := range r.Value {
+		if it.RemoteItem != nil || it.Deleted != nil ||
+			(it.ParentReference.DriveID != "" && !strings.EqualFold(it.ParentReference.DriveID, s.drive)) {
+			continue
+		}
+		if id != "root" {
+			ok, err := a.inside(ctx, s, it, known)
+			if err != nil {
+				return nil, fmt.Errorf("onedrive: checking where a file is: %w", err)
+			}
+			if !ok {
+				continue
+			}
+		}
+		out = append(out, it.file())
+	}
+	return out, nil
+}
+
+// searchQuery keeps a query to words Graph takes in a path: slashes,
+// colons and control characters would change what the path means.
+func searchQuery(q string) string {
+	q = strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' || r == ':' || r < ' ' || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, q)
+	q = strings.Join(strings.Fields(q), " ")
+	if len(q) > 200 {
+		q = strings.ToValidUTF8(q[:200], "")
+	}
+	return q
+}
+
+// inside reports whether it is in the folder known holds as true, or in a
+// folder inside it, by following its parents. known keeps what each walk
+// learns, so results in the same folders are checked once.
+func (a *Adapter) inside(ctx context.Context, s settings, it item, known map[string]bool) (bool, error) {
+	walked := []string{it.ID}
+	answer := func(v bool) (bool, error) {
+		for _, id := range walked {
+			known[id] = v
+		}
+		return v, nil
+	}
+	if v, ok := known[it.ID]; ok {
+		return v, nil
+	}
+	parent := it.ParentReference.ID
+	for range maxDepth {
+		if parent == "" || !validID.MatchString(parent) {
+			return answer(false)
+		}
+		if v, ok := known[parent]; ok {
+			return answer(v)
+		}
+		walked = append(walked, parent)
+		var p item
+		err := a.getJSON(ctx, s, a.driveURL(s, "/items/"+url.PathEscape(parent), url.Values{"$select": {"id,parentReference"}}), &p)
+		if web.Status(err) == http.StatusNotFound {
+			return answer(false)
+		}
+		if err != nil {
+			return false, err
+		}
+		parent = p.ParentReference.ID
+	}
+	return answer(false)
 }

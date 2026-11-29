@@ -293,6 +293,16 @@ type Files interface {
 	Changes(ctx context.Context, conn Connection, folder, cursor string) ([]File, string, error)
 }
 
+// FileSearcher is a file store that can search, by name and by the words
+// in files.
+type FileSearcher interface {
+	Files
+	// Search returns the files and folders in folder, or in folders inside
+	// it, that match query, best first. It returns nothing from outside
+	// folder.
+	Search(ctx context.Context, conn Connection, folder, query string) ([]File, error)
+}
+
 // Repo is a repository on a code host.
 type Repo struct {
 	// Path is owner/name on GitHub, group/project on GitLab.
@@ -480,6 +490,8 @@ func ChatFor(k Kind) (Chat, bool) { return lookup[Chat](k) }
 func ChannelsFor(k Kind) (Channels, bool) { return lookup[Channels](k) }
 
 func FilesFor(k Kind) (Files, bool) { return lookup[Files](k) }
+
+func FileSearcherFor(k Kind) (FileSearcher, bool) { return lookup[FileSearcher](k) }
 
 func CodeFor(k Kind) (Code, bool) { return lookup[Code](k) }
 
