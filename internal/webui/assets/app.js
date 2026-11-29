@@ -21,7 +21,9 @@ import {
   go,
   isAdmin,
   loading,
+  num,
 } from "./ui.js";
+import { orgChoices, menuOrgs, orgCount, recentOrgs, noteRecent, pickOrg } from "./orgpicker.js";
 import { signIn } from "./views/signin.js";
 import { dashboardView } from "./views/dashboard.js";
 import { agentsView } from "./views/agents.js";
@@ -455,43 +457,23 @@ function renderTopbar() {
     "aria-controls": "sidebar",
   });
   applyDrawerButton(toggle);
-  const bar = h(
-    "header",
-    { class: "topbar" },
-    toggle,
+  replace(
+    topbarHost,
     h(
-      "div",
-      { class: "stack" },
-      // Focused when the screen changes, so a screen reader starts there.
-      h("h1", { id: "page-title", tabindex: "-1" }, ""),
-      h("div", { class: "page-sub", id: "page-sub" }, ""),
-    ),
-    h("div", { class: "spacer" }),
-    h("div", { class: "topbar-actions", id: "page-actions" }),
-  );
-  // An operator sees any organisation from one sign-in. Someone in several
-  // moves their sign-in instead, from the account menu, as their role
-  // differs in each.
-  if (state.me.unrestricted && state.orgs.length > 0) {
-    bar.append(
+      "header",
+      { class: "topbar" },
+      toggle,
       h(
-        "select",
-        {
-          class: "select",
-          style: { width: "auto" },
-          "aria-label": "Organisation",
-          onChange: async (e) => {
-            leaveDetail();
-            await setOrg(e.target.value);
-            renderRoute();
-          },
-        },
-        h("option", { value: "" }, "All organisations"),
-        state.orgs.map((o) => h("option", { value: o.id, selected: o.id === state.orgID }, o.name)),
+        "div",
+        { class: "stack" },
+        // Focused when the screen changes, so a screen reader starts there.
+        h("h1", { id: "page-title", tabindex: "-1" }, ""),
+        h("div", { class: "page-sub", id: "page-sub" }, ""),
       ),
-    );
-  }
-  replace(topbarHost, bar);
+      h("div", { class: "spacer" }),
+      h("div", { class: "topbar-actions", id: "page-actions" }),
+    ),
+  );
 }
 
 /** setTitle heads the screen. mark, such as an agent's icon, goes before the
@@ -612,50 +594,73 @@ async function renderRoute({ moved = false } = {}) {
 
 function accountMenu(anchor) {
   const me = state.me;
-  // An operator picks from the topbar instead.
-  const others = me.unrestricted ? [] : (me.orgs || []).filter((o) => o.id !== me.org_id);
   menu(
     anchor,
     [
-      h(
-        "div",
-        { class: "menu-who" },
-        h("strong", {}, personName(me)),
-        me.name ? h("span", {}, me.email) : null,
-        orgName() ? h("span", {}, orgName()) : null,
-      ),
+      h("div", { class: "menu-who" }, h("strong", {}, personName(me)), me.name ? h("span", {}, me.email) : null),
       { separator: true },
-      ...others.map((o) => ({
-        label: o.name,
-        hint: "Switch to this organisation",
-        icon: icons.orgs,
-        onClick: () => switchOrg(o),
-      })),
-      others.length ? { separator: true } : null,
+      ...orgItems(),
       {
         label: "Theme",
         icon: icons.theme,
         hint: { system: "Follows your system", light: "Light", dark: "Dark" }[currentTheme()],
         onClick: cycleTheme,
       },
+      me.chat_url ? { label: "Keera Chat", icon: icons.keeraChat, href: me.chat_url } : null,
       me.gateway_url ? { label: "Keera Gateway", icon: icons.shield, href: me.gateway_url } : null,
       { label: "Documentation", icon: icons.docs, href: "https://docs.keera.ch/use/agents" },
       { separator: true },
       { label: "Sign out", icon: icons.signout, onClick: signOut },
     ],
-    { up: true },
+    { up: true, wide: true },
   );
 }
 
-/** switchOrg moves the session to another organisation. The role changes
- *  with it, so the whole panel starts again. */
-async function switchOrg(org) {
+/** orgItems is the account menu's organisation section. It is empty when
+ *  there is no other organisation to switch to. */
+function orgItems() {
+  const choices = orgChoices(state);
+  if (!choices.length) return [];
+  const { shown, more } = menuOrgs(choices, recentOrgs());
+  return [
+    { heading: "Organisation" },
+    ...shown.map((o) => ({
+      label: o.name,
+      icon: icons.orgs,
+      checked: o.current,
+      onClick: () => {
+        if (!o.current) changeOrg(o.id);
+      },
+    })),
+    more
+      ? {
+          label: "Search organisations",
+          hint: `${num(orgCount(choices))} in all`,
+          icon: icons.search,
+          onClick: () => pickOrg(choices, changeOrg),
+        }
+      : null,
+    { separator: true },
+  ];
+}
+
+/** changeOrg shows another organisation. An operator views it from the same
+ *  sign-in. Anyone else moves their sign-in, and as the role changes with
+ *  it, the whole panel starts again. */
+async function changeOrg(id) {
+  if (state.me.unrestricted) {
+    noteRecent(id);
+    leaveDetail();
+    await setOrg(id);
+    return renderRoute();
+  }
   try {
-    await api.switchOrg(org.id);
+    await api.switchOrg(id);
   } catch (err) {
     toast(err.message || "Could not switch the organisation.", "bad");
     return;
   }
+  noteRecent(id);
   // A detail screen belongs to the old organisation.
   const { route } = matchRoute(visibleRoutes(), location.pathname);
   location.href = route.parent ? route.parent.path : location.pathname;

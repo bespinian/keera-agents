@@ -299,7 +299,8 @@ code,
   gap: 4px;
 }
 
-.nav-label {
+.nav-label,
+.menu-heading {
   padding: 14px 10px 6px;
   font-size: 11px;
   font-weight: 600;
@@ -1465,6 +1466,45 @@ a.pill-button:hover {
   padding: 18px;
   overflow-y: auto;
 }
+/* The organisation picker: the search box stays put, the list scrolls. */
+.org-picker {
+  display: grid;
+  gap: 10px;
+}
+.org-list {
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
+  margin: 0 -6px;
+}
+.org-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.org-option.active {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.org-option-all {
+  color: var(--muted);
+}
+.org-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.org-option > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.org-list-none {
+  padding: 14px 9px;
+  color: var(--muted);
+}
 /* No extra space above the footer's border. */
 .modal-body > :last-child,
 .modal-body > form > :last-child,
@@ -1541,6 +1581,9 @@ a.pill-button:hover {
   box-shadow: var(--shadow-lg);
   animation: rise 0.1s ease-out;
 }
+.menu-wide {
+  width: 300px;
+}
 .menu-item {
   display: flex;
   align-items: center;
@@ -1557,7 +1600,7 @@ a.pill-button:hover {
 }
 .menu-item:hover,
 .menu-item:focus-visible {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   outline: none;
   text-decoration: none;
 }
@@ -1566,6 +1609,10 @@ a.pill-button:hover {
   width: 16px;
   height: 16px;
   color: var(--muted);
+}
+.menu-icon-space {
+  flex: none;
+  width: 16px;
 }
 .menu-label {
   flex: 1;
@@ -1576,10 +1623,19 @@ a.pill-button:hover {
   font-size: 12px;
   color: var(--muted);
 }
+.menu-check svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
 .menu-sep {
   height: 1px;
   margin: 5px 4px;
   background: var(--border);
+}
+.menu-heading {
+  padding: 8px 9px 4px;
 }
 .menu-who {
   display: grid;
@@ -1589,9 +1645,10 @@ a.pill-button:hover {
 .menu-who span {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .menu-who span {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted);
 }
 

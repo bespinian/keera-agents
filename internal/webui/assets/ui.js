@@ -224,7 +224,11 @@ export const icons = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
   theme: "M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z",
   check: "M20 6L9 17l-5-5",
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3",
   chat: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+  // Keera Chat: two bubbles, as in Keera Gateway's menu.
+  keeraChat:
+    "M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2zM18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1",
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
   play: "M7 4l13 8-13 8z",
   stop: "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
@@ -1279,12 +1283,14 @@ let openMenu = null;
 
 /** menu opens a list of actions next to anchor. Each item is
  *  { label, icon, onClick, hint }, { label, icon, href } for a link in a new
- *  tab, a separator, or a node shown as it is. */
-export function menu(anchor, items, { up = false } = {}) {
+ *  tab, { separator: true }, { heading }, or a node shown as it is. Items of
+ *  one choice, such as organisations, each have checked, true on the one
+ *  chosen. It looks the same as Keera Gateway's; change them together. */
+export function menu(anchor, items, { up = false, wide = false } = {}) {
   // A second click on the anchor closes its menu.
   if (anchor.getAttribute("aria-expanded") === "true") return closeMenu();
   closeMenu();
-  const list = h("div", { class: "menu", role: "menu" });
+  const list = h("div", { class: "menu" + (wide ? " menu-wide" : ""), role: "menu" });
   for (const item of items) {
     if (!item) continue;
     if (item instanceof Node) {
@@ -1295,12 +1301,17 @@ export function menu(anchor, items, { up = false } = {}) {
       list.append(h("div", { class: "menu-sep", role: "separator" }));
       continue;
     }
+    if (item.heading) {
+      list.append(h("div", { class: "menu-heading" }, item.heading));
+      continue;
+    }
     list.append(
       h(
         item.href ? "a" : "button",
         {
           class: "menu-item",
-          role: "menuitem",
+          role: item.checked === undefined ? "menuitem" : "menuitemradio",
+          "aria-checked": item.checked === undefined ? null : String(item.checked),
           type: item.href ? null : "button",
           href: item.href || null,
           target: item.href ? "_blank" : null,
@@ -1310,13 +1321,14 @@ export function menu(anchor, items, { up = false } = {}) {
             if (item.onClick) item.onClick(e);
           },
         },
-        icon(item.icon),
+        item.icon ? icon(item.icon) : h("span", { class: "menu-icon-space" }),
         h(
           "span",
           { class: "menu-label" },
           h("span", {}, item.label),
           item.hint ? h("span", { class: "menu-hint" }, item.hint) : null,
         ),
+        item.checked ? h("span", { class: "menu-check" }, icon(icons.check)) : null,
       ),
     );
   }
