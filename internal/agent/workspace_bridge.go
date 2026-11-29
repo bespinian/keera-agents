@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,10 +21,20 @@ import (
 // loopback, takes any key, and adds the real one. A key copied out of the
 // workspace would work anywhere; the bridge works only inside it.
 //
-//	/v1/...  the gateway's OpenAI-compatible API, as pi and Cline call it
-//	/mcp     an MCP server: the platform tools and the gateway's MCP servers
+//	/v1/...       the gateway's OpenAI-compatible API, as pi and Cline call it
+//	/mcp          an MCP server with the platform tools
+//	/mcp/{alias}  one of the gateway's MCP servers, passed through
+//
+// Each gateway server is a server of its own to the coding agent, so its
+// owner can turn one off there.
 
 func (r *runner) serveBridge(ctx context.Context) {
+	if err := serve(ctx, strings.TrimPrefix(bridgeURL, "http://"), r.bridge()); err != nil {
+		r.log.Warn("workspace: the coding agent has no models, since the bridge could not listen", "error", err)
+	}
+}
+
+func (r *runner) bridge() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", r.modelProxy())
 	mux.HandleFunc("POST /mcp", r.serveMCP)
@@ -35,9 +46,8 @@ func (r *runner) serveBridge(ctx context.Context) {
 	mux.HandleFunc("DELETE /mcp", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	if err := serve(ctx, strings.TrimPrefix(bridgeURL, "http://"), mux); err != nil {
-		r.log.Warn("workspace: the coding agent has no models, since the bridge could not listen", "error", err)
-	}
+	mux.HandleFunc("/mcp/{alias}", r.mcpProxy)
+	return mux
 }
 
 // modelProxy passes /v1/... to the gateway's API with the workspace's key.
@@ -51,29 +61,63 @@ func (r *runner) modelProxy() http.Handler {
 			if err != nil {
 				return
 			}
-			forward(pr, base, strings.TrimPrefix(pr.In.URL.Path, "/v1"), r.apiKey())
-			pr.Out.Header.Del("X-Api-Key")
-			// The gateway's Sessions screen shows the workspace as one session.
-			pr.Out.Header.Set(protocol.SessionHeader, r.cfg.AgentID)
+			r.toGateway(pr, base, strings.TrimPrefix(pr.In.URL.Path, "/v1"))
 		},
-		Transport:     r.gw.http.Transport,
-		FlushInterval: -1,
-		ModifyResponse: func(resp *http.Response) error {
-			if resp.StatusCode == http.StatusUnauthorized {
-				go func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-					defer cancel()
-					_ = r.refresh(ctx)
-				}()
-			}
-			return nil
-		},
+		Transport:      r.gw.http.Transport,
+		FlushInterval:  -1,
+		ModifyResponse: r.refreshOn401,
 	}
 }
 
-// serveMCP answers one JSON-RPC message. Tools are the platform tools,
-// which the control plane runs, and the gateway's MCP servers' tools, named
-// alias__tool, which the bridge passes on with the key.
+// mcpProxy passes a request to the gateway's MCP server the path names,
+// with the workspace's key. Its session, event streams and all pass
+// through as they are.
+func (r *runner) mcpProxy(w http.ResponseWriter, req *http.Request) {
+	alias, servers := req.PathValue("alias"), r.snapshot().Gateway.MCP
+	i := slices.IndexFunc(servers, func(s protocol.MCPServer) bool { return s.Alias == alias })
+	if i < 0 {
+		http.Error(w, "this workspace has no MCP server "+alias, http.StatusNotFound)
+		return
+	}
+	base, err := url.Parse(servers[i].URL)
+	if err != nil {
+		http.Error(w, "the MCP server's address is not valid", http.StatusBadGateway)
+		return
+	}
+	(&httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			r.toGateway(pr, base, "")
+		},
+		Transport:      r.gw.http.Transport,
+		FlushInterval:  -1,
+		ModifyResponse: r.refreshOn401,
+	}).ServeHTTP(w, req)
+}
+
+// toGateway sends a request on to the gateway with the workspace's key in
+// place of whatever key the coding agent sent.
+func (r *runner) toGateway(pr *httputil.ProxyRequest, base *url.URL, path string) {
+	forward(pr, base, path, r.apiKey())
+	pr.Out.Header.Del("X-Api-Key")
+	// The gateway's Sessions screen shows the workspace as one session.
+	pr.Out.Header.Set(protocol.SessionHeader, r.cfg.AgentID)
+}
+
+// refreshOn401 fetches the bootstrap again when the gateway refused the
+// key, which means it was replaced, so the next request has the new one.
+func (r *runner) refreshOn401(resp *http.Response) error {
+	if resp.StatusCode == http.StatusUnauthorized {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			_ = r.refresh(ctx)
+		}()
+	}
+	return nil
+}
+
+// serveMCP answers one JSON-RPC message. Its tools are the platform tools,
+// which the control plane runs.
 func (r *runner) serveMCP(w http.ResponseWriter, req *http.Request) {
 	var msg rpcMessage
 	if err := json.NewDecoder(io.LimitReader(req.Body, maxMCPBody)).Decode(&msg); err != nil {
@@ -113,7 +157,7 @@ func (r *runner) mcpMethod(ctx context.Context, msg rpcMessage) (any, error) {
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "keera", "version": version.String()},
 			"instructions": "Tools of this Keera workspace: its connectors, such as repositories and " +
-				"folders, and the organisation's MCP servers. They act for the workspace's owner.",
+				"folders. They act for the workspace's owner.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -135,11 +179,10 @@ func (r *runner) mcpMethod(ctx context.Context, msg rpcMessage) (any, error) {
 	}
 }
 
-// bridgeTools are the workspace's tools: those of an agent's task, but for
-// the builtins.
+// bridgeTools are the workspace's platform tools.
 func (r *runner) bridgeTools() *toolbox {
 	b := newToolbox(r.log)
-	r.addRemoteTools(b, r.snapshot(), r.cfg.AgentID, protocol.WorkspaceToolPath)
+	r.addPlatformTools(b, r.snapshot(), protocol.WorkspaceToolPath)
 	return b
 }
 

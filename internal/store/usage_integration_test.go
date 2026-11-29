@@ -65,6 +65,63 @@ func TestUsageJoinsTasksAndMachineTimePerDay(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSeriesCountsCostAndConnectionsPerHour(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	zurich, _ := time.LoadLocation("Europe/Zurich")
+	// The series runs to now, so the hours are counted back from it.
+	this := time.Now().In(zurich).Truncate(time.Hour)
+	last, before := this.Add(-time.Hour), this.Add(-2*time.Hour)
+
+	dev := newAgent(t, st, "org_a", "Dev")
+	other := newAgent(t, st, "org_a", "Other")
+	machine := func(a Agent, hour time.Time, cpu, disk int64) {
+		t.Helper()
+		if _, err := st.pool.Exec(ctx, `INSERT INTO machine_usage (agent_id, org_id, hour,
+			cpu_milli_seconds, memory_mib_seconds, disk_mib_seconds) VALUES ($1, $2, $3, $4, $4, $5)`,
+			a.ID, a.OrgID, hour, cpu, disk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connect := func(org, target, port string, at time.Time) {
+		t.Helper()
+		if err := st.Audit(ctx, org, "ada@example.ch", "workspace.connect", target,
+			map[string]string{"port": port}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.pool.Exec(ctx, `UPDATE audit SET at = $1
+			WHERE id = (SELECT max(id) FROM audit)`, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	machine(dev, last, 60, 10)
+	machine(dev, before, 0, 10) // stopped: its disk only
+	machine(other, last, 90, 10)
+	// Two replicas logged the same hour and port: it counts once.
+	connect("org_a", dev.ID, "web", last.Add(5*time.Minute))
+	connect("org_a", dev.ID, "web", last.Add(20*time.Minute))
+	connect("org_a", dev.ID, "ssh", last.Add(30*time.Minute))
+	connect("org_a", other.ID, "web", last)
+	connect("org_b", dev.ID, "web", last)
+
+	points, err := st.WorkspaceSeries(ctx, "org_a", dev.ID, before, false, zurich)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 3 {
+		t.Fatalf("%d points, want 3: %+v", len(points), points)
+	}
+	if p := points[0]; !p.At.Equal(before) || p.Connections != 0 || p.RunningHours != 0 || p.DiskMiBSeconds != 10 {
+		t.Errorf("two hours ago: %+v", p)
+	}
+	if p := points[1]; !p.At.Equal(last) || p.Connections != 2 || p.RunningHours != 1 || p.CPUMilliSeconds != 60 {
+		t.Errorf("an hour ago: %+v", p)
+	}
+	if p := points[2]; !p.At.Equal(this) || p.Connections != 0 || p.CPUMilliSeconds != 0 {
+		t.Errorf("this hour: %+v", p)
+	}
+}
+
 func TestBucketsCountFromTheBucketSinceIsIn(t *testing.T) {
 	zurich, _ := time.LoadLocation("Europe/Zurich")
 	now := time.Date(2026, 11, 17, 12, 30, 0, 0, zurich)

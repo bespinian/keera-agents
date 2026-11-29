@@ -322,14 +322,25 @@ func (r *runner) toolbox(boot protocol.Bootstrap, task protocol.Task) *toolbox {
 		}
 		b.add(r.skillTool(boot.Skills, dir))
 	}
-	r.addRemoteTools(b, boot, task.ID, taskPath(task.ID, "tools"))
+	r.addPlatformTools(b, boot, taskPath(task.ID, "tools"))
+	for _, conn := range r.mcpConns() {
+		for _, t := range conn.tools {
+			b.add(tool{
+				name:        mcpToolName(conn.client.alias, t.Name),
+				description: truncate("["+conn.client.alias+"] "+t.Description, 1024),
+				parameters:  t.InputSchema,
+				see: func(ctx context.Context, args json.RawMessage) (string, []string, error) {
+					return conn.client.call(ctx, task.ID, t.Name, args)
+				},
+			})
+		}
+	}
 	return b
 }
 
-// addRemoteTools adds the tools that run elsewhere: the platform tools, which
-// the control plane runs at the route tools, and the gateway's MCP servers'
-// tools. session names the task, or the workspace, to the gateway.
-func (r *runner) addRemoteTools(b *toolbox, boot protocol.Bootstrap, session, tools string) {
+// addPlatformTools adds the platform tools, which the control plane runs at
+// the route tools.
+func (r *runner) addPlatformTools(b *toolbox, boot protocol.Bootstrap, tools string) {
 	for _, spec := range boot.Tools {
 		b.add(tool{
 			name:        spec.Name,
@@ -348,18 +359,6 @@ func (r *runner) addRemoteTools(b *toolbox, boot protocol.Bootstrap, session, to
 				return res.Content, toolImages(res.Images), nil
 			},
 		})
-	}
-	for _, conn := range r.mcpConns() {
-		for _, t := range conn.tools {
-			b.add(tool{
-				name:        mcpToolName(conn.client.alias, t.Name),
-				description: truncate("["+conn.client.alias+"] "+t.Description, 1024),
-				parameters:  t.InputSchema,
-				see: func(ctx context.Context, args json.RawMessage) (string, []string, error) {
-					return conn.client.call(ctx, session, t.Name, args)
-				},
-			})
-		}
 	}
 }
 

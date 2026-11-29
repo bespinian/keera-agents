@@ -4,20 +4,30 @@
 import { api } from "../api.js";
 import {
   h,
-  pill,
   fact,
+  icon,
   icons,
-  busyButton,
-  detailHead,
+  listHead,
   gone,
   confirm,
   toast,
   card,
   every,
-  stamp,
+  date,
+  money,
   avatarOf,
   modal,
+  stat,
+  num,
+  plural,
+  ago,
+  dateTime,
+  dash,
+  currentRange,
+  rangeOf,
+  rangePicker,
 } from "../ui.js";
+import { areaChart, axisMoney } from "../chart.js";
 import {
   agentStatePill,
   isUp,
@@ -26,9 +36,12 @@ import {
   settingsCard,
   machineText,
   EXPERIENCES,
-  gatewayKeyLink,
   stateNote,
   workspaceState,
+  gatewayModelLink,
+  gatewayKeyLink,
+  ownerLink,
+  machineButtons,
 } from "../common.js";
 import { noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
@@ -47,10 +60,13 @@ export async function workspaceView(ctx) {
     }
     throw err;
   }
+  const state = workspaceState(w);
   ctx.setTitle(
     w.name,
     w.description || "",
     avatarOf(w.name, { agent: true, glyph: EXPERIENCES[w.experience]?.icon || icons.workspace, large: true }),
+    // Running is the usual state, so only another one is pointed out.
+    state !== "running" ? agentStatePill(state, w.state_detail) : null,
   );
 
   if (w.state === "starting") {
@@ -63,7 +79,12 @@ export async function workspaceView(ctx) {
   const { strip, panel } = detailTabs(
     ctx,
     [
-      { value: "overview", label: "Overview", view: overviewTab },
+      {
+        value: "overview",
+        label: "Overview",
+        view: overviewTab,
+        tools: (ctx) => rangePicker(ctx, currentRange()),
+      },
       { value: "settings", label: "Settings", view: settingsTab },
       { value: "skills", label: "Skills", count: (w.skills || []).length, view: skillsTab },
       { value: "connectors", label: "Connectors", count: (w.bindings || []).length, view: bindingsTab },
@@ -73,11 +94,10 @@ export async function workspaceView(ctx) {
     w,
   );
 
-  return h("div", { class: "grid" }, head(ctx, w), noRuntime(ctx.state.me), strip, panel);
+  return h("div", { class: "grid" }, head(ctx, w, state), noRuntime(ctx.state.me), strip, panel);
 }
 
-function head(ctx, w) {
-  const state = workspaceState(w);
+function head(ctx, w, state) {
   const act = (action, done) => async () => {
     await api.workspaceAction(w.id, action);
     toast(`${w.name} ${done}`, "good");
@@ -85,10 +105,7 @@ function head(ctx, w) {
   };
   // Only its owner and administrators can load a workspace, so whoever sees
   // it may change it.
-  const control =
-    w.enabled !== false && isUp(w.state)
-      ? busyButton({ title: "Stop its machine. Your files are kept." }, "Stop", act("stop", "is stopping"))
-      : busyButton({ title: "Start its machine" }, "Start", act("start", "is starting"));
+  const control = machineButtons(w.enabled !== false && isUp(w.state), act, "Your files are kept.");
   // Connecting wakes a suspended workspace, but not a stopped one. Only its
   // owner gets in.
   const awake = w.enabled !== false && (isUp(w.state) || w.state === "suspended");
@@ -107,45 +124,80 @@ function head(ctx, w) {
                 wide: true,
               }),
           },
+          icon(icons.terminal),
           "Connect",
         )
       : null;
-  return detailHead(
-    ctx,
-    ["/workspaces", "Workspaces"],
-    [
-      agentStatePill(state, w.state_detail),
-      pill(EXPERIENCES[w.experience]?.name || w.experience),
-      stateNote(state, w.state_detail),
-    ],
-    [control, gatewayKeyLink(ctx, w), connect],
-  );
+  // On a wide screen the controls move to the topbar; why a machine failed
+  // stays here.
+  return listHead(stateNote(state, w.state_detail), [control, connect]);
 }
 
 async function overviewTab(ctx, w) {
+  const since = currentRange();
+  const period = rangeOf(since).long.toLowerCase();
   // Whoever sees a workspace may see what its machine costs.
-  const cost = ctx.state.me.billing ? await api.workspaceCost(w.id).catch(() => null) : null;
-  return h(
-    "div",
-    { class: "grid grid-2" },
-    card(
-      "Setup",
+  const [act, cost] = await Promise.all([
+    api.workspaceActivity(w.id, since),
+    ctx.state.me.billing ? api.workspaceCost(w.id).catch(() => null) : null,
+  ]);
+  const keyLink = gatewayKeyLink(ctx, w);
+  // Machine time is only metered while billing is on.
+  const billed = act.billing;
+  // areaChart leaves heading, the card's, alone.
+  const chart = billed
+    ? {
+        heading: "Cost",
+        title: "Machine cost over time",
+        key: "cost_micros",
+        value: money,
+        axis: axisMoney,
+        none: "Nothing spent in this period",
+      }
+    : {
+        heading: "Connections",
+        title: "Connections over time",
+        key: "connections",
+        value: (n) => `${num(n)} ${plural(n, "connection")}`,
+        none: "No connections in this period",
+      };
+  const facts = card(
+    "This workspace",
+    [
+      // In the same order as an agent's.
+      fact("Owner", ownerLink(ctx, w)),
+      // The coding agent can switch to any model its key may use.
+      fact("Model", [gatewayModelLink(ctx, w.model), h("span", { class: "muted" }, " to start with")]),
+      keyLink ? fact("API key", keyLink) : null,
+      fact("Experience", EXPERIENCES[w.experience]?.what || w.experience),
+      fact("Budget", w.budget_micros ? `${money(w.budget_micros)} a month` : "None of its own"),
+      fact("Machine", machineText(w.class)),
+      fact("Created", date(w.created_at)),
       h(
         "div",
-        { class: "facts" },
-        fact("Owner", w.owner_email),
-        fact("Experience", EXPERIENCES[w.experience]?.what),
-        fact("Starts with the model", h("span", { class: "mono" }, w.model)),
-        fact("Machine", machineText(w.class)),
-        fact("Last active", w.last_active_at ? stamp(w.last_active_at) : ""),
-        h(
-          "div",
-          { class: "hint" },
-          "A workspace nobody is connected to goes to sleep after a while. It wakes when you connect.",
-        ),
+        { class: "hint" },
+        "A workspace nobody is connected to goes to sleep after a while. It wakes when you connect.",
+      ),
+    ],
+    { bodyClass: "card-body facts" },
+  );
+  return h(
+    "div",
+    { class: "grid" },
+    h(
+      "div",
+      { class: billed ? "grid grid-4" : "grid grid-2" },
+      billed ? stat("Machine cost", money(act.cost_micros), period) : null,
+      billed ? stat("Running", `${num(act.running_hours)} ${plural(act.running_hours, "hour")}`, period) : null,
+      stat("Connections", num(act.connections), period),
+      stat(
+        "Last active",
+        w.last_active_at ? ago(w.last_active_at) : dash(),
+        w.last_active_at ? dateTime(w.last_active_at) : "not yet",
       ),
     ),
-    cost ? agentCostCard(ctx, cost) : null,
+    card(chart.heading, areaChart(act.series, { bucket: act.bucket, ...chart })),
+    h("div", { class: "grid grid-2" }, facts, cost ? agentCostCard(ctx, cost) : null),
   );
 }
 

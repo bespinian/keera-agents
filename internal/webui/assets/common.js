@@ -3,6 +3,7 @@
 
 import {
   h,
+  isAdmin,
   pill,
   card,
   icon,
@@ -22,24 +23,62 @@ import {
 import { areaChart } from "./chart.js";
 import { hourCost } from "./views/billing.js";
 
-/** gatewayLink opens a page of Keera Gateway in a new tab, such as an
- *  agent's key there. */
-export function gatewayLink(ctx, path, label, title) {
+/** gatewayAnchor links a page of Keera Gateway, opened in a new tab, or is
+ *  null when the panel does not know where the gateway is. */
+function gatewayAnchor(ctx, path, label, title, cls) {
   const base = ctx.state.me.gateway_url;
   if (!base) return null;
-  return h("a", { class: "btn", href: base + path, target: "_blank", rel: "noopener", title }, label);
+  return h("a", { class: cls, href: base + path, target: "_blank", rel: "noopener", title }, label);
 }
 
-/** gatewayKeyLink opens an agent's or a workspace's key in Keera Gateway,
- *  with its requests, usage and spend. */
+/** gatewayLink is a button that opens a page of Keera Gateway. */
+export function gatewayLink(ctx, path, label, title) {
+  return gatewayAnchor(ctx, path, label, title, "btn");
+}
+
+/** gatewayModelLink is a model's name, linked to the model in Keera Gateway
+ *  when the panel knows where that is. */
+export function gatewayModelLink(ctx, alias) {
+  return gatewayAnchor(ctx, `/models/${encodeURIComponent(alias)}`, alias, `${alias} in Keera Gateway`) || alias;
+}
+
+/** gatewayKeyLink links an agent's or a workspace's key in Keera Gateway,
+ *  with its requests, usage and spend. Only those who may change it get the
+ *  key's id. */
 export function gatewayKeyLink(ctx, a) {
   if (!a.gateway_key_id) return null;
-  return gatewayLink(
+  return gatewayAnchor(
     ctx,
     `/keys/${encodeURIComponent(a.gateway_key_id)}`,
-    "API Key",
+    a.gateway_key_id,
     `The API key of ${a.name} in Keera Gateway, with its requests, usage and spend`,
   );
+}
+
+/** ownerLink is the owner of an agent or a workspace by name, linked to them
+ *  in Keera Gateway for administrators, who alone may open that page. */
+export function ownerLink(ctx, a) {
+  const label = a.owner_name || a.owner_email;
+  const linked =
+    a.owner_id && isAdmin(ctx)
+      ? gatewayAnchor(ctx, `/users/${encodeURIComponent(a.owner_id)}`, label, `${a.owner_email} in Keera Gateway`)
+      : null;
+  return linked || h("span", { title: a.owner_email }, label);
+}
+
+/** machineButtons start, stop and restart an agent's or a workspace's
+ *  machine. act(action, done) runs one; kept says what a stop keeps. */
+export function machineButtons(up, act, kept) {
+  if (!up)
+    return [busyButton({ title: "Start its machine" }, [icon(icons.play), "Start"], act("start", "is starting"))];
+  return [
+    busyButton({ title: `Stop its machine. ${kept}` }, [icon(icons.stop), "Stop"], act("stop", "is stopping")),
+    busyButton(
+      { title: `Stop its machine and start it again. ${kept}` },
+      [icon(icons.restart), "Restart"],
+      act("restart", "is restarting"),
+    ),
+  ];
 }
 
 /** agentPath is an agent's screen, or one of its tabs. */
@@ -74,9 +113,10 @@ export const EXPERIENCES = {
 };
 
 /** detailTabs is a screen's tab strip and the panel under it. Each item is
- *  { value, label, count, view }, and view(ctx, subject) builds its panel.
- *  The first tab is the default. ctx.showTab, given to the views, opens
- *  another. */
+ *  { value, label, count, view, tools }, and view(ctx, subject) builds its
+ *  panel. tools(ctx), if given, are controls beside the tabs while that tab
+ *  is open, such as a time range. The first tab is the default.
+ *  ctx.showTab, given to the views, opens another. */
 export function detailTabs(ctx, items, pathOf, subject) {
   let current = items.some((t) => t.value === ctx.sub) ? ctx.sub : items[0].value;
 
@@ -89,15 +129,18 @@ export function detailTabs(ctx, items, pathOf, subject) {
   const tabCtx = { ...ctx, onTeardown: (fn) => teardown.push(fn) };
 
   const panel = h("div", { class: "grid" });
+  const tools = h("div", { class: "tab-tools" });
   async function show(tab) {
     endTab();
     current = tab;
+    const item = items.find((t) => t.value === tab);
+    replace(tools, item.tools ? item.tools(tabCtx) : null);
     // The URL names the tab, so a reload or a shared link opens it.
     const path = pathOf(tab === items[0].value ? "" : tab);
     if (location.pathname !== path) history.replaceState({}, "", path);
     replace(panel, loading("160px"));
     try {
-      const body = await items.find((t) => t.value === tab).view(tabCtx, subject);
+      const body = await item.view(tabCtx, subject);
       if (current === tab && ctx.current()) replace(panel, body);
     } catch (err) {
       if (current === tab) replace(panel, banner("bad", err.message));
@@ -109,7 +152,8 @@ export function detailTabs(ctx, items, pathOf, subject) {
     show(tab);
   };
   show(current);
-  return { strip, panel };
+  // The tools share the tabs' row while they fit, and wrap under it if not.
+  return { strip: h("div", { class: "tab-row" }, strip, tools), panel };
 }
 
 /** taskPath is a task's screen. */

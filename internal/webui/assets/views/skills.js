@@ -14,7 +14,6 @@ import {
   rowLink,
   checkRow,
   gone,
-  detailHead,
   fail,
   confirm,
   field,
@@ -24,14 +23,13 @@ import {
   pill,
   stamp,
   date,
-  avatarOf,
   empty,
   miniRow,
   sectionHead,
   banner,
   plural,
 } from "../ui.js";
-import { skillPath, agentPath, workspacePath } from "../common.js";
+import { skillPath, agentPath, workspacePath, firstLine } from "../common.js";
 import { render } from "../markdown.js";
 
 const DOCS = "https://docs.keera.ch/use/skills";
@@ -218,7 +216,8 @@ export async function skillView(ctx) {
     }
     throw err;
   }
-  ctx.setTitle(skill.name, skill.description, avatarOf(skill.name, { agent: true, glyph: icons.skills, large: true }));
+  // A description can run long; the instructions below say the rest.
+  ctx.setTitle(skill.name, firstLine(skill.description, 140));
 
   const controls = [];
   if (skill.can_edit) {
@@ -268,12 +267,7 @@ export async function skillView(ctx) {
   return h(
     "div",
     { class: "grid" },
-    detailHead(
-      ctx,
-      ["/skills", "Skills"],
-      [skill.can_edit ? null : pill(`Only ${skill.created_by} and administrators can change it`)],
-      controls,
-    ),
+    listHead(skill.can_edit ? null : pill(`Only ${skill.created_by} and administrators can change it`), controls),
     h(
       "div",
       { class: "grid grid-2" },

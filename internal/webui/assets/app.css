@@ -179,6 +179,13 @@ h1 {
   vertical-align: middle;
   margin: -4px 8px 0 0;
 }
+/* A pill after a page's title keeps the body font, not the heading's. */
+.title-chip {
+  margin-left: 10px;
+  vertical-align: 3px;
+  font-family: var(--sans);
+  letter-spacing: normal;
+}
 h2 {
   font-size: 15px;
 }
@@ -2348,6 +2355,21 @@ h6.md-h {
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+}
+/* Tabs, and a tab's controls on the right while they fit beside them. */
+.tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.tab-tools {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.tab-tools:empty {
+  display: none;
 }
 .tabs button {
   padding: 6px 13px;

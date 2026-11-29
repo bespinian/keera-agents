@@ -207,7 +207,8 @@ func (r *runner) bootstrapUntilReady(ctx context.Context) bool {
 }
 
 // refresh fetches the bootstrap and connects to its MCP servers. A server
-// that fails is logged and left out.
+// that fails is logged and left out. A workspace connects to none: its
+// bridge passes the coding agent's own connections through.
 func (r *runner) refresh(ctx context.Context) error {
 	bctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	boot, err := r.cp.bootstrap(bctx)
@@ -219,8 +220,12 @@ func (r *runner) refresh(ctx context.Context) error {
 	r.boot, r.bootAt = boot, r.now()
 	r.mu.Unlock()
 
+	servers := boot.Gateway.MCP
+	if boot.Workspace != nil {
+		servers = nil
+	}
 	var conns []mcpConn
-	for _, s := range boot.Gateway.MCP {
+	for _, s := range servers {
 		c := &mcpClient{
 			alias: s.Alias,
 			url:   s.URL,
@@ -251,7 +256,7 @@ func (r *runner) refresh(ctx context.Context) error {
 	}
 	r.log.Info("agent: bootstrapped", "name", boot.Agent.Name, "model", boot.Agent.Model,
 		"version", boot.Version, "builtins", boot.Agent.Builtins, "platform_tools", len(boot.Tools),
-		"mcp_servers", len(conns), "skills", len(boot.Skills))
+		"mcp_servers", len(boot.Gateway.MCP), "skills", len(boot.Skills))
 	return nil
 }
 

@@ -32,3 +32,6 @@ CREATE TABLE agent_skills (
     PRIMARY KEY (agent_id, skill_id)
 );
 CREATE INDEX agent_skills_skill_idx ON agent_skills (skill_id);
+
+-- A workspace's page counts the connections to it in the audit log.
+CREATE INDEX audit_connect_idx ON audit (target, at) WHERE action = 'workspace.connect';

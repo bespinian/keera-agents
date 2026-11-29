@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ func (r *runner) writeConfigs(ctx context.Context, starting bool) {
 	if err != nil {
 		r.log.Warn("workspace: could not list the gateway's models for the coding agent", "error", err)
 	}
-	mcp := bridgeURL + "/mcp"
+	servers := r.mcpEntries()
 	for _, f := range []struct {
 		path string
 		edit func(map[string]any)
@@ -45,9 +46,9 @@ func (r *runner) writeConfigs(ctx context.Context, starting bool) {
 		}},
 		// Pi's own MCP client reads this.
 		{filepath.Join(home, ".pi", "agent", "mcp.json"), func(m map[string]any) {
-			object(m, "mcpServers")["keera"] = map[string]any{
-				"url": mcp, "description": "This workspace's connectors and the organisation's MCP servers",
-			}
+			setMCPServers(m, servers, func(e mcpEntry, s map[string]any) {
+				s["url"], s["description"] = e.url, e.description
+			})
 		}},
 		// Defaults only: what the owner set stays. The owner's own volume is
 		// all code-server opens, so Restricted Mode would only get in the
@@ -67,8 +68,8 @@ func (r *runner) writeConfigs(ctx context.Context, starting bool) {
 		}},
 		// Cline reads its servers from the extension's storage, and from
 		// ~/.cline since version 4.
-		{clineMCPSettings(home), clineMCP},
-		{filepath.Join(home, ".cline", "data", "settings", "cline_mcp_settings.json"), clineMCP},
+		{clineMCPSettings(home), clineMCP(servers)},
+		{filepath.Join(home, ".cline", "data", "settings", "cline_mcp_settings.json"), clineMCP(servers)},
 	} {
 		if err := mergeJSON(f.path, 0o644, f.edit); err != nil {
 			r.log.Warn("workspace: could not write a configuration file", "path", f.path, "error", err)
@@ -138,9 +139,53 @@ func clineModelInfo(model string, models []gatewayModel) map[string]any {
 	return nil
 }
 
-func clineMCP(m map[string]any) {
-	object(m, "mcpServers")["keera"] = map[string]any{
-		"type": "streamableHttp", "url": bridgeURL + "/mcp", "disabled": false,
+// clineMCP adds the servers to Cline's. A server is on at first; the owner
+// may turn it off.
+func clineMCP(servers []mcpEntry) func(map[string]any) {
+	return func(m map[string]any) {
+		setMCPServers(m, servers, func(e mcpEntry, s map[string]any) {
+			s["type"], s["url"] = "streamableHttp", e.url
+			if _, ok := s["disabled"]; !ok {
+				s["disabled"] = false
+			}
+		})
+	}
+}
+
+// mcpEntry is one of the bridge's MCP servers, as a coding agent lists it.
+type mcpEntry struct{ name, url, description string }
+
+// mcpEntries are the bridge's MCP servers: the platform tools, and each of
+// the gateway's servers on its own.
+func (r *runner) mcpEntries() []mcpEntry {
+	out := []mcpEntry{{"keera", bridgeURL + "/mcp", "This workspace's connectors, such as repositories and folders"}}
+	for _, s := range r.snapshot().Gateway.MCP {
+		out = append(out, mcpEntry{
+			"keera-" + s.Alias, bridgeURL + "/mcp/" + url.PathEscape(s.Alias),
+			"The organisation's MCP server " + s.Alias + ", through Keera Gateway",
+		})
+	}
+	return out
+}
+
+// setMCPServers puts the bridge's servers into a client's mcpServers. Each
+// is merged into what is there, so what the owner set on it stays, such as
+// turning it off. The bridge's servers that are gone are removed; the
+// owner's own are left alone.
+func setMCPServers(m map[string]any, servers []mcpEntry, set func(mcpEntry, map[string]any)) {
+	all := object(m, "mcpServers")
+	keep := map[string]bool{}
+	for _, e := range servers {
+		keep[e.name] = true
+	}
+	for name, v := range all {
+		s, _ := v.(map[string]any)
+		if u, _ := s["url"].(string); !keep[name] && strings.HasPrefix(u, bridgeURL+"/mcp/") {
+			delete(all, name)
+		}
+	}
+	for _, e := range servers {
+		set(e, object(all, e.name))
 	}
 }
 

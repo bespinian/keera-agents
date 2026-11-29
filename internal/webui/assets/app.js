@@ -488,11 +488,12 @@ function renderTopbar() {
 }
 
 /** setTitle heads the screen. mark, such as an agent's icon, goes before the
- *  title. */
-function setTitle(title, sub, mark) {
+ *  title; chip, a pill such as an agent's state, after it. */
+function setTitle(title, sub, mark, chip) {
   const t = document.getElementById("page-title");
   const s = document.getElementById("page-sub");
-  if (t) t.replaceChildren(...(mark ? [mark] : []), title || "");
+  if (chip) chip.classList.add("title-chip");
+  if (t) t.replaceChildren(...(mark ? [mark] : []), title || "", ...(chip ? [chip] : []));
   if (s) s.textContent = sub || "";
   document.title = title && location.pathname !== "/" ? `${title} · Keera Agents` : "Keera Agents";
 }
@@ -557,6 +558,7 @@ async function renderRoute({ moved = false } = {}) {
 
   let title = route.label;
   let titleMark = null;
+  let titleChip = null;
   const ctx = {
     state,
     reload: () => renderRoute(),
@@ -568,7 +570,7 @@ async function renderRoute({ moved = false } = {}) {
      *  the one after it, such as a tab. */
     param,
     sub,
-    setSubtitle: (s) => setTitle(title, s, titleMark),
+    setSubtitle: (s) => setTitle(title, s, titleMark, titleChip),
     onTeardown: (fn) => (gen === rendering ? teardowns.push(fn) : fn()),
     /** setSetup takes fresh counts, so the sidebar follows steps done since
      *  the panel started. */
@@ -576,11 +578,13 @@ async function renderRoute({ moved = false } = {}) {
       state.setup = setup;
       markHome();
     },
-    /** setTitle heads a screen with what it shows, such as an agent's name. */
-    setTitle: (t, s, mark) => {
+    /** setTitle heads a screen with what it shows, such as an agent's name,
+     *  and a pill after it if one is given. */
+    setTitle: (t, s, mark, chip) => {
       title = t;
       titleMark = mark || null;
-      setTitle(t, s, titleMark);
+      titleChip = chip || null;
+      setTitle(t, s, titleMark, titleChip);
     },
     /** current reports whether this screen is still the one shown, for work
      *  that finishes later. */

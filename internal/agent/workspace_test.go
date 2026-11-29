@@ -127,6 +127,77 @@ func TestBridgeServesToolsOverMCP(t *testing.T) {
 	}
 }
 
+func TestBridgePassesTheGatewaysMCPServersThrough(t *testing.T) {
+	var got http.Header
+	var path string
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, path = r.Header.Clone(), r.URL.Path
+		w.Header().Set("Mcp-Session-Id", "s1")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+	}))
+	defer gw.Close()
+	cp := newFakeControlPlane(t)
+	r := workspaceRunner(t, cp, gw.URL)
+	cp.setBoot(func(b *protocol.Bootstrap) {
+		b.Gateway.MCP = []protocol.MCPServer{{Alias: "docs", URL: gw.URL + "/api/mcp/docs"}}
+	})
+	if err := r.refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.mcpConns()) != 0 {
+		t.Error("the workspace connected to the MCP server itself")
+	}
+	bridge := httptest.NewServer(r.bridge())
+	defer bridge.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, bridge.URL+"/mcp/docs", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer keera")
+	req.Header.Set("Mcp-Session-Id", "s1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if path != "/api/mcp/docs" || resp.Header.Get("Mcp-Session-Id") != "s1" {
+		t.Errorf("the gateway was asked for %s, and answered %v", path, resp.Header)
+	}
+	if got.Get("Authorization") != "Bearer keera_sk_ws" || got.Get("X-Keera-Session") != "wks_1" ||
+		got.Get("Mcp-Session-Id") != "s1" {
+		t.Errorf("the bridge did not send the key, the workspace and the session: %v", got)
+	}
+
+	resp, err = http.Post(bridge.URL+"/mcp/other", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a server the workspace may not use answered %d", resp.StatusCode)
+	}
+}
+
+func TestMCPServersKeepWhatTheOwnerSet(t *testing.T) {
+	m := map[string]any{"mcpServers": map[string]any{
+		"mine":       map[string]any{"url": "http://example.com/mcp"},
+		"keera-docs": map[string]any{"url": bridgeURL + "/mcp/docs", "disabled": true, "autoApprove": []any{"search"}},
+		"keera-gone": map[string]any{"url": bridgeURL + "/mcp/gone", "disabled": false},
+	}}
+	clineMCP([]mcpEntry{
+		{name: "keera", url: bridgeURL + "/mcp"},
+		{name: "keera-docs", url: bridgeURL + "/mcp/docs"},
+	})(m)
+	servers := m["mcpServers"].(map[string]any)
+	if servers["mine"] == nil || servers["keera-gone"] != nil || len(servers) != 3 {
+		t.Errorf("servers = %v", servers)
+	}
+	if docs := servers["keera-docs"].(map[string]any); docs["disabled"] != true || docs["autoApprove"] == nil {
+		t.Errorf("the owner's settings of a server were lost: %v", docs)
+	}
+	if k := servers["keera"].(map[string]any); k["disabled"] != false || k["type"] != "streamableHttp" {
+		t.Errorf("a new server = %v", k)
+	}
+}
+
 func asJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)

@@ -60,7 +60,7 @@ export async function dashboardView(ctx) {
     "div",
     { class: "grid" },
     noRuntime(ctx.state.me),
-    h("div", { class: "row" }, h("div", { class: "spacer" }), rangePicker(ctx, since)),
+    listHead(null, [rangePicker(ctx, since)]),
     h(
       "div",
       { class: "grid grid-4" },

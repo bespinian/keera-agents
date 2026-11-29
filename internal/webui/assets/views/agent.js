@@ -17,13 +17,11 @@ import {
   fact,
   icon,
   icons,
-  busyButton,
-  detailHead,
+  listHead,
   gone,
   banner,
   confirm,
   toast,
-  field,
   link,
   card,
   listCard,
@@ -54,8 +52,11 @@ import {
   detailTabs,
   settingsCard,
   machineText,
-  gatewayKeyLink,
   stateNote,
+  gatewayModelLink,
+  gatewayKeyLink,
+  ownerLink,
+  machineButtons,
 } from "../common.js";
 import { agentForm, noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
@@ -79,6 +80,8 @@ export async function agentView(ctx) {
     agent.name,
     agent.description || "",
     avatarOf(agent.name, { agent: true, icon: agent.icon, large: true }),
+    // Running is the usual state, so only another one is pointed out.
+    agent.state !== "running" ? agentStatePill(agent.state, agent.state_detail) : null,
   );
 
   // A machine on its way up is watched, so the state does not go stale.
@@ -92,7 +95,12 @@ export async function agentView(ctx) {
   const { strip, panel } = detailTabs(
     ctx,
     [
-      { value: "overview", label: "Overview", view: overviewTab },
+      {
+        value: "overview",
+        label: "Overview",
+        view: overviewTab,
+        tools: (ctx) => rangePicker(ctx, currentRange()),
+      },
       { value: "settings", label: "Settings", view: settingsTab },
       { value: "skills", label: "Skills", count: (agent.skills || []).length, view: skillsTab },
       { value: "connectors", label: "Connectors", count: (agent.bindings || []).length, view: bindingsTab },
@@ -113,18 +121,15 @@ function head(ctx, agent) {
     toast(`${agent.name} ${done}`, "good");
     ctx.reload();
   };
-  const controls = [];
-  if (agent.can_edit) {
-    if (isUp(agent.state)) {
-      controls.push(
-        busyButton({ title: "Stop its machine. Its files and memory are kept." }, "Stop", act("stop", "is stopping")),
-        busyButton({ title: "Stop its machine and start it again" }, "Restart", act("restart", "is restarting")),
-      );
-    } else {
-      controls.push(busyButton({ title: "Start its machine" }, "Start", act("start", "is starting")));
-    }
-  }
-  controls.push(gatewayKeyLink(ctx, agent));
+  const controls = [
+    agent.running_task_id
+      ? link(ctx, taskPath(agent.running_task_id), [h("span", { class: "blip" }), "Working on a task"], {
+          class: "pill pill-accent pill-button",
+        })
+      : null,
+    agent.queued ? pill(`${num(agent.queued)} queued`) : null,
+  ];
+  if (agent.can_edit) controls.push(...machineButtons(isUp(agent.state), act, "Its files and memory are kept."));
   // Keera Chat lists only agents that take work from the person.
   const chatURL = ctx.state.me.chat_url;
   if (chatURL && agent.enabled !== false && agent.can_give) {
@@ -138,6 +143,7 @@ function head(ctx, agent) {
           rel: "noopener",
           title: `Start a chat with ${agent.name} in Keera Chat`,
         },
+        icon(icons.keeraChat),
         "Chat",
       ),
     );
@@ -152,21 +158,9 @@ function head(ctx, agent) {
     );
   }
 
-  return detailHead(
-    ctx,
-    ["/agents", "Agents"],
-    [
-      agentStatePill(agent.state, agent.state_detail),
-      agent.running_task_id
-        ? link(ctx, taskPath(agent.running_task_id), [h("span", { class: "blip" }), "Working on a task"], {
-            class: "pill pill-accent pill-button",
-          })
-        : null,
-      agent.queued ? pill(`${num(agent.queued)} queued`) : null,
-      stateNote(agent.state, agent.state_detail),
-    ],
-    controls,
-  );
+  // On a wide screen the controls move to the topbar; why a machine failed
+  // stays here.
+  return listHead(stateNote(agent.state, agent.state_detail), controls);
 }
 
 async function overviewTab(ctx, agent) {
@@ -182,13 +176,13 @@ async function overviewTab(ctx, agent) {
     api.squads().catch(() => ({ data: [] })),
   ]);
   const squads = (squadsRes.data || []).filter((q) => q.members.some((m) => m.id === agent.id));
+  const keyLink = gatewayKeyLink(ctx, agent);
   const recent = recentRes.data || [];
   const tasks = act.tasks || {};
 
   return h(
     "div",
     { class: "grid" },
-    h("div", { class: "row" }, h("div", { class: "spacer" }), rangePicker(ctx, since)),
     h(
       "div",
       { class: "grid grid-4" },
@@ -209,19 +203,35 @@ async function overviewTab(ctx, agent) {
         "div",
         { class: "grid", style: { alignSelf: "start" } },
         card(
-          "Setup",
+          "This agent",
           [
-            fact("Model", h("span", { class: "mono" }, agent.model)),
-            fact(
-              "Tools",
-              (agent.builtins || []).length
-                ? h(
+            // The fields both an agent and a workspace have come in the same
+            // order on both: owner, model, key, then their own, then budget,
+            // machine and dates.
+            fact("Owner", ownerLink(ctx, agent)),
+            fact("Model", gatewayModelLink(ctx, agent.model)),
+            agent.transcription_model || (agent.ask_models || []).length
+              ? fact(
+                  "Other models",
+                  h(
+                    "div",
+                    { class: "wrap-chips" },
+                    agent.transcription_model ? pill(`${agent.transcription_model}, transcribes`) : null,
+                    (agent.ask_models || []).map((m) => pill(`${m}, to ask`)),
+                  ),
+                )
+              : null,
+            keyLink ? fact("API key", keyLink) : null,
+            (agent.builtins || []).length
+              ? fact(
+                  "Tools",
+                  h(
                     "div",
                     { class: "wrap-chips" },
                     agent.builtins.map((b) => pill((BUILTINS[b] || [b])[0])),
-                  )
-                : h("span", { class: "faint" }, "None"),
-            ),
+                  ),
+                )
+              : null,
             agent.mcp_servers
               ? fact(
                   "MCP servers",
@@ -234,27 +244,16 @@ async function overviewTab(ctx, agent) {
                     : h("span", { class: "faint" }, "None"),
                 )
               : null,
-            agent.transcription_model || (agent.ask_models || []).length
-              ? fact(
-                  "Other models",
-                  h(
-                    "div",
-                    { class: "wrap-chips" },
-                    agent.transcription_model ? pill(`${agent.transcription_model}, transcribes`) : null,
-                    (agent.ask_models || []).map((m) => pill(`${m}, to ask`)),
-                  ),
-                )
-              : null,
             fact(
               "Takes work from",
               agent.access === "people"
                 ? `${ACCESS.people}: ${(agent.allowed_emails || []).join(", ")}`
                 : ACCESS[agent.access] || agent.access,
             ),
-            fact(
-              "Squads",
-              squads.length
-                ? h(
+            squads.length
+              ? fact(
+                  "Squads",
+                  h(
                     "div",
                     { class: "wrap-chips" },
                     squads.map((q) =>
@@ -265,37 +264,40 @@ async function overviewTab(ctx, agent) {
                         { class: "who" },
                       ),
                     ),
-                  )
-                : h("span", { class: "faint" }, "None"),
-            ),
+                  ),
+                )
+              : null,
             fact("Budget", agent.budget_micros ? `${money(agent.budget_micros)} a month` : "None of its own"),
             fact("Machine", machineText(agent.class)),
-            fact("Owner", agent.owner_email),
             fact("Created", date(agent.created_at)),
           ],
           { bodyClass: "card-body facts" },
         ),
         cost ? agentCostCard(ctx, cost) : null,
       ),
-      listCard({
-        title: "Recent tasks",
-        tools: h(
-          "a",
-          {
-            href: agentPath(agent.id, "tasks"),
-            onClick: (e) => {
-              e.preventDefault();
-              ctx.showTab("tasks");
+      h(
+        "div",
+        { class: "grid", style: { alignSelf: "start" } },
+        agent.instructions ? card("Instructions", h("div", { class: "prompt-text" }, agent.instructions)) : null,
+        listCard({
+          title: "Recent tasks",
+          tools: h(
+            "a",
+            {
+              href: agentPath(agent.id, "tasks"),
+              onClick: (e) => {
+                e.preventDefault();
+                ctx.showTab("tasks");
+              },
             },
-          },
-          "All tasks",
-        ),
-        rows: recent.map((t) => taskRow(ctx, t)),
-        emptyTitle: "No tasks yet",
-        emptyBody: "Give it one with Give a task, above.",
-      }),
+            "All tasks",
+          ),
+          rows: recent.map((t) => taskRow(ctx, t)),
+          emptyTitle: "No tasks yet",
+          emptyBody: "Give it one with Give a task, above.",
+        }),
+      ),
     ),
-    agent.instructions ? card("Instructions", h("div", { class: "prompt-text" }, agent.instructions)) : null,
   );
 }
 

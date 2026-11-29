@@ -118,6 +118,7 @@ export const api = {
   agent: (id) => get(V1 + path`/agents/${id}`),
   agentActivity: (id, since) => get(V1 + path`/agents/${id}/activity` + query({ since })),
   agentCost: (id) => get(V1 + path`/agents/${id}/cost`),
+  workspaceActivity: (id, since) => get(V1 + path`/workspaces/${id}/activity` + query({ since })),
   workspaceCost: (id) => get(V1 + path`/workspaces/${id}/cost`),
   createAgent: (body) => post(V1 + "/agents", body),
   updateAgent: (id, body) => patch(V1 + path`/agents/${id}`, body),

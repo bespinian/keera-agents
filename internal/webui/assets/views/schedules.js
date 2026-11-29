@@ -23,6 +23,8 @@ import {
   debounce,
   plural,
   pad,
+  pill,
+  avatarOf,
 } from "../ui.js";
 import { agentPath, taskPath } from "../common.js";
 
@@ -51,11 +53,12 @@ export async function schedulesView(ctx) {
   );
 }
 
-/** scheduleTable lists schedules with their next run, a switch, and Run now.
+/** scheduleTable lists schedules with their next run, their status, and Run now.
  *  agents are those the editor may offer; agent is the one owner, on an
  *  agent's screen. */
 export function scheduleTable(ctx, schedules, { agents = [], agent = null, showAgent = false, onChange }) {
-  const canEdit = (s) => (agent ? agent.can_edit : (agents.find((a) => a.id === s.agent_id) || {}).can_edit);
+  const agentOf = (s) => agents.find((a) => a.id === s.agent_id);
+  const canEdit = (s) => (agent ? agent.can_edit : agentOf(s)?.can_edit);
   return table(
     [
       {
@@ -73,7 +76,13 @@ export function scheduleTable(ctx, schedules, { agents = [], agent = null, showA
         ? {
             label: "Agent",
             shrink: true,
-            cell: (s) => link(ctx, agentPath(s.agent_id), s.agent_name),
+            cell: (s) =>
+              link(
+                ctx,
+                agentPath(s.agent_id),
+                [avatarOf(s.agent_name, { agent: true, icon: agentOf(s)?.icon }), h("span", {}, s.agent_name)],
+                { class: "who" },
+              ),
             sortKey: (s) => s.agent_name,
           }
         : null,
@@ -91,8 +100,7 @@ export function scheduleTable(ctx, schedules, { agents = [], agent = null, showA
         label: "Next run",
         shrink: true,
         num: true,
-        cell: (s) =>
-          s.enabled && s.next_run_at ? stamp(s.next_run_at, { ahead: true }) : h("span", { class: "faint" }, "Off"),
+        cell: (s) => (s.enabled && s.next_run_at ? stamp(s.next_run_at, { ahead: true }) : dash()),
         sortKey: (s) => (s.enabled ? s.next_run_at : ""),
       },
       {
@@ -102,29 +110,10 @@ export function scheduleTable(ctx, schedules, { agents = [], agent = null, showA
         cell: (s) => (s.last_run_at ? stamp(s.last_run_at) : dash()),
       },
       {
-        label: "On",
+        label: "Status",
         shrink: true,
-        cell: (s) =>
-          h("input", {
-            type: "checkbox",
-            checked: s.enabled,
-            disabled: !canEdit(s),
-            title: s.enabled ? "Runs on schedule. Untick to pause it." : "Paused. Tick to run it on schedule.",
-            "aria-label": `Run ${s.name} on schedule`,
-            onChange: async (e) => {
-              const input = e.target;
-              input.disabled = true;
-              try {
-                await api.updateSchedule(s.id, { enabled: input.checked });
-                toast(input.checked ? `${s.name} is on` : `${s.name} is paused`, "good");
-                onChange();
-              } catch (err) {
-                input.checked = !input.checked;
-                input.disabled = false;
-                toast(err.message, "bad");
-              }
-            },
-          }),
+        cell: (s) => statusPill(s, canEdit(s), onChange),
+        sortKey: (s) => (s.enabled ? 0 : 1),
       },
       {
         label: "",
@@ -177,6 +166,41 @@ export function scheduleTable(ctx, schedules, { agents = [], agent = null, showA
         ? "Give this agent the same task at set times, such as a summary every weekday at 08:00."
         : "A schedule gives an agent the same task at set times, such as a summary every weekday at 08:00.",
     },
+  );
+}
+
+/** statusPill says whether a schedule runs. For someone who may edit it, the
+ *  pill is also the switch. */
+function statusPill(s, editable, onChange) {
+  const label = s.enabled ? "Active" : "Paused";
+  const tone = s.enabled ? "good" : "";
+  if (!editable) {
+    const el = pill(label, tone, { dot: true });
+    el.title = s.enabled ? "Runs on schedule" : "Paused. It does not run until someone turns it on.";
+    return el;
+  }
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "pill pill-button" + (tone ? " pill-" + tone : ""),
+      title: s.enabled ? "Runs on schedule. Click to pause it." : "Paused. Click to run it on schedule.",
+      "aria-label": s.enabled ? `Pause ${s.name}` : `Turn on ${s.name}`,
+      onClick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+          await api.updateSchedule(s.id, { enabled: !s.enabled });
+          toast(s.enabled ? `${s.name} is paused` : `${s.name} is on`, "good");
+          onChange();
+        } catch (err) {
+          button.disabled = false;
+          toast(err.message, "bad");
+        }
+      },
+    },
+    h("span", { class: "dot" }),
+    label,
   );
 }
 

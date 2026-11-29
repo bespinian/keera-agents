@@ -114,31 +114,6 @@ export async function auditView() {
         label: "Target",
         cell: (e) => (e.target ? h("span", { class: "mono muted", style: { fontSize: "12px" } }, e.target) : dash()),
       },
-      {
-        label: "",
-        shrink: true,
-        cell: (e) =>
-          e.detail
-            ? h(
-                "button",
-                {
-                  class: "btn btn-sm",
-                  title: "Show details",
-                  onClick: () =>
-                    modal({
-                      title: label(e.action),
-                      subtitle: `${e.actor || "-"} · ${dateTime(e.at)}`,
-                      body: h(
-                        "pre",
-                        { class: "key-value", style: { whiteSpace: "pre-wrap", userSelect: "text" } },
-                        JSON.stringify(e.detail, null, 2),
-                      ),
-                    }),
-                },
-                "View",
-              )
-            : null,
-      },
     ],
     rows,
     {
@@ -147,6 +122,19 @@ export async function auditView() {
       searchLabel: "the loaded entries",
       emptyTitle: "Nothing logged yet",
       emptyBody: "Changes to agents, connectors, schedules and squads show here.",
+      // An entry without details has nothing more to show.
+      pickable: (e) => !!e.detail,
+      pick: (e) =>
+        modal({
+          title: label(e.action),
+          subtitle: `${e.actor || "-"} · ${dateTime(e.at)}`,
+          body: h(
+            "pre",
+            { class: "key-value", style: { whiteSpace: "pre-wrap", userSelect: "text" } },
+            JSON.stringify(e.detail, null, 2),
+          ),
+        }),
+      pickTitle: "Show details",
     },
   );
   return h(

@@ -232,6 +232,10 @@ export const icons = {
   keeraChat:
     "M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2zM18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1",
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
+  play: "M7 4l13 8-13 8z",
+  // As tall as play's triangle looks, so the two match beside each other.
+  stop: "M6 6h12v12H6z",
+  restart: "M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5",
   trash: "M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6",
   pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   terminal: "M4 17l6-6-6-6M12 19h8",
@@ -786,7 +790,8 @@ export function busyButton(props, label, run) {
  *  A row's edit, delete and copy buttons are icons alone: they scan well
  *  down a column, and everyone knows these icons. Every other action is a
  *  word. Above a list or on a detail screen, actions are words too; only a
- *  button that creates something has an icon, the plus. */
+ *  button that creates something has an icon, the plus, and an agent's or
+ *  a workspace's Start, Stop, Restart, Chat and Connect. */
 export function iconButton(glyph, title, onClick, { quiet, danger, cls, label = title, ...attrs } = {}) {
   return h(
     "button",
@@ -953,6 +958,7 @@ function toggleBox(t, checked, onChange) {
  *    pick         (row) => void - what a click or Enter on the row does when
  *                 it has no screen of its own.
  *    pickTitle    what pick does, for the tooltip
+ *    pickable     (row) => bool - false leaves that row without pick
  *    emptyTitle / emptyBody
  *    tile         (row) => node - the row as a tile. Passing it adds a switch
  *                 between the table and a grid of tiles. Tiles show until
@@ -1070,7 +1076,7 @@ export function table(columns, rows, opts = {}) {
   function clickable(el, row) {
     const path = opts.open ? opts.open(row) : null;
     if (path) openRow(el, opts.ctx, path);
-    else if (opts.pick) pickRow(el, () => opts.pick(row), opts.pickTitle);
+    else if (opts.pick && (!opts.pickable || opts.pickable(row))) pickRow(el, () => opts.pick(row), opts.pickTitle);
     return el;
   }
 

@@ -14,15 +14,27 @@ const HEIGHT = 190;
 
 /**
  * areaChart draws tasks over time with failures as a baseline bar.
- * points: [{ at, tasks, failed }]
+ * points: [{ at, tasks, failed }]. Given key, it draws that number of each
+ * point instead, which value formats in the tip and axis on the axis; title
+ * names the chart and none says it is empty.
  */
-export function areaChart(points, { bucket = "day" } = {}) {
-  if (!points || points.every((p) => !p.tasks)) {
-    return noData("No tasks in this period");
+export function areaChart(
+  points,
+  {
+    bucket = "day",
+    key = "tasks",
+    value = (n) => `${num(n)} ${plural(n, "task")}`,
+    axis = compact,
+    title = "Tasks over time",
+    none = "No tasks in this period",
+  } = {},
+) {
+  if (!points || points.every((p) => !p[key])) {
+    return noData(none);
   }
   // A single point has no line, so it becomes a flat pair.
   const data = points.length === 1 ? [points[0], { ...points[0] }] : points;
-  return responsive((w, tip) => paintArea(data, w, HEIGHT, { bucket, tip }));
+  return responsive((w, tip) => paintArea(data, w, HEIGHT, { bucket, tip, key, value, axis, title }));
 }
 
 /**
@@ -199,19 +211,20 @@ export function placeTip(tip, from, to, gap, width) {
   tip.style.left = `${left.toFixed(1)}px`;
 }
 
-function paintArea(data, W, H, { bucket, tip }) {
+function paintArea(data, W, H, { bucket, tip, key, value, axis, title }) {
   const f = frame(
     data.map((p) => p.at),
-    Math.max(...data.map((p) => p.tasks)),
+    Math.max(...data.map((p) => p[key])),
     W,
     H,
     {
       bucket,
       tip,
+      axis,
       describe: (i) => {
         const p = data[i];
         return [
-          h("div", { class: "muted" }, `${num(p.tasks)} ${plural(p.tasks, "task")}`),
+          h("div", { class: "muted" }, value(p[key])),
           p.failed ? h("div", { class: "muted" }, `${num(p.failed)} failed`) : null,
         ];
       },
@@ -219,7 +232,7 @@ function paintArea(data, W, H, { bucket, tip }) {
   );
   const { x, innerW, innerH } = f;
   const n = data.length;
-  const line = f.path(data.map((p) => p.tasks));
+  const line = f.path(data.map((p) => p[key]));
   const base = (PAD.top + innerH).toFixed(1);
   const area = `${line} L${x(n - 1).toFixed(1)},${base} L${x(0).toFixed(1)},${base} Z`;
 
@@ -240,12 +253,7 @@ function paintArea(data, W, H, { bucket, tip }) {
     });
   });
 
-  return f.chart(
-    "Tasks over time",
-    svg("path", { class: "area", d: area }),
-    svg("path", { class: "line", d: line }),
-    errBars,
-  );
+  return f.chart(title, svg("path", { class: "area", d: area }), svg("path", { class: "line", d: line }), errBars);
 }
 
 function paintLines(times, lines, W, H, { bucket, tip, value, axis, title }) {

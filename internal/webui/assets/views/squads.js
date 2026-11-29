@@ -14,7 +14,6 @@ import {
   rowLink,
   checkRow,
   gone,
-  detailHead,
   fail,
   confirm,
   field,
@@ -734,15 +733,11 @@ export async function squadView(ctx) {
   return h(
     "div",
     {},
-    detailHead(
-      ctx,
-      ["/squads", "Squads"],
-      members.length ? [memberChips(ctx, squad)] : [],
-      [
-        squadMenu,
-        h("button", { class: "btn btn-primary", onClick: () => newCard("backlog") }, icon(icons.plus), "New card"),
-      ],
-    ),
+    // On a wide screen the buttons move to the topbar; the members stay here.
+    listHead(members.length ? memberChips(ctx, squad) : null, [
+      squadMenu,
+      h("button", { class: "btn btn-primary", onClick: () => newCard("backlog") }, icon(icons.plus), "New card"),
+    ]),
     members.length
       ? null
       : banner(

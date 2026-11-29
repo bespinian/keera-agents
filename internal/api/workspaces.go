@@ -233,14 +233,15 @@ func (s *Server) deleteWorkspace(w http.ResponseWriter, r *http.Request, p Princ
 	return nil
 }
 
-// setWorkspaceEnabled starts or stops a workspace.
-func (s *Server) setWorkspaceEnabled(enabled bool) handler {
+// setWorkspaceEnabled starts, stops or restarts a workspace. A restart
+// replaces its machine and keeps its files.
+func (s *Server) setWorkspaceEnabled(enabled, restart bool) handler {
 	return func(w http.ResponseWriter, r *http.Request, p Principal) error {
 		a, err := s.workspaceRef(r, p)
 		if err != nil {
 			return err
 		}
-		out, err := s.setMachineEnabled(r, p, a, enabled, false)
+		out, err := s.setMachineEnabled(r, p, a, enabled, restart)
 		if err != nil {
 			return err
 		}
@@ -254,6 +255,60 @@ func (s *Server) workspaceLogs(w http.ResponseWriter, r *http.Request, p Princip
 		return err
 	}
 	return s.streamLogs(w, r, a)
+}
+
+// workspaceActivity is a workspace's chart, as agentActivity is an agent's:
+// a workspace runs no tasks, so it is what its machine cost and how often
+// someone connected, over the window in ?since.
+func (s *Server) workspaceActivity(w http.ResponseWriter, r *http.Request, p Principal) error {
+	a, err := s.workspaceRef(r, p)
+	if err != nil {
+		return err
+	}
+	window, err := parseWindow(r)
+	if err != nil {
+		return err
+	}
+	daily := isDaily(window)
+	zone, _ := time.LoadLocation(defaultZone)
+	points, err := s.st.WorkspaceSeries(r.Context(), p.OrgID, a.ID, time.Now().Add(-window), daily, zone)
+	if err != nil {
+		return err
+	}
+	b := s.opts.Billing
+	out := workspaceActivityView{
+		Bucket: store.BucketUnit(daily), Billing: b.On(), Series: make([]workspacePoint, len(points)),
+	}
+	for i, pt := range points {
+		v := workspacePoint{At: pt.At, Connections: pt.Connections, RunningHours: pt.RunningHours}
+		if b.On() {
+			v.CostMicros = b.Prices().Cost(pt.MachineUse)
+		}
+		out.Series[i] = v
+		out.Connections += v.Connections
+		out.RunningHours += v.RunningHours
+		out.CostMicros += v.CostMicros
+	}
+	return writeJSON(w, http.StatusOK, out)
+}
+
+// workspaceActivityView is a workspace's activity over a window: its totals,
+// and each hour or day. Machine time is only metered while billing is on,
+// so until then its cost and running hours are zero.
+type workspaceActivityView struct {
+	Bucket       string           `json:"bucket"`
+	Billing      bool             `json:"billing"`
+	Connections  int64            `json:"connections"`
+	RunningHours int64            `json:"running_hours"`
+	CostMicros   int64            `json:"cost_micros"`
+	Series       []workspacePoint `json:"series"`
+}
+
+type workspacePoint struct {
+	At           time.Time `json:"at"`
+	Connections  int64     `json:"connections"`
+	RunningHours int64     `json:"running_hours"`
+	CostMicros   int64     `json:"cost_micros"`
 }
 
 func (s *Server) createWorkspaceBinding(w http.ResponseWriter, r *http.Request, p Principal) error {

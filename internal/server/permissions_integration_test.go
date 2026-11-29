@@ -320,7 +320,9 @@ func permissionTable(f fixture) []check {
 		{route: "DELETE /api/v1/workspaces/{id}", id: f.adaWorkspace, other: notFound, member: notFound},
 		{route: "POST /api/v1/workspaces/{id}/start", id: f.adaWorkspace, other: notFound, member: notFound},
 		{route: "POST /api/v1/workspaces/{id}/stop", id: f.adaWorkspace, other: notFound, member: notFound},
+		{route: "POST /api/v1/workspaces/{id}/restart", id: f.adaWorkspace, other: notFound, member: notFound},
 		{route: "GET /api/v1/workspaces/{id}/logs", id: f.adaWorkspace, other: notFound, member: notFound},
+		{route: "GET /api/v1/workspaces/{id}/activity", id: f.adaWorkspace, other: notFound, member: notFound},
 		{route: "GET /api/v1/workspaces/{id}/cost", id: f.adaWorkspace, other: notFound, member: notFound},
 		{
 			route: "POST /api/v1/workspaces/{id}/bindings", id: f.adaWorkspace,
