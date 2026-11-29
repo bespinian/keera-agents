@@ -109,15 +109,6 @@ const routes = [
     detail: { label: "Squad", view: squadView },
   },
   {
-    path: "/tasks",
-    group: "Work",
-    label: "Tasks",
-    icon: "tasks",
-    view: tasksView,
-    perOrg: "Tasks",
-    detail: { label: "Task", view: taskView },
-  },
-  {
     path: "/schedules",
     group: "Work",
     label: "Schedules",
@@ -153,9 +144,19 @@ const routes = [
     perOrg: "Connectors",
     under: "/connectors",
   },
+  // What the agents did, as on Keera Gateway.
+  {
+    path: "/tasks",
+    group: "Activity",
+    label: "Tasks",
+    icon: "tasks",
+    view: tasksView,
+    perOrg: "Tasks",
+    detail: { label: "Task", view: taskView },
+  },
   {
     path: "/audit",
-    group: "Organisation",
+    group: "Administration",
     label: "Audit log",
     icon: "audit",
     view: auditView,
@@ -165,7 +166,7 @@ const routes = [
   // Only on a deployment that bills machine time.
   {
     path: "/billing",
-    group: "Organisation",
+    group: "Administration",
     label: "Billing",
     icon: "billing",
     view: billingView,
