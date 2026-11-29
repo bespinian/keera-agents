@@ -165,7 +165,7 @@ function head(ctx, agent) {
       agent.queued ? pill(`${num(agent.queued)} queued`) : null,
       stateNote(agent.state, agent.state_detail),
     ],
-    h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, controls),
+    controls,
   );
 }
 

@@ -738,12 +738,10 @@ export async function squadView(ctx) {
       ctx,
       ["/squads", "Squads"],
       members.length ? [memberChips(ctx, squad)] : [],
-      h(
-        "div",
-        { class: "row-tight" },
+      [
         squadMenu,
         h("button", { class: "btn btn-primary", onClick: () => newCard("backlog") }, icon(icons.plus), "New card"),
-      ),
+      ],
     ),
     members.length
       ? null

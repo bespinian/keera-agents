@@ -11,6 +11,8 @@ import {
   amount,
   plural,
   rangePicker,
+  currentRange,
+  seg,
   remembered,
   remember,
   RANGES as SHARED_RANGES,
@@ -47,8 +49,7 @@ const RANGES = [...SHARED_RANGES, { label: "90d", since: "2160h", long: "Last 90
 export async function usageView(ctx) {
   const stored = remembered("keera.usage.group");
   const groupBy = GROUPS.some((g) => g.key === stored) ? stored : "project";
-  const range = remembered("keera.usage.range");
-  const since = RANGES.some((r) => r.since === range) ? range : "720h";
+  const since = currentRange({ ranges: RANGES, key: "keera.usage.range", fallback: "720h" });
 
   const res = await api.usage(groupBy, since);
   const rows = res.data || [];
@@ -67,25 +68,10 @@ export async function usageView(ctx) {
   const controls = h(
     "div",
     { class: "row", style: { marginBottom: "16px" } },
-    h(
-      "div",
-      { class: "seg" },
-      GROUPS.map((g) =>
-        h(
-          "button",
-          {
-            type: "button",
-            "aria-pressed": String(g.key === groupBy),
-            onClick: () => {
-              if (g.key === groupBy) return;
-              remember("keera.usage.group", g.key);
-              ctx.reload();
-            },
-          },
-          g.label,
-        ),
-      ),
-    ),
+    seg(GROUPS, groupBy, (key) => {
+      remember("keera.usage.group", key);
+      ctx.reload();
+    }),
   );
 
   const names = new Map(rows.map((r) => [r.group, r.name]));
@@ -109,32 +95,17 @@ export async function usageView(ctx) {
     const cost = measure === "cost";
     // Without billing there is no cost to show.
     const picker = billed
-      ? h(
-          "div",
-          { class: "seg" },
-          MEASURES.map((m) =>
-            h(
-              "button",
-              {
-                type: "button",
-                "aria-pressed": String(m.key === measure),
-                onClick: () => {
-                  if (m.key === measure) return;
-                  remember("keera.usage.chart", m.key);
-                  // Both are in the report already, so only the chart changes.
-                  shown.replaceWith((shown = chartCard(m.key)));
-                  // The table follows, so its top rows are the chart's lines.
-                  // Days stay in date order, a timeline.
-                  if (groupBy === "day") return;
-                  const by = m.key === "cost" ? COST : TASKS;
-                  keepSort(by, "desc");
-                  body.sortBy?.(by, "desc");
-                },
-              },
-              m.label,
-            ),
-          ),
-        )
+      ? seg(MEASURES, measure, (key) => {
+          remember("keera.usage.chart", key);
+          // Both are in the report already, so only the chart changes.
+          shown.replaceWith((shown = chartCard(key)));
+          // The table follows, so its top rows are the chart's lines.
+          // Days stay in date order, a timeline.
+          if (groupBy === "day") return;
+          const by = key === "cost" ? COST : TASKS;
+          keepSort(by, "desc");
+          body.sortBy?.(by, "desc");
+        })
       : null;
     return card(
       cost ? "Machine cost (CHF)" : "Tasks",

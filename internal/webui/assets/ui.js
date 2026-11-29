@@ -610,35 +610,47 @@ export const RANGES = [
   { label: "30d", since: "720h", long: "Last 30 days" },
 ];
 
-/** rangeOf returns fallback when no entry matches. */
-export function rangeOf(since, fallback) {
-  return RANGES.find((r) => r.since === since) || fallback;
+/** rangeOf is the window since names, if it is one of the shared ones. */
+export function rangeOf(since) {
+  return RANGES.find((r) => r.since === since);
 }
 
-/** currentRange is the chosen window, or the last 7 days. */
-export function currentRange() {
-  const since = remembered("keera.range");
-  return rangeOf(since) ? since : "168h";
+/** currentRange is the chosen window, or by default the last 7 days. */
+export function currentRange({ ranges = RANGES, key = "keera.range", fallback = "168h" } = {}) {
+  const since = remembered(key);
+  return ranges.some((r) => r.since === since) ? since : fallback;
 }
 
 /** rangePicker sets the window and reloads the screen. */
 export function rangePicker(ctx, since, { ranges = RANGES, key = "keera.range" } = {}) {
+  return seg(
+    ranges.map((r) => ({ key: r.since, label: r.label, title: r.long })),
+    since,
+    (picked) => {
+      remember(key, picked);
+      ctx.reload();
+    },
+  );
+}
+
+/** seg is a row of buttons of which one is pressed: items' { key, label,
+ *  title }, current's pressed. onPick gets the key of another one. */
+export function seg(items, current, onPick) {
   return h(
     "div",
     { class: "seg" },
-    ranges.map((r) =>
+    items.map((it) =>
       h(
         "button",
         {
           type: "button",
-          "aria-pressed": String(r.since === since),
-          title: r.long,
+          "aria-pressed": String(it.key === current),
+          title: it.title,
           onClick: () => {
-            remember(key, r.since);
-            ctx.reload();
+            if (it.key !== current) onPick(it.key);
           },
         },
-        r.label,
+        it.label,
       ),
     ),
   );
@@ -740,7 +752,7 @@ export function detailHead(ctx, [path, label], chips, controls) {
       { class: "row", style: { flexWrap: "wrap" } },
       h("div", { class: "wrap-chips" }, chips),
       h("div", { class: "spacer" }),
-      controls,
+      h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, controls),
     ),
   );
 }

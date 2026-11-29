@@ -272,7 +272,7 @@ export async function skillView(ctx) {
       ctx,
       ["/skills", "Skills"],
       [skill.can_edit ? null : pill(`Only ${skill.created_by} and administrators can change it`)],
-      h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, controls),
+      controls,
     ),
     h(
       "div",

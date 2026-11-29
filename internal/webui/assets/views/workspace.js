@@ -118,7 +118,7 @@ function head(ctx, w) {
       pill(EXPERIENCES[w.experience]?.name || w.experience),
       stateNote(state, w.state_detail),
     ],
-    h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, control, gatewayKeyLink(ctx, w), connect),
+    [control, gatewayKeyLink(ctx, w), connect],
   );
 }
 

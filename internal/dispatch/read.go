@@ -53,17 +53,25 @@ func isXlsx(f connectors.File) bool {
 // columns' names above its rows, so the agent can cite cells.
 func xlsxText(f connectors.File, content []byte, sheet string, part int) (string, error) {
 	sheets, err := xlsx.Sheets(content)
-	switch {
-	case errors.Is(err, xlsx.ErrEncrypted):
-		return "", fmt.Errorf("%s is protected with a password; you cannot read it", f.Name)
-	case errors.Is(err, xlsx.ErrTooLarge):
-		return "", fmt.Errorf("%s is too large to read", f.Name)
-	case err != nil:
-		return "", fmt.Errorf("%s cannot be read as an Excel workbook: it may be damaged", f.Name)
-	case len(sheets) == 0:
+	if err != nil {
+		return "", unreadable(f, err, xlsx.ErrEncrypted, xlsx.ErrTooLarge, "an Excel workbook")
+	}
+	if len(sheets) == 0 {
 		return fmt.Sprintf("%s (Excel workbook) has no sheets with cells.", f.Name), nil
 	}
 	return sheetsText(f, sheets, sheet, part)
+}
+
+// unreadable says why a file's parser failed on it: a password, its size,
+// or else damage. kind names the format, such as "a PDF".
+func unreadable(f connectors.File, err, encrypted, tooLarge error, kind string) error {
+	switch {
+	case errors.Is(err, encrypted):
+		return fmt.Errorf("%s is protected with a password; you cannot read it", f.Name)
+	case errors.Is(err, tooLarge):
+		return fmt.Errorf("%s is too large to read", f.Name)
+	}
+	return fmt.Errorf("%s cannot be read as %s: it may be damaged", f.Name, kind)
 }
 
 // sheetsText lays out the sheets of a workbook for xlsxText.
@@ -165,13 +173,8 @@ func sheetBody(s xlsx.Sheet, rows string) string {
 // pdfText is a PDF's text as files_read returns it.
 func pdfText(f connectors.File, content []byte, pages string) (string, error) {
 	text, err := pdf.Pages(content)
-	switch {
-	case errors.Is(err, pdf.ErrEncrypted):
-		return "", fmt.Errorf("%s is protected with a password; you cannot read it", f.Name)
-	case errors.Is(err, pdf.ErrTooLarge):
-		return "", fmt.Errorf("%s is too large to read", f.Name)
-	case err != nil:
-		return "", fmt.Errorf("%s cannot be read as a PDF: it may be damaged", f.Name)
+	if err != nil {
+		return "", unreadable(f, err, pdf.ErrEncrypted, pdf.ErrTooLarge, "a PDF")
 	}
 	return pagesText(f, text, pages)
 }
@@ -212,14 +215,10 @@ func isPptx(f connectors.File) bool {
 // speaker notes.
 func pptxText(f connectors.File, content []byte, slides string) (string, error) {
 	deck, err := pptx.Slides(content)
-	switch {
-	case errors.Is(err, pptx.ErrEncrypted):
-		return "", fmt.Errorf("%s is protected with a password; you cannot read it", f.Name)
-	case errors.Is(err, pptx.ErrTooLarge):
-		return "", fmt.Errorf("%s is too large to read", f.Name)
-	case err != nil:
-		return "", fmt.Errorf("%s cannot be read as a PowerPoint presentation: it may be damaged", f.Name)
-	case len(deck) == 0:
+	if err != nil {
+		return "", unreadable(f, err, pptx.ErrEncrypted, pptx.ErrTooLarge, "a PowerPoint presentation")
+	}
+	if len(deck) == 0 {
 		return fmt.Sprintf("%s (PowerPoint presentation) has no slides.", f.Name), nil
 	}
 	n := len(deck)

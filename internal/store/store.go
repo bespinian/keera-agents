@@ -129,13 +129,7 @@ func (s *Store) Migrate(ctx context.Context) (applied []string, err error) {
 	}
 
 	for _, name := range names {
-		var seen bool
-		if err := conn.QueryRow(ctx,
-			"SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", name,
-		).Scan(&seen); err != nil {
-			return nil, err
-		}
-		if seen {
+		if slices.Contains(known, name) {
 			continue
 		}
 		body, err := migrations.ReadFile("migrations/" + name)

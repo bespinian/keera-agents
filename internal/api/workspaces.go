@@ -50,11 +50,9 @@ func viewWorkspace(p Principal, a store.Agent) workspaceView {
 func (s *Server) workspaceRef(r *http.Request, p Principal) (store.Agent, error) {
 	ref := r.PathValue("id")
 	if !strings.HasPrefix(ref, "wks_") {
+		// The query finds only the caller's own.
 		a, err := s.st.WorkspaceByName(r.Context(), p.OrgID, p.UserID, ref)
-		if err != nil {
-			return a, found(err, false, "workspace")
-		}
-		ref = a.ID
+		return a, found(err, true, "workspace")
 	}
 	a, err := s.st.Agent(r.Context(), ref)
 	visible := a.Kind == store.KindWorkspace && a.OrgID == p.OrgID && (a.OwnerID == p.UserID || p.CanAdmin())
@@ -147,12 +145,8 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request, p Princ
 		OwnerName: p.Name, Access: store.AccessOwner, Enabled: true,
 	}
 	// The owner comes first: whether an image may be chosen depends on it.
-	if in.OwnerID != nil && *in.OwnerID != "" && *in.OwnerID != p.UserID {
-		u, err := s.newOwner(r, p, *in.OwnerID)
-		if err != nil {
-			return err
-		}
-		a.OwnerID, a.OwnerEmail, a.OwnerName = u.ID, u.Email, u.Name
+	if err := s.setOwner(r, p, &a, in.OwnerID); err != nil {
+		return err
 	}
 	if in.Model == nil {
 		// The coding agent lets its user pick any model the key may use;

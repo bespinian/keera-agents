@@ -43,6 +43,13 @@ type agentView struct {
 // canEdit: the owner and the organisation's administrators change an agent.
 func canEdit(p Principal, a store.Agent) bool { return a.OwnerID == p.UserID || p.CanAdmin() }
 
+// seesMachine says whether p may see an agent or workspace listed with
+// something else. Another member's workspace is private, as on its own
+// routes.
+func seesMachine(p Principal, kind, ownerID string) bool {
+	return kind == store.KindAgent || ownerID == p.UserID || p.CanAdmin()
+}
+
 func canGive(p Principal, a store.Agent) bool {
 	ok, _ := dispatch.May(a, p.User())
 	return ok
@@ -461,12 +468,8 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, p Principal
 		Access: store.AccessOwner, Enabled: true,
 		Builtins: []string{protocol.BuiltinMemory, protocol.BuiltinFiles},
 	}
-	if in.OwnerID != nil && *in.OwnerID != "" && *in.OwnerID != p.UserID {
-		u, err := s.newOwner(r, p, *in.OwnerID)
-		if err != nil {
-			return err
-		}
-		a.OwnerID, a.OwnerEmail, a.OwnerName = u.ID, u.Email, u.Name
+	if err := s.setOwner(r, p, &a, in.OwnerID); err != nil {
+		return err
 	}
 	in.Class = s.newClass(in.Class)
 	if err := s.apply(r.Context(), p, &a, in); err != nil {
@@ -484,21 +487,25 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, p Principal
 	return writeJSON(w, http.StatusCreated, viewAgent(p, out, store.AgentLoad{}, 0))
 }
 
-// newOwner checks the person an administrator creates an agent or a
-// workspace for: an active member of the organisation. It spends in their
-// name.
-func (s *Server) newOwner(r *http.Request, p Principal, userID string) (gateway.User, error) {
-	if !p.CanAdmin() {
-		return gateway.User{}, forbid("only an administrator can create one for someone else")
+// setOwner makes a new agent or workspace someone else's, when an
+// administrator names another active member of the organisation. It spends
+// in their name.
+func (s *Server) setOwner(r *http.Request, p Principal, a *store.Agent, userID *string) error {
+	if userID == nil || *userID == "" || *userID == p.UserID {
+		return nil
 	}
-	u, err := s.gw.UserByID(r.Context(), p.OrgID, userID)
+	if !p.CanAdmin() {
+		return forbid("only an administrator can create one for someone else")
+	}
+	u, err := s.gw.UserByID(r.Context(), p.OrgID, *userID)
 	if gateway.IsNotFound(err) || (err == nil && u.Disabled) {
-		return gateway.User{}, badRequest("the owner must be an active member of this organisation")
+		return badRequest("the owner must be an active member of this organisation")
 	}
 	if err != nil {
-		return gateway.User{}, gatewayErr(err)
+		return gatewayErr(err)
 	}
-	return u, nil
+	a.OwnerID, a.OwnerEmail, a.OwnerName = u.ID, u.Email, u.Name
+	return nil
 }
 
 // rekeyIfChanged gives a changed agent or workspace a new key when its
@@ -869,7 +876,7 @@ func (s *Server) deleteBinding(w http.ResponseWriter, r *http.Request, p Princip
 	// Another's workspace is not found, as on its own routes; another's
 	// agent is only forbidden.
 	a, err := s.st.Agent(r.Context(), b.AgentID)
-	if err = found(err, a.OrgID == p.OrgID && (a.Kind == store.KindAgent || canEdit(p, a)), "binding"); err != nil {
+	if err = found(err, a.OrgID == p.OrgID && seesMachine(p, a.Kind, a.OwnerID), "binding"); err != nil {
 		return err
 	}
 	if !canEdit(p, a) {

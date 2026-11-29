@@ -275,7 +275,7 @@ export async function connectorView(ctx) {
       ctx,
       ["/connectors", "Connectors"],
       [kind.category ? pill(kind.category) : null],
-      h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, controls),
+      controls,
     ),
     h(
       "div",

@@ -300,9 +300,7 @@ export async function taskView(ctx) {
         ctx,
         ["/tasks", "Tasks"],
         [taskStatePill(task.state), sourceCell(task)],
-        h(
-          "div",
-          { class: "row-tight" },
+        [
           // The agent names its requests by the task's id. A key replaced
           // since, as when its budget changed, does not find older ones.
           task.gateway_key_id && task.started_at
@@ -335,7 +333,7 @@ export async function taskView(ctx) {
                 "Cancel task",
               )
             : null,
-        ),
+        ],
       ),
       h(
         "div",

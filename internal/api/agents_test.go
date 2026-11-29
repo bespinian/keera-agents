@@ -85,14 +85,15 @@ func TestNewOwner(t *testing.T) {
 		{"for someone in another organisation", outsider, "usr_bob", http.StatusBadRequest},
 	} {
 		w := httptest.NewRecorder()
-		u, err := s.newOwner(httptest.NewRequest("POST", "/", nil), tc.p, tc.user)
+		var a store.Agent
+		err := s.setOwner(httptest.NewRequest("POST", "/", nil), tc.p, &a, &tc.user)
 		ok := err == nil
 		s.answer(w, err)
 		if ok != (tc.want == http.StatusOK) || w.Code != tc.want {
 			t.Errorf("%s: ok %v, %d %s; want %d", tc.name, ok, w.Code, w.Body, tc.want)
 		}
-		if ok && u.Email != "bob@acme.ch" {
-			t.Errorf("%s: owner %+v", tc.name, u)
+		if ok && a.OwnerEmail != "bob@acme.ch" {
+			t.Errorf("%s: owner %+v", tc.name, a)
 		}
 	}
 }

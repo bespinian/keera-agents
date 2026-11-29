@@ -103,7 +103,7 @@ func (s *Server) getConnection(w http.ResponseWriter, r *http.Request, p Princip
 	}
 	bindings := make([]store.Binding, 0, len(all))
 	for _, b := range all {
-		if b.AgentKind == store.KindAgent || b.AgentOwnerID == p.UserID || p.CanAdmin() {
+		if seesMachine(p, b.AgentKind, b.AgentOwnerID) {
 			bindings = append(bindings, b)
 		}
 	}

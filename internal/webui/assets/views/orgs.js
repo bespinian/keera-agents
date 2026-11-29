@@ -5,6 +5,7 @@
 
 import { api } from "../api.js";
 import { h, table, stat, num, plural, pill, date, stamp, dash, empty, listHead, link } from "../ui.js";
+import { gatewayLink } from "../common.js";
 
 /** orgsDashboard is the dashboard while an operator views every
  *  organisation: the totals, with the list one click away. */
@@ -45,8 +46,6 @@ export async function orgsView(ctx) {
   const orgs = (await api.orgs()).data || [];
   ctx.setSubtitle(`${orgs.length} ${plural(orgs.length, "organisation")}`);
 
-  const gateway = ctx.state.me.gateway_url;
-
   const open = async (o) => {
     await ctx.setOrg(o.id);
     ctx.navigate("/");
@@ -57,13 +56,7 @@ export async function orgsView(ctx) {
     { class: "grid" },
     listHead(
       "Each organisation's agents, workspaces and tasks of the last 7 days.",
-      gateway
-        ? h(
-            "a",
-            { class: "btn", href: `${gateway}/organisations`, target: "_blank", rel: "noopener" },
-            "Manage in Keera Gateway",
-          )
-        : null,
+      gatewayLink(ctx, "/organisations", "Manage in Keera Gateway"),
     ),
     table(
       [

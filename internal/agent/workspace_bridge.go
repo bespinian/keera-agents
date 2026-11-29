@@ -135,12 +135,6 @@ func (r *runner) mcpMethod(ctx context.Context, msg rpcMessage) (any, error) {
 	}
 }
 
-type bridgeTool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
-}
-
 // bridgeTools are the workspace's tools: those of an agent's task, but for
 // the builtins.
 func (r *runner) bridgeTools() *toolbox {
@@ -149,11 +143,11 @@ func (r *runner) bridgeTools() *toolbox {
 	return b
 }
 
-func (r *runner) mcpTools() []bridgeTool {
+func (r *runner) mcpTools() []mcpTool {
 	defs := r.bridgeTools().defs()
-	out := make([]bridgeTool, 0, len(defs))
+	out := make([]mcpTool, 0, len(defs))
 	for _, d := range defs {
-		out = append(out, bridgeTool{
+		out = append(out, mcpTool{
 			Name: d.Function.Name, Description: d.Function.Description, InputSchema: d.Function.Parameters,
 		})
 	}

@@ -31,8 +31,7 @@ func canEditSkill(p Principal, k store.Skill) bool { return k.CreatedByID == p.U
 func viewSkill(p Principal, k store.Skill) skillView {
 	v := skillView{Skill: k, CanEdit: canEditSkill(p, k), Users: []store.SkillUser{}, UsedBy: len(k.Users)}
 	for _, u := range k.Users {
-		// Another member's workspace is private, as on its own routes.
-		if u.Kind == store.KindAgent || u.OwnerID == p.UserID || p.CanAdmin() {
+		if seesMachine(p, u.Kind, u.OwnerID) {
 			v.Users = append(v.Users, u)
 		}
 	}
