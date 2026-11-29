@@ -9,6 +9,9 @@ const PAGE = 100;
 // Who acts when no person does, such as when an owner leaves.
 const SYSTEM = "keera-agents";
 
+// The tone says what happened to the target, by the same rule as Keera
+// Gateway's audit log: accent for new, good for turned on, warn for stopped
+// or overridden, bad for gone. Changes stay plain.
 const TONES = {
   "agent.create": "accent",
   "agent.delete": "bad",
@@ -22,10 +25,10 @@ const TONES = {
   "workspace.start": "good",
   "workspace.stop": "warn",
   "workspace.restart": "warn",
-  "workspace.connect": "warn",
+  "workspace.connect": "good",
   "connection.create": "accent",
   "connection.delete": "bad",
-  "connection.sign_ins_forgotten": "warn",
+  "connection.sign_ins_forgotten": "bad",
   "account.connect": "good",
   "account.disconnect": "bad",
   "account.user_left": "warn",
@@ -33,8 +36,11 @@ const TONES = {
   "ssh_key.delete": "bad",
   "skill.create": "accent",
   "skill.delete": "bad",
+  "squad.create": "accent",
   "squad.delete": "bad",
+  "schedule.create": "accent",
   "schedule.delete": "bad",
+  "binding.create": "accent",
   "binding.delete": "bad",
   "task.cancel": "warn",
 };
