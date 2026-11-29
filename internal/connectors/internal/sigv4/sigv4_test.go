@@ -1,4 +1,4 @@
-package aws
+package sigv4
 
 import (
 	"net/http"
@@ -11,7 +11,7 @@ import (
 // The cases come from AWS's Signature Version 4 test suite, which signs for
 // the service "service" with this key, region and time.
 func TestSignTestVectors(t *testing.T) {
-	key := creds{id: "AKIDEXAMPLE", secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"}
+	key := Creds{ID: "AKIDEXAMPLE", Secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"}
 	at := time.Date(2015, 8, 30, 12, 36, 0, 0, time.UTC)
 	cases := []struct {
 		name, method, url, contentType, body string
@@ -57,8 +57,8 @@ func TestSignTestVectors(t *testing.T) {
 				req.Header.Set("Content-Type", c.contentType)
 			}
 			k := key
-			k.token = c.token
-			sign(req, []byte(c.body), k, "us-east-1", "service", at)
+			k.Token = c.token
+			Sign(req, []byte(c.body), k, "us-east-1", "service", at)
 			if got := req.Header.Get("Authorization"); got != c.want {
 				t.Fatalf("Authorization =\n%s\nwant\n%s", got, c.want)
 			}
@@ -68,7 +68,7 @@ func TestSignTestVectors(t *testing.T) {
 
 func TestEncode(t *testing.T) {
 	q := url.Values{"b": {"2", "1"}, "a-b": {"x"}, "a": {"a b/+~"}}
-	if got, want := encodeQuery(q), "a=a%20b%2F%2B~&a-b=x&b=1&b=2"; got != want {
+	if got, want := EncodeQuery(q), "a=a%20b%2F%2B~&a-b=x&b=1&b=2"; got != want {
 		t.Fatalf("encodeQuery = %s, want %s", got, want)
 	}
 	u, _ := url.Parse("https://s3.test/bucket/a%20b/c%2Bd")

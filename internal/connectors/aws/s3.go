@@ -14,6 +14,7 @@ import (
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/sigv4"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
 
@@ -30,9 +31,9 @@ func (c client) s3URL(bucket, key string, q url.Values) string {
 			path += "/" + key
 		}
 	}
-	u := host + uriEncode(path, true)
+	u := host + sigv4.URIEncode(path, true)
 	if len(q) > 0 {
-		u += "?" + encodeQuery(q)
+		u += "?" + sigv4.EncodeQuery(q)
 	}
 	return u
 }
@@ -95,7 +96,7 @@ func s3Buckets(ctx context.Context, c client, in struct {
 		} `xml:"Buckets>Bucket"`
 		Next string `xml:"ContinuationToken"`
 	}
-	if err := c.getXML(ctx, host+"/?"+encodeQuery(q), &out); err != nil {
+	if err := c.getXML(ctx, host+"/?"+sigv4.EncodeQuery(q), &out); err != nil {
 		return nil, err
 	}
 	res := buckets{Buckets: []bucket{}, More: out.Next != ""}

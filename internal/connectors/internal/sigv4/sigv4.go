@@ -1,4 +1,6 @@
-package aws
+// Package sigv4 signs requests with AWS Signature Version 4, which AWS and
+// every S3-compatible store take.
+package sigv4
 
 import (
 	"crypto/hmac"
@@ -11,26 +13,27 @@ import (
 	"time"
 )
 
-// creds sign requests: an access key, and a session token when they come
+// Creds sign requests: an access key, and a session token when they come
 // from STS.
-type creds struct {
-	id, secret, token string
+type Creds struct {
+	ID, Secret, Token string
 }
 
 const (
-	algorithm = "AWS4-HMAC-SHA256"
-	amzDate   = "20060102T150405Z"
+	Algorithm = "AWS4-HMAC-SHA256"
+	// DateFormat is how X-Amz-Date writes the time.
+	DateFormat = "20060102T150405Z"
 )
 
-// sign adds AWS Signature Version 4 to req, whose body is body. It signs
-// host and every header req has, so set them all first.
-func sign(req *http.Request, body []byte, c creds, region, service string, now time.Time) {
+// Sign adds the signature to req, whose body is body. It signs host and
+// every header req has, so set them all first.
+func Sign(req *http.Request, body []byte, c Creds, region, service string, now time.Time) {
 	t := now.UTC()
-	req.Header.Set("X-Amz-Date", t.Format(amzDate))
-	if c.token != "" {
-		req.Header.Set("X-Amz-Security-Token", c.token)
+	req.Header.Set("X-Amz-Date", t.Format(DateFormat))
+	if c.Token != "" {
+		req.Header.Set("X-Amz-Security-Token", c.Token)
 	}
-	payload := hexSHA256(body)
+	payload := HexSHA256(body)
 	// S3 refuses a request without its payload's hash. The other services
 	// do not need it, and AWS's test vectors leave it out.
 	if service == "s3" {
@@ -42,20 +45,20 @@ func sign(req *http.Request, body []byte, c creds, region, service string, now t
 	}
 	slices.Sort(names)
 	names = slices.Compact(names)
-	req.Header.Set("Authorization", algorithm+" Credential="+c.id+"/"+scope(t, region, service)+
+	req.Header.Set("Authorization", Algorithm+" Credential="+c.ID+"/"+scope(t, region, service)+
 		", SignedHeaders="+strings.Join(names, ";")+
-		", Signature="+signature(req, names, payload, c.secret, region, service, t))
+		", Signature="+Signature(req, names, payload, c.Secret, region, service, t))
 }
 
 func scope(t time.Time, region, service string) string {
 	return t.Format("20060102") + "/" + region + "/" + service + "/aws4_request"
 }
 
-// signature is the signature of req over the headers names, which are lower
-// case and sorted.
-func signature(req *http.Request, names []string, payload, secret, region, service string, t time.Time) string {
-	toSign := algorithm + "\n" + t.Format(amzDate) + "\n" + scope(t, region, service) + "\n" +
-		hexSHA256([]byte(canonicalRequest(req, names, payload, service == "s3")))
+// Signature is the signature of req over the headers names, which are lower
+// case and sorted. Fake services in tests check requests with it.
+func Signature(req *http.Request, names []string, payload, secret, region, service string, t time.Time) string {
+	toSign := Algorithm + "\n" + t.Format(DateFormat) + "\n" + scope(t, region, service) + "\n" +
+		HexSHA256([]byte(canonicalRequest(req, names, payload, service == "s3")))
 	key := hmacSHA256([]byte("AWS4"+secret), t.Format("20060102"))
 	for _, part := range []string{region, service, "aws4_request"} {
 		key = hmacSHA256(key, part)
@@ -67,7 +70,7 @@ func canonicalRequest(req *http.Request, names []string, payload string, s3 bool
 	var b strings.Builder
 	b.WriteString(req.Method + "\n" + canonicalURI(req.URL, s3) + "\n")
 	q, _ := url.ParseQuery(req.URL.RawQuery)
-	b.WriteString(encodeQuery(q) + "\n")
+	b.WriteString(EncodeQuery(q) + "\n")
 	for _, n := range names {
 		v := req.Host
 		if v == "" {
@@ -94,19 +97,19 @@ func canonicalURI(u *url.URL, s3 bool) string {
 		return "/"
 	}
 	if s3 {
-		return uriEncode(u.Path, true)
+		return URIEncode(u.Path, true)
 	}
-	return uriEncode(u.EscapedPath(), true)
+	return URIEncode(u.EscapedPath(), true)
 }
 
-// encodeQuery is a query as AWS signs it: sorted, with every byte but the
+// EncodeQuery is a query as AWS signs it: sorted, with every byte but the
 // unreserved ones percent-encoded. Requests send it so, too, so what is
 // signed is exactly what is sent.
-func encodeQuery(v url.Values) string {
+func EncodeQuery(v url.Values) string {
 	var pairs [][2]string
 	for k, vs := range v {
 		for _, s := range vs {
-			pairs = append(pairs, [2]string{uriEncode(k, false), uriEncode(s, false)})
+			pairs = append(pairs, [2]string{URIEncode(k, false), URIEncode(s, false)})
 		}
 	}
 	slices.SortFunc(pairs, func(a, b [2]string) int {
@@ -122,7 +125,9 @@ func encodeQuery(v url.Values) string {
 	return strings.Join(out, "&")
 }
 
-func uriEncode(s string, keepSlash bool) string {
+// URIEncode percent-encodes every byte but the unreserved ones, and slashes
+// when keepSlash is false.
+func URIEncode(s string, keepSlash bool) string {
 	const hexDigits = "0123456789ABCDEF"
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
@@ -139,7 +144,7 @@ func uriEncode(s string, keepSlash bool) string {
 	return b.String()
 }
 
-func hexSHA256(b []byte) string {
+func HexSHA256(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }

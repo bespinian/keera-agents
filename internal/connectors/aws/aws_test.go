@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/sigv4"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
 
@@ -23,9 +24,9 @@ const roleARN = "arn:aws:iam::123456789012:role/agents"
 // keys are the access keys the fake knows. ASIATEST is the session it hands
 // out for roleARN.
 var keys = map[string]creds{
-	"AKIDTEST":  {secret: "secret"},
-	"AKIDNOEC2": {secret: "secret"},
-	"ASIATEST":  {secret: "sessionsecret", token: "session-token"},
+	"AKIDTEST":  {Secret: "secret"},
+	"AKIDNOEC2": {Secret: "secret"},
+	"ASIATEST":  {Secret: "sessionsecret", Token: "session-token"},
 }
 
 type fake struct {
@@ -69,7 +70,7 @@ func xmlError(w http.ResponseWriter, status int, code, msg string) {
 // verify checks a request's signature as AWS does, and returns the key's
 // id, region and service.
 func (f *fake) verify(w http.ResponseWriter, r *http.Request, body []byte) (string, string, string, bool) {
-	auth, ok := strings.CutPrefix(r.Header.Get("Authorization"), algorithm+" ")
+	auth, ok := strings.CutPrefix(r.Header.Get("Authorization"), sigv4.Algorithm+" ")
 	parts := map[string]string{}
 	for p := range strings.SplitSeq(auth, ", ") {
 		k, v, _ := strings.Cut(p, "=")
@@ -81,14 +82,14 @@ func (f *fake) verify(w http.ResponseWriter, r *http.Request, body []byte) (stri
 		return "", "", "", false
 	}
 	key, known := keys[cred[0]]
-	if !known || r.Header.Get("X-Amz-Security-Token") != key.token {
+	if !known || r.Header.Get("X-Amz-Security-Token") != key.Token {
 		xmlError(w, http.StatusForbidden, "InvalidClientTokenId", "The security token included in the request is invalid.")
 		return "", "", "", false
 	}
 	region, service := cred[2], cred[3]
-	at, _ := time.Parse(amzDate, r.Header.Get("X-Amz-Date"))
-	want := signature(r, strings.Split(parts["SignedHeaders"], ";"), hexSHA256(body), key.secret, region, service, at)
-	if parts["Signature"] != want || service == "s3" && r.Header.Get("X-Amz-Content-Sha256") != hexSHA256(body) {
+	at, _ := time.Parse(sigv4.DateFormat, r.Header.Get("X-Amz-Date"))
+	want := sigv4.Signature(r, strings.Split(parts["SignedHeaders"], ";"), sigv4.HexSHA256(body), key.Secret, region, service, at)
+	if parts["Signature"] != want || service == "s3" && r.Header.Get("X-Amz-Content-Sha256") != sigv4.HexSHA256(body) {
 		xmlError(w, http.StatusForbidden, "SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided.")
 		return "", "", "", false
 	}

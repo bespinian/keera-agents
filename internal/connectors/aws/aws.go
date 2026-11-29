@@ -35,8 +35,12 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/oauth"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/sigv4"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
+
+// creds sign requests.
+type creds = sigv4.Creds
 
 var (
 	validRegion = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
@@ -144,8 +148,8 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 
 // settingsOf reads the access key, and the role to assume, if any.
 func settingsOf(conn connectors.Connection) (creds, string, error) {
-	c := creds{id: web.Value(conn, "access_key_id"), secret: web.Value(conn, "secret_access_key")}
-	if c.id == "" || c.secret == "" {
+	c := creds{ID: web.Value(conn, "access_key_id"), Secret: web.Value(conn, "secret_access_key")}
+	if c.ID == "" || c.Secret == "" {
 		return c, "", errors.New("the access key ID and the secret access key are both needed")
 	}
 	role := web.Value(conn, "role_arn")
@@ -211,7 +215,7 @@ func sessionName(account string) string {
 // is AssumeRole, signed with base, or AssumeRoleWithWebIdentity, which is
 // not signed: the token in params proves who asks.
 func (a *Adapter) assume(ctx context.Context, base creds, role, action string, params url.Values) (creds, error) {
-	key := web.Fingerprint(base.id, base.secret, role, params.Get("WebIdentityToken"))
+	key := web.Fingerprint(base.ID, base.Secret, role, params.Get("WebIdentityToken"))
 	now := a.now()
 	a.mu.Lock()
 	s, ok := a.sessions[key]
@@ -240,7 +244,7 @@ func (a *Adapter) assume(ctx context.Context, base creds, role, action string, p
 	if got.ID == "" || got.Secret == "" {
 		return creds{}, fmt.Errorf("AWS STS answered %s without credentials", action)
 	}
-	s = session{creds: creds{id: got.ID, secret: got.Secret, token: got.Token}, exp: got.Expiration}
+	s = session{creds: creds{ID: got.ID, Secret: got.Secret, Token: got.Token}, exp: got.Expiration}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for k, old := range a.sessions {
@@ -370,8 +374,8 @@ func (c client) request(ctx context.Context, service, method, u string, body []b
 	}
 	maps.Copy(req.Header, header)
 	// Only AssumeRoleWithWebIdentity goes without credentials.
-	if c.creds.id != "" {
-		sign(req, body, c.creds, c.region, service, c.a.now())
+	if c.creds.ID != "" {
+		sigv4.Sign(req, body, c.creds, c.region, service, c.a.now())
 	}
 	return req, nil
 }
@@ -406,7 +410,7 @@ func (c client) query(ctx context.Context, service, version string, params url.V
 	params.Set("Version", version)
 	h := http.Header{}
 	h.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
-	b, err := c.do(ctx, service, http.MethodPost, c.endpoint(service)+"/", []byte(encodeQuery(params)), h)
+	b, err := c.do(ctx, service, http.MethodPost, c.endpoint(service)+"/", []byte(sigv4.EncodeQuery(params)), h)
 	if err != nil {
 		return err
 	}
