@@ -101,9 +101,10 @@ function frame(times, maxY, W, H, { bucket, tip, describe, axis = compact }) {
   const niceMax = niceCeil(Math.max(1, maxY));
   const x = (i) => PAD.left + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW);
   const y = (v) => PAD.top + innerH - (v / niceMax) * innerH;
-  const path = (values) => values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const path = (values) =>
+    values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
 
-  // Counts of tasks are whole, so a scale up to 1 has no half line.
+  // Counts are whole, so a scale up to 1 has no half line.
   const ticks = [...new Set([0, 0.5, 1].map((f) => Math.round(niceMax * f)))];
   const grid = ticks.map((t) => [
     svg("line", {
@@ -139,12 +140,7 @@ function frame(times, maxY, W, H, { bucket, tip, describe, axis = compact }) {
         cursor.setAttribute("opacity", 1);
         tip.style.display = "";
         tip.replaceChildren(h("div", { class: "t" }, bucketLabel(at, bucket, true)), ...describe(i));
-        // The tip sits right of the cursor, or left of it where it would not
-        // fit, measured as its width follows the labels.
-        const tw = tip.offsetWidth;
-        let left = x(i) + 12;
-        if (left + tw > W) left = Math.max(0, x(i) - 12 - tw);
-        tip.style.left = `${left.toFixed(1)}px`;
+        placeTip(tip, x(i), x(i), 12, W);
         tip.style.top = "6px";
       },
       onMouseleave: () => {
@@ -188,6 +184,19 @@ function frame(times, maxY, W, H, { bucket, tip, describe, axis = compact }) {
       hits,
     );
   return { x, path, innerW, innerH, chart };
+}
+
+/**
+ * placeTip shows a tip right of what spans from..to, or left of it where it
+ * would not fit in width. It is measured once filled, as its width follows
+ * the labels.
+ */
+export function placeTip(tip, from, to, gap, width) {
+  tip.style.display = "";
+  const tw = tip.offsetWidth;
+  let left = to + gap;
+  if (left + tw > width) left = Math.max(0, from - gap - tw);
+  tip.style.left = `${left.toFixed(1)}px`;
 }
 
 function paintArea(data, W, H, { bucket, tip }) {

@@ -59,10 +59,15 @@ export function compact(n) {
   return numberFmt.format(n);
 }
 
-/** money renders integer micro-units of CHF, with the currency first: CHF 3.00.
- *  Under a franc it keeps two significant digits, so a fraction of a cent is
- *  not 0.00. */
+/** money renders integer micro-units of CHF, with the currency first: CHF 3.00. */
 export function money(micros) {
+  return `CHF ${amount(micros)}`;
+}
+
+/** amount renders integer micro-units without the currency, for a column
+ *  whose head names it. Under a franc it keeps two significant digits, so a
+ *  fraction of a cent is not 0.00. */
+export function amount(micros) {
   const v = (micros || 0) / 1e6;
   let s;
   if (v === 0) s = "0.00";
@@ -70,7 +75,7 @@ export function money(micros) {
   else s = String(Number(v.toPrecision(2)));
   if (!s.includes(".")) s += ".00";
   else if (s.split(".")[1].length < 2) s += "0";
-  return `CHF ${s}`;
+  return s;
 }
 
 /** plural picks word for one and many for the rest. */
@@ -876,11 +881,11 @@ export function empty(title, body) {
 }
 
 /** listCard is a card with a short list of miniRows, such as the latest
- *  tasks. more, such as a link to the whole list, goes beside the title. With
+ *  tasks. tools, such as a link to the whole list, goes beside the title. With
  *  no rows it shows empty(emptyTitle, emptyBody). */
-export function listCard({ title, more, rows, emptyTitle, emptyBody }) {
+export function listCard({ title, tools, rows, emptyTitle, emptyBody }) {
   return card(title, rows.length ? h("div", { class: "mini-list" }, rows) : empty(emptyTitle, emptyBody), {
-    more,
+    tools,
     style: { alignSelf: "start" },
     bodyClass: null,
   });
@@ -934,6 +939,9 @@ function toggleBox(t, checked, onChange) {
  *                 option is "All".
  *    sortBy       the label of the column to sort by at first
  *    sortDir      "asc" (the default) or "desc"
+ *    onSort       (label, dir) => void - told when the reader sorts, so a
+ *                 screen can keep the order. The table's sortBy(label, dir)
+ *                 sorts it from outside.
  *    rowClass     (row) => string - a class for that row's <tr>
  *    open         (row) => path - the row's screen, opened by a click anywhere
  *                 on the row. Needs `ctx`. Null leaves that row closed.
@@ -1010,7 +1018,7 @@ export function table(columns, rows, opts = {}) {
               view.sort = c;
               view.dir = c.sortDir === "desc" ? -1 : 1;
             }
-            draw();
+            sorted();
           },
         },
         c.label,
@@ -1020,6 +1028,12 @@ export function table(columns, rows, opts = {}) {
     sortable.set(c, { th, arrow });
     return th;
   });
+
+  // sorted draws a sort the reader chose, and tells the screen.
+  function sorted() {
+    draw();
+    if (opts.onSort && view.sort) opts.onSort(view.sort.label, view.dir === 1 ? "asc" : "desc");
+  }
 
   function visible() {
     let out = rows;
@@ -1119,7 +1133,7 @@ export function table(columns, rows, opts = {}) {
               const c = sortCols[Number(e.target.value)] || null;
               view.sort = c;
               if (c) view.dir = c.sortDir === "desc" ? -1 : 1;
-              draw();
+              sorted();
             },
           },
           sortCols.map((c, i) => h("option", { value: String(i) }, `Sort by ${c.label.toLowerCase()}`)),
@@ -1133,7 +1147,7 @@ export function table(columns, rows, opts = {}) {
         "aria-label": "Reverse the order",
         onClick: () => {
           view.dir = -view.dir;
-          draw();
+          sorted();
         },
       })
     : null;
@@ -1209,6 +1223,11 @@ export function table(columns, rows, opts = {}) {
   // Load more pushes rows and calls this. Calling table() again would lose
   // the reader's search and sort.
   el.redraw = draw;
+  el.sortBy = (label, dir) => {
+    view.sort = columns.find((c) => c.sortKey && c.label === label) || null;
+    view.dir = dir === "desc" ? -1 : 1;
+    draw();
+  };
   return el;
 }
 
@@ -1759,14 +1778,14 @@ export function field(label, input, hint, ...extra) {
 
 /* Helpers the gateway panel does not need. */
 
-/** card is a card with a title. more, such as a link or a pill, goes beside
+/** card is a card with a title. tools, such as a link or a pill, goes beside
  *  the title. The body goes in a div of bodyClass, or as it is when that is
  *  null. */
-export function card(title, body, { more, style, bodyClass = "card-body" } = {}) {
+export function card(title, body, { tools, style, bodyClass = "card-body" } = {}) {
   return h(
     "div",
     { class: "card", style },
-    h("div", { class: "card-head" }, h("h2", {}, title), more ? [h("div", { class: "spacer" }), more] : null),
+    h("div", { class: "card-head" }, h("h2", {}, title), tools ? [h("div", { class: "spacer" }), tools] : null),
     bodyClass ? h("div", { class: bodyClass }, body) : body,
   );
 }

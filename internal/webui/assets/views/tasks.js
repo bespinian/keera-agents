@@ -360,7 +360,7 @@ export async function taskView(ctx) {
           ? timeline
           : empty("No steps recorded", "The agent left no messages or tool calls for this task."),
         {
-          more: isLive(task.state)
+          tools: isLive(task.state)
             ? h("span", { class: "faint small row-tight" }, h("span", { class: "blip" }), "following")
             : h("span", { class: "faint small" }, `${events.length} ${plural(events.length, "step")}`),
           bodyClass: null,

@@ -75,14 +75,14 @@ export async function dashboardView(ctx) {
       { class: "grid grid-2" },
       listCard({
         title: "Recent tasks",
-        more: link(ctx, "/tasks", "All tasks"),
+        tools: link(ctx, "/tasks", "All tasks"),
         rows: recent.map((t) => taskRow(ctx, t, { agent: true })),
         emptyTitle: "No tasks yet",
         emptyBody: "Give an agent a task, or put a card in To do on a squad's board.",
       }),
       listCard({
         title: "Coming up",
-        more: link(ctx, "/schedules", "All schedules"),
+        tools: link(ctx, "/schedules", "All schedules"),
         rows: upcoming.map((u) =>
           miniRow(
             ctx,

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  amount,
+  machineTime,
   priceNote,
   quantity,
   hourCost,
@@ -20,9 +20,9 @@ test("the price note leaves out what is free", () => {
   assert.equal(priceNote({}), "");
 });
 
-test("amounts have at most two decimals", () => {
-  assert.equal(amount(0), "0");
-  assert.match(amount(1.23456), /^1[.,]23$/);
+test("machine time has at most two decimals", () => {
+  assert.equal(machineTime(0), "0");
+  assert.match(machineTime(1.23456), /^1[.,]23$/);
 });
 
 test("quantities read as internal/runtime reads them", () => {

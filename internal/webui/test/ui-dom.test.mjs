@@ -20,7 +20,7 @@ test("a pill may start with a dot", () => {
 });
 
 test("a card has its title, what goes beside it, and its body", () => {
-  const [head, body] = card("Tasks", "chart", { more: "3 failed" }).childNodes;
+  const [head, body] = card("Tasks", "chart", { tools: "3 failed" }).childNodes;
   assert.equal(head.className, "card-head");
   assert.equal(head.childNodes[0].textContent, "Tasks");
   assert.equal(head.textContent, "Tasks3 failed");

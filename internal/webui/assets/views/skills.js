@@ -131,17 +131,17 @@ function skillForm(ctx, skill) {
     body: h(
       "form",
       {},
-      field(
-        "Name",
-        name,
-        "Lowercase letters, digits and hyphens. Agents and coding agents know the skill by it.",
-      ),
+      field("Name", name, "Lowercase letters, digits and hyphens. Agents and coding agents know the skill by it."),
       field(
         "Description",
         description,
         "What it does and when to use it. Agents see only this until they need the skill, so be specific.",
       ),
-      field("Instructions", body, "What the agent does, step by step, in Markdown. It reads them when a task needs them."),
+      field(
+        "Instructions",
+        body,
+        "What the agent does, step by step, in Markdown. It reads them when a task needs them.",
+      ),
     ),
     submitLabel: skill ? "Save" : "Create skill",
     done: (res) => `${res.name} ${skill ? "saved" : "created"}`,
@@ -316,15 +316,9 @@ function usersCard(ctx, skill) {
     [
       rows.length ? h("div", { class: "mini-list" }, rows) : null,
       hidden > 0
-        ? h(
-            "div",
-            { class: "card-body faint small" },
-            `And ${hidden} ${plural(hidden, "workspace")} of other members.`,
-          )
+        ? h("div", { class: "card-body faint small" }, `And ${hidden} ${plural(hidden, "workspace")} of other members.`)
         : null,
-      !skill.used_by
-        ? empty("Not given to any agent yet", "Give it to an agent on the agent's Skills tab.")
-        : null,
+      !skill.used_by ? empty("Not given to any agent yet", "Give it to an agent on the agent's Skills tab.") : null,
     ],
     { bodyClass: null },
   );
@@ -382,7 +376,7 @@ function filesCard(ctx, skill) {
     ],
     {
       bodyClass: null,
-      more: skill.can_edit
+      tools: skill.can_edit
         ? h("button", { class: "btn btn-sm", onClick: () => fileForm(ctx, skill) }, icon(icons.plus), "Add file")
         : null,
     },

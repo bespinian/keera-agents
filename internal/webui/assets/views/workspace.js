@@ -87,11 +87,7 @@ function head(ctx, w) {
   // it may change it.
   const control =
     w.enabled !== false && isUp(w.state)
-      ? busyButton(
-          { title: "Stop its machine. Your files are kept." },
-          "Stop",
-          act("stop", "is stopping"),
-        )
+      ? busyButton({ title: "Stop its machine. Your files are kept." }, "Stop", act("stop", "is stopping"))
       : busyButton({ title: "Start its machine" }, "Start", act("start", "is starting"));
   // Connecting wakes a suspended workspace, but not a stopped one. Only its
   // owner gets in.

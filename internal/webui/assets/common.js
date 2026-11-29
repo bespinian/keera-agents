@@ -449,7 +449,7 @@ export function tasksCard({ tasks = {}, series, bucket }) {
   const total = taskTotal(tasks);
   const failRate = total ? (tasks.failed / total) * 100 : 0;
   return card("Tasks", areaChart(series, { bucket }), {
-    more:
+    tools:
       tasks.failed > 0
         ? pill(`${num(tasks.failed)} failed (${failRate.toFixed(1)}%)`, "bad", { dot: true })
         : pill("No failures", "good", { dot: true }),

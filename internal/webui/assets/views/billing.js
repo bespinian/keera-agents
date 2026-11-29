@@ -3,7 +3,21 @@
 // takes the payments.
 
 import { api } from "../api.js";
-import { h, table, money, icons, iconButton, stat, remembered, remember, card, fact, link, isAdmin } from "../ui.js";
+import {
+  h,
+  table,
+  money,
+  amount,
+  icons,
+  iconButton,
+  stat,
+  remembered,
+  remember,
+  card,
+  fact,
+  link,
+  isAdmin,
+} from "../ui.js";
 
 // YYYY-MM in UTC, like the bill.
 function thisMonth() {
@@ -24,8 +38,8 @@ function monthName(month) {
   });
 }
 
-/** amount shows a quantity of hours or months, with at most two decimals. */
-export function amount(n) {
+/** machineTime shows hours or months, with at most two decimals. */
+export function machineTime(n) {
   return (n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
@@ -109,7 +123,7 @@ export function agentCostCard(ctx, cost) {
     {
       style: { alignSelf: "start" },
       bodyClass: "card-body facts",
-      more: isAdmin(ctx) ? link(ctx, "/billing", "All machines") : null,
+      tools: isAdmin(ctx) ? link(ctx, "/billing", "All machines") : null,
     },
   );
 }
@@ -168,25 +182,31 @@ export async function billingView(ctx) {
           ),
         sortKey: (m) => m.name.toLowerCase(),
       },
-      { label: "CPU-hours", num: true, cell: (m) => amount(m.cpu_hours), sortKey: (m) => m.cpu_hours, sortDir: "desc" },
+      {
+        label: "CPU-hours",
+        num: true,
+        cell: (m) => machineTime(m.cpu_hours),
+        sortKey: (m) => m.cpu_hours,
+        sortDir: "desc",
+      },
       {
         label: "Memory, GiB-hours",
         num: true,
-        cell: (m) => amount(m.memory_gib_hours),
+        cell: (m) => machineTime(m.memory_gib_hours),
         sortKey: (m) => m.memory_gib_hours,
         sortDir: "desc",
       },
       {
         label: "Disk, GiB-months",
         num: true,
-        cell: (m) => amount(m.disk_gib_months),
+        cell: (m) => machineTime(m.disk_gib_months),
         sortKey: (m) => m.disk_gib_months,
         sortDir: "desc",
       },
       {
-        label: "Cost",
+        label: "Cost (CHF)",
         num: true,
-        cell: (m) => h("strong", {}, money(m.cost_micros)),
+        cell: (m) => h("strong", {}, amount(m.cost_micros)),
         sortKey: (m) => m.cost_micros,
         sortDir: "desc",
       },

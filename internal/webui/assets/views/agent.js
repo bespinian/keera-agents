@@ -117,21 +117,11 @@ function head(ctx, agent) {
   if (agent.can_edit) {
     if (isUp(agent.state)) {
       controls.push(
-        busyButton(
-          { title: "Stop its machine. Its files and memory are kept." },
-          "Stop",
-          act("stop", "is stopping"),
-        ),
-        busyButton(
-          { title: "Stop its machine and start it again" },
-          "Restart",
-          act("restart", "is restarting"),
-        ),
+        busyButton({ title: "Stop its machine. Its files and memory are kept." }, "Stop", act("stop", "is stopping")),
+        busyButton({ title: "Stop its machine and start it again" }, "Restart", act("restart", "is restarting")),
       );
     } else {
-      controls.push(
-        busyButton({ title: "Start its machine" }, "Start", act("start", "is starting")),
-      );
+      controls.push(busyButton({ title: "Start its machine" }, "Start", act("start", "is starting")));
     }
   }
   controls.push(gatewayKeyLink(ctx, agent));
@@ -289,7 +279,7 @@ async function overviewTab(ctx, agent) {
       ),
       listCard({
         title: "Recent tasks",
-        more: h(
+        tools: h(
           "a",
           {
             href: agentPath(agent.id, "tasks"),
