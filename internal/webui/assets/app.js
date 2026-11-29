@@ -38,6 +38,7 @@ import { skillsView, skillView } from "./views/skills.js";
 import { connectorsView, connectorView, catalogueView } from "./views/connectors.js";
 import { auditView } from "./views/audit.js";
 import { billingView, gatewayBilling } from "./views/billing.js";
+import { usageView } from "./views/usage.js";
 import { firstRunDue } from "./views/firstrun.js";
 import { orgsView, orgsDashboard, chooseOrg } from "./views/orgs.js";
 
@@ -145,6 +146,16 @@ const routes = [
     view: catalogueView,
     perOrg: "Connectors",
     under: "/connectors",
+  },
+  // Tasks and machine cost, grouped, as Usage on Keera Gateway.
+  {
+    path: "/usage",
+    group: "Organisation",
+    label: "Usage",
+    icon: "usage",
+    view: usageView,
+    perOrg: "Tasks and machine costs",
+    admin: true,
   },
   // What the agents did, as on Keera Gateway.
   {

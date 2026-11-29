@@ -189,6 +189,7 @@ export const api = {
   audit: (before) => get(V1 + "/audit" + query({ limit: 100, before })),
   // month is YYYY-MM; empty is this one.
   billing: (month) => get(V1 + "/billing" + query({ month })),
+  usage: (groupBy, since) => get(V1 + "/usage" + query({ group_by: groupBy, since })),
 
   // all lists every workspace in the organisation, for an administrator.
   workspaces: (all) => get(V1 + "/workspaces" + query({ all: all ? "true" : "" })),

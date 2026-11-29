@@ -395,19 +395,11 @@ type TaskPoint struct {
 // set, per hour or per day since a time, with hours and days read in loc.
 // Empty ones are there too, as zeroes, so a chart has no gaps.
 func (s *Store) TaskSeries(ctx context.Context, orgID, agentID string, since time.Time, daily bool, loc *time.Location) ([]TaskPoint, error) {
-	unit := "hour"
-	since = since.In(loc)
-	start := time.Date(since.Year(), since.Month(), since.Day(), since.Hour(), 0, 0, 0, loc)
-	next := func(t time.Time) time.Time { return t.Add(time.Hour) }
-	if daily {
-		unit = "day"
-		start = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, loc)
-		next = func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc) }
-	}
+	at := Buckets(since, time.Now(), daily, loc)
 	rows, err := s.pool.Query(ctx, `SELECT date_trunc($2, created_at, $3), count(*),
 		count(*) FILTER (WHERE state = 'failed')
 		FROM tasks WHERE org_id = $1 AND ($5 = '' OR agent_id = $5) AND created_at >= $4 GROUP BY 1`,
-		orgID, unit, loc.String(), start, agentID)
+		orgID, BucketUnit(daily), loc.String(), at[0], agentID)
 	if err != nil {
 		return nil, err
 	}
@@ -419,13 +411,37 @@ func (s *Store) TaskSeries(ctx context.Context, orgID, agentID string, since tim
 	}); err != nil {
 		return nil, err
 	}
-	var out []TaskPoint
-	for t, now := start, time.Now(); !t.After(now); t = next(t) {
-		p := counted[t.Unix()]
-		p.At = t
-		out = append(out, p)
+	out := make([]TaskPoint, len(at))
+	for i, t := range at {
+		out[i] = counted[t.Unix()]
+		out[i].At = t
 	}
 	return out, nil
+}
+
+// Buckets lists every hour, or every day read in loc, from the one since is
+// in to the one now is in.
+func Buckets(since, now time.Time, daily bool, loc *time.Location) []time.Time {
+	since = since.In(loc)
+	t := time.Date(since.Year(), since.Month(), since.Day(), since.Hour(), 0, 0, 0, loc)
+	next := func(t time.Time) time.Time { return t.Add(time.Hour) }
+	if daily {
+		t = time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, loc)
+		next = func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc) }
+	}
+	out := []time.Time{t}
+	for t = next(t); !t.After(now); t = next(t) {
+		out = append(out, t)
+	}
+	return out
+}
+
+// BucketUnit names the buckets of Buckets, as date_trunc takes them.
+func BucketUnit(daily bool) string {
+	if daily {
+		return "day"
+	}
+	return "hour"
 }
 
 type Event struct {

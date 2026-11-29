@@ -138,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/v1/setup", s.setup)
 	route("GET /api/v1/audit", s.audit)
 	route("GET /api/v1/billing", s.billing)
+	route("GET /api/v1/usage", s.usage)
 	route("GET /api/v1/orgs", s.orgs)
 
 	route("GET /api/v1/agents", s.listAgents)
@@ -522,28 +523,37 @@ type activity struct {
 // window in ?since.
 func (s *Server) taskActivity(r *http.Request, orgID, agentID string) (activity, error) {
 	ctx := r.Context()
-	window, err := time.ParseDuration(cmp.Or(r.URL.Query().Get("since"), "168h"))
-	if err != nil || window < time.Hour || window > 90*24*time.Hour {
-		return activity{}, badRequest("since is a duration from 1h to 2160h, such as 168h")
+	window, err := parseWindow(r)
+	if err != nil {
+		return activity{}, err
 	}
 	since := time.Now().Add(-window)
 	counts, err := s.st.TaskCounts(ctx, orgID, agentID, since)
 	if err != nil {
 		return activity{}, err
 	}
-	// Hours read badly past a day, and days say little within one.
-	daily := window > 48*time.Hour
+	daily := isDaily(window)
 	zone, _ := time.LoadLocation(defaultZone)
 	series, err := s.st.TaskSeries(ctx, orgID, agentID, since, daily, zone)
 	if err != nil {
 		return activity{}, err
 	}
-	bucket := "hour"
-	if daily {
-		bucket = "day"
-	}
-	return activity{Tasks: counts, Series: series, Bucket: bucket}, nil
+	return activity{Tasks: counts, Series: series, Bucket: store.BucketUnit(daily)}, nil
 }
+
+// parseWindow reads ?since, how far back a chart or report goes: 7 days
+// unless it says otherwise, and no more than the 90 days tasks are kept.
+func parseWindow(r *http.Request) (time.Duration, error) {
+	window, err := time.ParseDuration(cmp.Or(r.URL.Query().Get("since"), "168h"))
+	if err != nil || window < time.Hour || window > store.TaskRetention {
+		return 0, badRequest("since is a duration from 1h to 2160h, such as 168h")
+	}
+	return window, nil
+}
+
+// isDaily reports whether a window is counted per day. Hours read badly past
+// two days, and days say little within one.
+func isDaily(window time.Duration) bool { return window > 48*time.Hour }
 
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 	if !p.CanAdmin() {

@@ -1,4 +1,4 @@
-// The dashboard's chart, drawn as inline SVG by hand, as Keera Gateway's: a
+// The panel's charts, drawn as inline SVG by hand, as Keera Gateway's: a
 // charting library would be the largest dependency in a binary with almost
 // none.
 
@@ -10,18 +10,54 @@ const PAD = { top: 12, right: 8, bottom: 22, left: 42 };
 // first paint does not shift.
 const GUESS_W = 900;
 const MIN_W = 280;
+const HEIGHT = 190;
 
 /**
  * areaChart draws tasks over time with failures as a baseline bar.
  * points: [{ at, tasks, failed }]
  */
-export function areaChart(points, { height = 190, bucket = "day" } = {}) {
+export function areaChart(points, { bucket = "day" } = {}) {
   if (!points || points.every((p) => !p.tasks)) {
-    return h("div", { class: "chart-holder" }, empty("No tasks in this period"));
+    return noData("No tasks in this period");
   }
   // A single point has no line, so it becomes a flat pair.
   const data = points.length === 1 ? [points[0], { ...points[0] }] : points;
-  return responsive((w, tip) => paintArea(data, w, height, { bucket, tip }));
+  return responsive((w, tip) => paintArea(data, w, HEIGHT, { bucket, tip }));
+}
+
+/**
+ * lineChart draws one line per series over the same times, with a legend.
+ * lines: [{ label, color, counts, dashed }], counts holding one number per
+ * time in at. value formats a count in the tip, axis on the axis, title
+ * names the chart and none says it is empty.
+ */
+export function lineChart(
+  at,
+  lines,
+  { bucket = "day", value = num, axis = compact, title = "Tasks over time", none = "No tasks in this period" } = {},
+) {
+  if (!at || at.length === 0 || !lines || lines.length === 0) {
+    return noData(none);
+  }
+  const times = at.length === 1 ? [at[0], at[0]] : at;
+  const series = at.length === 1 ? lines.map((l) => ({ ...l, counts: [l.counts[0], l.counts[0]] })) : lines;
+  const holder = responsive((w, tip) => paintLines(times, series, w, HEIGHT, { bucket, tip, value, axis, title }));
+  holder.append(
+    h(
+      "div",
+      { class: "chart-legend" },
+      lines.map((l) => h("span", { class: "chart-key" }, swatch(l), l.label)),
+    ),
+  );
+  return holder;
+}
+
+function noData(text) {
+  return h("div", { class: "chart-holder" }, empty(text));
+}
+
+function swatch(l) {
+  return h("span", { class: "chart-swatch" + (l.dashed ? " dashed" : ""), style: { background: l.color } });
 }
 
 // responsive draws in real pixels, as a stretched grid would stretch the
@@ -56,13 +92,16 @@ function responsive(paint) {
   return holder;
 }
 
-function paintArea(data, W, H, { bucket, tip }) {
-  const n = data.length;
+// frame is what every chart shares: scales, grid, time labels, and a hover
+// target per time that fills the tip through describe.
+function frame(times, maxY, W, H, { bucket, tip, describe, axis = compact }) {
+  const n = times.length;
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
-  const niceMax = niceCeil(Math.max(1, ...data.map((p) => p.tasks)));
+  const niceMax = niceCeil(Math.max(1, maxY));
   const x = (i) => PAD.left + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW);
   const y = (v) => PAD.top + innerH - (v / niceMax) * innerH;
+  const path = (values) => values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
 
   // Counts of tasks are whole, so a scale up to 1 has no half line.
   const ticks = [...new Set([0, 0.5, 1].map((f) => Math.round(niceMax * f)))];
@@ -74,29 +113,8 @@ function paintArea(data, W, H, { bucket, tip }) {
       y1: y(t).toFixed(1),
       y2: y(t).toFixed(1),
     }),
-    svg("text", { class: "axis-text", x: PAD.left - 7, y: (y(t) + 3.5).toFixed(1), "text-anchor": "end" }, compact(t)),
+    svg("text", { class: "axis-text", x: PAD.left - 7, y: (y(t) + 3.5).toFixed(1), "text-anchor": "end" }, axis(t)),
   ]);
-
-  const line = data.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.tasks).toFixed(1)}`).join(" ");
-  const base = (PAD.top + innerH).toFixed(1);
-  const area = `${line} L${x(n - 1).toFixed(1)},${base} L${x(0).toFixed(1)},${base} Z`;
-
-  // Failures are short bars along the baseline: they are rare enough to
-  // vanish on the tasks' scale, and matter more.
-  const maxErr = Math.max(1, ...data.map((p) => p.failed));
-  const barW = Math.max(1.5, Math.min(9, innerW / n - 1.5));
-  const errBars = data.map((p, i) => {
-    if (!(p.failed > 0)) return null;
-    const bh = (p.failed / maxErr) * (innerH * 0.28);
-    return svg("rect", {
-      class: "err-bar",
-      x: (x(i) - barW / 2).toFixed(1),
-      y: (PAD.top + innerH - bh).toFixed(1),
-      width: barW.toFixed(1),
-      height: bh.toFixed(1),
-      rx: 1,
-    });
-  });
 
   const cursor = svg("line", {
     class: "cursor-line",
@@ -107,7 +125,7 @@ function paintArea(data, W, H, { bucket, tip }) {
     opacity: 0,
   });
 
-  const hits = data.map((p, i) => {
+  const hits = times.map((at, i) => {
     const w = innerW / n;
     return svg("rect", {
       class: "hit",
@@ -120,11 +138,7 @@ function paintArea(data, W, H, { bucket, tip }) {
         cursor.setAttribute("x2", x(i).toFixed(1));
         cursor.setAttribute("opacity", 1);
         tip.style.display = "";
-        tip.replaceChildren(
-          h("div", { class: "t" }, bucketLabel(p.at, bucket, true)),
-          h("div", { class: "muted" }, `${num(p.tasks)} ${plural(p.tasks, "task")}`),
-          p.failed ? h("div", { class: "muted" }, `${num(p.failed)} failed`) : null,
-        );
+        tip.replaceChildren(h("div", { class: "t" }, bucketLabel(at, bucket, true)), ...describe(i));
         // The tip sits right of the cursor, or left of it where it would not
         // fit, measured as its width follows the labels.
         const tw = tip.offsetWidth;
@@ -148,7 +162,7 @@ function paintArea(data, W, H, { bucket, tip }) {
   for (let i = 0; i < last; i += step) {
     if (x(last) - x(i) >= 60) labelled.add(i);
   }
-  const labels = data.map((p, i) =>
+  const labels = times.map((at, i) =>
     labelled.has(i)
       ? svg(
           "text",
@@ -158,22 +172,108 @@ function paintArea(data, W, H, { bucket, tip }) {
             y: H - 6,
             "text-anchor": i === 0 ? "start" : i === last ? "end" : "middle",
           },
-          bucketLabel(p.at, bucket, false),
+          bucketLabel(at, bucket, false),
         )
       : null,
   );
 
-  return svg(
-    "svg",
-    { class: "chart", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "Tasks over time" },
-    grid,
+  const chart = (label, ...marks) =>
+    svg(
+      "svg",
+      { class: "chart", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": label },
+      grid,
+      ...marks,
+      cursor,
+      labels,
+      hits,
+    );
+  return { x, path, innerW, innerH, chart };
+}
+
+function paintArea(data, W, H, { bucket, tip }) {
+  const f = frame(
+    data.map((p) => p.at),
+    Math.max(...data.map((p) => p.tasks)),
+    W,
+    H,
+    {
+      bucket,
+      tip,
+      describe: (i) => {
+        const p = data[i];
+        return [
+          h("div", { class: "muted" }, `${num(p.tasks)} ${plural(p.tasks, "task")}`),
+          p.failed ? h("div", { class: "muted" }, `${num(p.failed)} failed`) : null,
+        ];
+      },
+    },
+  );
+  const { x, innerW, innerH } = f;
+  const n = data.length;
+  const line = f.path(data.map((p) => p.tasks));
+  const base = (PAD.top + innerH).toFixed(1);
+  const area = `${line} L${x(n - 1).toFixed(1)},${base} L${x(0).toFixed(1)},${base} Z`;
+
+  // Failures are short bars along the baseline: they are rare enough to
+  // vanish on the tasks' scale, and matter more.
+  const maxErr = Math.max(1, ...data.map((p) => p.failed));
+  const barW = Math.max(1.5, Math.min(9, innerW / n - 1.5));
+  const errBars = data.map((p, i) => {
+    if (!(p.failed > 0)) return null;
+    const bh = (p.failed / maxErr) * (innerH * 0.28);
+    return svg("rect", {
+      class: "err-bar",
+      x: (x(i) - barW / 2).toFixed(1),
+      y: (PAD.top + innerH - bh).toFixed(1),
+      width: barW.toFixed(1),
+      height: bh.toFixed(1),
+      rx: 1,
+    });
+  });
+
+  return f.chart(
+    "Tasks over time",
     svg("path", { class: "area", d: area }),
     svg("path", { class: "line", d: line }),
     errBars,
-    cursor,
-    labels,
-    hits,
   );
+}
+
+function paintLines(times, lines, W, H, { bucket, tip, value, axis, title }) {
+  const f = frame(times, Math.max(...lines.flatMap((l) => l.counts)), W, H, {
+    bucket,
+    tip,
+    axis,
+    describe: (i) =>
+      lines.map((l) =>
+        h(
+          "div",
+          { class: "chart-tip-row" },
+          swatch(l),
+          h("span", { class: "muted" }, l.label),
+          h("span", { class: "v" }, value(l.counts[i])),
+        ),
+      ),
+  });
+  // Reversed so the named lines sit on top of the rest.
+  const paths = lines
+    .map((l) => {
+      const path = svg("path", { class: "series" + (l.dashed ? " dashed" : ""), d: f.path(l.counts) });
+      // Through the style object: the panel's CSP refuses a style attribute.
+      path.style.stroke = l.color;
+      return path;
+    })
+    .reverse();
+  return f.chart(title, paths);
+}
+
+/** axisMoney labels the axis in francs without the currency, which the
+ *  card's title names. The axis is narrow, so it keeps two digits at most. */
+export function axisMoney(micros) {
+  const v = micros / 1e6;
+  if (v === 0) return "0";
+  if (v < 10) return String(Number(v.toPrecision(2)));
+  return compact(Math.round(v));
 }
 
 function bucketLabel(iso, bucket, long) {

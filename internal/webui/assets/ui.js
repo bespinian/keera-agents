@@ -201,6 +201,7 @@ export const icons = {
   connections: "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z",
   audit: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h4",
   billing: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4",
+  usage: "M3 3v18h18M7 15l4-5 3 3 5-7",
   orgs: "M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01",
   // An API key, as Keera Gateway draws one.
   key:
@@ -605,7 +606,7 @@ export function remember(key, value, { lasting } = {}) {
 }
 
 /** The reporting windows, as Keera Gateway's. */
-const RANGES = [
+export const RANGES = [
   { label: "24h", since: "24h", long: "Last 24 hours" },
   { label: "7d", since: "168h", long: "Last 7 days" },
   { label: "30d", since: "720h", long: "Last 30 days" },
@@ -623,11 +624,11 @@ export function currentRange() {
 }
 
 /** rangePicker sets the window and reloads the screen. */
-export function rangePicker(ctx, since) {
+export function rangePicker(ctx, since, { ranges = RANGES, key = "keera.range" } = {}) {
   return h(
     "div",
     { class: "seg" },
-    RANGES.map((r) =>
+    ranges.map((r) =>
       h(
         "button",
         {
@@ -635,7 +636,7 @@ export function rangePicker(ctx, since) {
           "aria-pressed": String(r.since === since),
           title: r.long,
           onClick: () => {
-            remember("keera.range", r.since);
+            remember(key, r.since);
             ctx.reload();
           },
         },
