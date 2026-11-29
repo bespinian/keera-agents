@@ -338,3 +338,15 @@ func TestWaitWaitsForWorkStartedWithGo(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestScheduleTaskSaysWhereTheResultGoes(t *testing.T) {
+	sc := store.Schedule{Name: "Daily", Cron: "0 9 * * *", RequestedBy: "ana@example.com"}
+	posted := scheduleTask(sc, "#general on Slack").Context
+	if !strings.Contains(posted, "posted to #general on Slack, so do not post it there yourself") {
+		t.Errorf("posted: %q", posted)
+	}
+	kept := scheduleTask(sc, "").Context
+	if !strings.Contains(kept, "only shown in the panel") {
+		t.Errorf("kept: %q", kept)
+	}
+}

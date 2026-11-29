@@ -42,7 +42,7 @@ func (d *Dispatcher) RunSchedules(ctx context.Context, now time.Time) {
 		// skipped rather than run late.
 		var task *store.Task
 		if now.Sub(*sc.NextRunAt) <= 24*time.Hour {
-			t, err := newTask(scheduleTask(sc))
+			t, err := newTask(scheduleTask(sc, d.postedTo(ctx, sc)))
 			if err != nil {
 				d.log.Warn("a scheduled run has nothing to do", "schedule", sc.ID, "error", err)
 			} else {
@@ -63,11 +63,36 @@ func (d *Dispatcher) RunSchedules(ctx context.Context, now time.Time) {
 
 // SubmitSchedule queues one run of a schedule now, as when someone asks.
 func (d *Dispatcher) SubmitSchedule(ctx context.Context, sc store.Schedule) (store.Task, error) {
-	return d.Submit(ctx, scheduleTask(sc))
+	return d.Submit(ctx, scheduleTask(sc, d.postedTo(ctx, sc)))
 }
 
-// scheduleTask is one run of a schedule.
-func scheduleTask(sc store.Schedule) store.Task {
+// postedTo names the channel a schedule's result is posted in, or is empty
+// when it is posted nowhere.
+func (d *Dispatcher) postedTo(ctx context.Context, sc store.Schedule) string {
+	if sc.ReplyBindingID == nil {
+		return ""
+	}
+	b, err := d.st.Binding(ctx, *sc.ReplyBindingID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return "" // Deliver posts nothing for these.
+	case err != nil:
+		d.log.Warn("could not look up where a schedule posts", "schedule", sc.ID, "error", err)
+		return "the schedule's chat"
+	case b.Target == store.AnyConversation:
+		return ""
+	}
+	return cmp.Or(b.Label, b.Target) + " on " + serviceName(b.Kind)
+}
+
+// scheduleTask is one run of a schedule. The agent is told where its result
+// goes: otherwise, asked to "send me" something, it posts it with a tool and
+// the result is posted a second time.
+func scheduleTask(sc store.Schedule, postedTo string) store.Task {
+	where := "Your final message is only shown in the panel, so send anything that must reach someone with your tools."
+	if postedTo != "" {
+		where = "Your final message is posted to " + postedTo + ", so do not post it there yourself."
+	}
 	o := store.Origin{Label: "Schedule " + sc.Name, ScheduleID: sc.ID}
 	if sc.ReplyBindingID != nil {
 		o.ReplyBindingID = *sc.ReplyBindingID
@@ -75,7 +100,7 @@ func scheduleTask(sc store.Schedule) store.Task {
 	return store.Task{
 		OrgID: sc.OrgID, AgentID: sc.AgentID, Source: protocol.SourceSchedule, Origin: o,
 		Prompt:        sc.Prompt,
-		Context:       fmt.Sprintf("The schedule %q (%s), run for %s.", sc.Name, describe(sc.Cron), sc.RequestedBy),
+		Context:       fmt.Sprintf("The schedule %q (%s), run for %s. %s", sc.Name, describe(sc.Cron), sc.RequestedBy, where),
 		RequestedBy:   sc.RequestedBy,
 		RequestedByID: sc.RequestedByID,
 	}

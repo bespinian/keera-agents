@@ -517,15 +517,19 @@ func TestDeliverPostsAScheduleToItsChannel(t *testing.T) {
 		name  string
 		reply *string
 		event string
+		where string
 	}{
-		{"its channel", &sales.ID, ""},
-		{"every conversation", &every.ID, "names none to post in"},
-		{"no channel", nil, ""},
+		{"its channel", &sales.ID, "", "posted to sales on Test Chat"},
+		{"every conversation", &every.ID, "names none to post in", "only shown in the panel"},
+		{"no channel", nil, "", "only shown in the panel"},
 	} {
 		sc := e.schedule(t, a, "UTC", due, tc.reply)
 		task, err := e.d.SubmitSchedule(e.ctx, sc)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(task.Context, tc.where) {
+			t.Errorf("%s: context %q", tc.name, task.Context)
 		}
 		e.finish(t, task.ID, store.TaskSucceeded, "Report for "+tc.name, "")
 		e.d.Deliver(e.ctx)
