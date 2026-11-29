@@ -21,6 +21,7 @@ func TestRegister(t *testing.T) {
 		{connectors.Slack, "chat"},
 		{connectors.GoogleDrive, "files"},
 		{connectors.OneDrive, "files"},
+		{connectors.S3, "files"},
 		{connectors.GitHub, "code"},
 		{connectors.GitLab, "code"},
 		{connectors.Jira, "api"},

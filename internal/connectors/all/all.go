@@ -28,6 +28,7 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/outlook"
 	"github.com/bespinian/keera-agents/internal/connectors/outlookcalendar"
 	"github.com/bespinian/keera-agents/internal/connectors/postgres"
+	"github.com/bespinian/keera-agents/internal/connectors/s3"
 	"github.com/bespinian/keera-agents/internal/connectors/salesforce"
 	"github.com/bespinian/keera-agents/internal/connectors/slack"
 	"github.com/bespinian/keera-agents/internal/connectors/teams"
@@ -48,7 +49,7 @@ func Register(opts connectors.Options) {
 func adapters(opts connectors.Options) []connectors.Adapter {
 	return []connectors.Adapter{
 		teams.New(opts), googlechat.New(opts), slack.New(opts),
-		gdrive.New(opts), onedrive.New(opts),
+		gdrive.New(opts), onedrive.New(opts), s3.New(opts),
 		github.New(opts), gitlab.New(opts),
 		jira.New(opts), confluence.New(opts), trello.New(opts),
 		gdocs.New(opts), gsheets.New(opts), gslides.New(opts), gcalendar.New(opts), gmeet.New(opts), gmail.New(opts),

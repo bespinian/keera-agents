@@ -1,8 +1,8 @@
 // Package connectors connects agents to the places a business works in: chat
 // services (Microsoft Teams, Google Chat, Slack), file stores (Google Drive,
-// OneDrive and SharePoint), code hosts (GitHub, GitLab), and the business's
-// other services, which agents call through typed tools (Jira, Salesforce,
-// LinkedIn, AWS, web search and more).
+// OneDrive and SharePoint, S3 buckets), code hosts (GitHub, GitLab), and the
+// business's other services, which agents call through typed tools (Jira,
+// Salesforce, LinkedIn, AWS, web search and more).
 //
 // A Connection is one organisation's credentials for one service, such as
 // its Slack app. Each kind has an adapter in a package of its own, which
@@ -30,6 +30,7 @@ const (
 	GoogleChat  Kind = "googlechat"
 	GoogleDrive Kind = "gdrive"
 	OneDrive    Kind = "onedrive"
+	S3          Kind = "s3"
 	GitHub      Kind = "github"
 	GitLab      Kind = "gitlab"
 
