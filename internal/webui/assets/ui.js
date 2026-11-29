@@ -1362,20 +1362,17 @@ function closeMenu() {
   }
 }
 
-/** place puts a floating element beside its anchor, on screen. The page is
- *  zoomed by --ui-scale: measurements come back zoomed, but top and left are
- *  zoomed again when set, so they are divided by the zoom first. */
+/** place puts a floating element beside its anchor, on screen. */
 function place(el, anchor, up) {
   const a = anchor.getBoundingClientRect();
-  const zoom = a.width / anchor.offsetWidth || 1;
   const m = el.getBoundingClientRect();
   const gap = 6;
   let top = up ? a.top - m.height - gap : a.bottom + gap;
   if (!up && top + m.height > window.innerHeight - 8) top = a.top - m.height - gap;
   if (top < 8) top = 8;
   const left = Math.max(8, Math.min(a.left, window.innerWidth - m.width - 8));
-  el.style.top = top / zoom + "px";
-  el.style.left = left / zoom + "px";
+  el.style.top = top + "px";
+  el.style.left = left + "px";
 }
 
 /** modal opens a dialog and returns a close function. */
