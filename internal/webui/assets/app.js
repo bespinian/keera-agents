@@ -31,6 +31,7 @@ import { tasksView, taskView } from "./views/tasks.js";
 import { schedulesView } from "./views/schedules.js";
 import { workspacesView } from "./views/workspaces.js";
 import { workspaceView } from "./views/workspace.js";
+import { keyView } from "./views/keys.js";
 import { skillsView, skillView } from "./views/skills.js";
 import { connectorsView, connectorView, catalogueView } from "./views/connectors.js";
 import { auditView } from "./views/audit.js";
@@ -77,6 +78,17 @@ const routes = [
     view: agentsView,
     perOrg: "Agents",
     detail: { label: "Agent", view: agentView, sub: true },
+  },
+  // A link from Keera Gateway to the agent that holds one of its keys.
+  {
+    path: "/keys",
+    group: "Work",
+    label: "Agents",
+    icon: "agents",
+    view: agentsView,
+    perOrg: "Agents",
+    under: "/agents",
+    detail: { label: "Agent", view: keyView },
   },
   {
     path: "/workspaces",

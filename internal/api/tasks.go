@@ -81,7 +81,20 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request, p Principal) er
 		store.Task
 		Events   []store.Event   `json:"events"`
 		Attached *store.Attached `json:"attached,omitempty"`
+		// GatewayKeyID is the agent's key now, which finds the task's
+		// requests in Keera Gateway: the agent names them by the task's id.
+		GatewayKeyID string `json:"gateway_key_id,omitempty"`
 	}{Task: t, Events: events}
+	// A deleted agent has no owner, and no key.
+	if t.AgentOwnerID != "" {
+		a, err := s.st.Agent(r.Context(), t.AgentID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil {
+			out.GatewayKeyID = gatewayKeyID(p, a)
+		}
+	}
 	if t.Source == protocol.SourceChat {
 		att, err := s.st.TaskAttached(r.Context(), t.ID)
 		if err != nil {

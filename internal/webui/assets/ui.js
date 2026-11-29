@@ -202,6 +202,10 @@ export const icons = {
   audit: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h4",
   billing: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4",
   orgs: "M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01",
+  // An API key, as Keera Gateway draws one.
+  key:
+    "M10.7 10.47L16.95 4.22h2.83v2.83l-1.06 1.06.35 1.77-1.77-.35.71 2.12" +
+    "-2.12-.71.71 2.12-2.13-.71-.94.95A6 6 0 1 1 10.7 10.47zM7.4 16.6h.01",
   // The Keera Gateway, as its own panel draws a route.
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4",
   signout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",

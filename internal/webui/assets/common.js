@@ -22,6 +22,26 @@ import {
 import { areaChart } from "./chart.js";
 import { hourCost } from "./views/billing.js";
 
+/** gatewayLink opens a page of Keera Gateway in a new tab, such as an
+ *  agent's key there. */
+export function gatewayLink(ctx, path, label, title) {
+  const base = ctx.state.me.gateway_url;
+  if (!base) return null;
+  return h("a", { class: "btn", href: base + path, target: "_blank", rel: "noopener", title }, label);
+}
+
+/** gatewayKeyLink opens an agent's or a workspace's key in Keera Gateway,
+ *  with its requests, usage and spend. */
+export function gatewayKeyLink(ctx, a) {
+  if (!a.gateway_key_id) return null;
+  return gatewayLink(
+    ctx,
+    `/keys/${encodeURIComponent(a.gateway_key_id)}`,
+    "API Key",
+    `The API key of ${a.name} in Keera Gateway, with its requests, usage and spend`,
+  );
+}
+
 /** agentPath is an agent's screen, or one of its tabs. */
 export function agentPath(id, tab) {
   return `/agents/${encodeURIComponent(id)}` + (tab ? `/${tab}` : "");

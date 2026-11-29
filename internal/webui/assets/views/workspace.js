@@ -19,7 +19,16 @@ import {
   avatarOf,
   modal,
 } from "../ui.js";
-import { agentStatePill, isUp, workspacePath, detailTabs, settingsCard, machineText, EXPERIENCES } from "../common.js";
+import {
+  agentStatePill,
+  isUp,
+  workspacePath,
+  detailTabs,
+  settingsCard,
+  machineText,
+  EXPERIENCES,
+  gatewayKeyLink,
+} from "../common.js";
 import { noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
 import { skillsTab } from "./skills.js";
@@ -112,7 +121,7 @@ function head(ctx, w) {
       pill(EXPERIENCES[w.experience]?.name || w.experience),
       w.state_detail ? h("span", { class: "faint small", style: { alignSelf: "center" } }, w.state_detail) : null,
     ],
-    h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, control, connect),
+    h("div", { class: "row-tight", style: { flexWrap: "wrap" } }, control, gatewayKeyLink(ctx, w), connect),
   );
 }
 

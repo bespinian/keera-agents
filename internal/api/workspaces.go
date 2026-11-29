@@ -32,10 +32,15 @@ type workspaceView struct {
 	CanEdit bool `json:"can_edit"`
 	// CanConnect is whether the caller may open it: its owner only.
 	CanConnect bool `json:"can_connect"`
+	// GatewayKeyID links the workspace to its key in Keera Gateway.
+	GatewayKeyID string `json:"gateway_key_id,omitempty"`
 }
 
 func viewWorkspace(p Principal, a store.Agent) workspaceView {
-	return workspaceView{Agent: a, CanEdit: canEdit(p, a), CanConnect: a.OwnerID == p.UserID}
+	return workspaceView{
+		Agent: a, CanEdit: canEdit(p, a), CanConnect: a.OwnerID == p.UserID,
+		GatewayKeyID: gatewayKeyID(p, a),
+	}
 }
 
 // workspaceRef finds a workspace the caller may see, by its id or by name

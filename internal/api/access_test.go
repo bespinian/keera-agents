@@ -97,6 +97,29 @@ func TestAgentViewSaysWhoMayGiveWork(t *testing.T) {
 	}
 }
 
+// The gateway key id links to the key in Keera Gateway, which only those who
+// may change the agent see there.
+func TestOnlyEditorsGetTheGatewayKeyID(t *testing.T) {
+	a := store.Agent{OrgID: "org_a", OwnerID: "usr_ada", GatewayKeyID: "key_1"}
+	for _, tc := range []struct {
+		name string
+		p    Principal
+		want string
+	}{
+		{"owner", owner, "key_1"},
+		{"administrator", admin, "key_1"},
+		{"member", member, ""},
+	} {
+		if got := viewAgent(tc.p, a, store.AgentLoad{}, 0).GatewayKeyID; got != tc.want {
+			t.Errorf("%s: agent key id = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	a.Kind = store.KindWorkspace
+	if got := viewWorkspace(owner, a).GatewayKeyID; got != "key_1" {
+		t.Errorf("workspace owner: key id = %q, want key_1", got)
+	}
+}
+
 // An operator views any organisation the gateway has; anyone else only their
 // own, and naming another is refused rather than ignored.
 func TestViewOrg(t *testing.T) {

@@ -36,6 +36,8 @@ type agentView struct {
 	// BindingCount counts what the agent is bound to: chats, folders,
 	// repositories and services.
 	BindingCount int `json:"binding_count"`
+	// GatewayKeyID links the agent to its key in Keera Gateway.
+	GatewayKeyID string `json:"gateway_key_id,omitempty"`
 }
 
 // canEdit: the owner and the organisation's administrators change an agent.
@@ -50,7 +52,17 @@ func viewAgent(p Principal, a store.Agent, l store.AgentLoad, bindings int) agen
 	return agentView{
 		Agent: a, Queued: l.Queued, RunningTaskID: l.RunningTaskID,
 		CanEdit: canEdit(p, a), CanGive: canGive(p, a), BindingCount: bindings,
+		GatewayKeyID: gatewayKeyID(p, a),
 	}
+}
+
+// gatewayKeyID is the agent's key in Keera Gateway, for those who may
+// change the agent only, as they are who see the key there.
+func gatewayKeyID(p Principal, a store.Agent) string {
+	if !canEdit(p, a) {
+		return ""
+	}
+	return a.GatewayKeyID
 }
 
 // writeAgent answers a changed agent as the list shows it.

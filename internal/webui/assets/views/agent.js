@@ -54,6 +54,7 @@ import {
   detailTabs,
   settingsCard,
   machineText,
+  gatewayKeyLink,
 } from "../common.js";
 import { agentForm, noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
@@ -132,6 +133,7 @@ function head(ctx, agent) {
       );
     }
   }
+  controls.push(gatewayKeyLink(ctx, agent));
   // Keera Chat lists only agents that take work from the person.
   const chatURL = ctx.state.me.chat_url;
   if (chatURL && agent.enabled !== false && agent.can_give) {

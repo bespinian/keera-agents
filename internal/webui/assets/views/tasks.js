@@ -43,6 +43,7 @@ import {
   SOURCES,
   TASK_STATES,
   isUp,
+  gatewayLink,
 } from "../common.js";
 
 const PAGE = 50;
@@ -302,6 +303,17 @@ export async function taskView(ctx) {
         h(
           "div",
           { class: "row-tight" },
+          // The agent names its requests by the task's id. A key replaced
+          // since, as when its budget changed, does not find older ones.
+          task.gateway_key_id && task.started_at
+            ? gatewayLink(
+                ctx,
+                `/sessions?key_id=${encodeURIComponent(task.gateway_key_id)}` +
+                  `&session=${encodeURIComponent(task.id)}`,
+                "Requests",
+                "This task's requests to the models, in Keera Gateway",
+              )
+            : null,
           isLive(task.state)
             ? h(
                 "button",
