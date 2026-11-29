@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/gateway"
 	"github.com/bespinian/keera-agents/internal/id"
+	"github.com/bespinian/keera-agents/internal/picture"
 	"github.com/bespinian/keera-agents/internal/protocol"
 	"github.com/bespinian/keera-agents/internal/store"
 )
@@ -72,10 +74,19 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 					"required":["folder"]}`),
 			},
 			protocol.ToolSpec{
-				Name:        "files_read",
-				Description: "Read a file found with files_list, or named in your task, as text where possible.",
+				Name: "files_read",
+				Description: "Read a file found with files_list, or named in your task, as text where " +
+					"possible, and an image as a picture you see. A PDF is read page by page; read a long one with pages. A PowerPoint presentation is read slide " +
+					"by slide, with its speaker notes; read a long one with slides. An Excel workbook is read sheet by " +
+					"sheet: each row is its number, then its cells' values from column A, separated by tabs. " +
+					"Other long files, and long sheets, are read in parts.",
 				Parameters: schema(`{"type":"object","properties":{
-					"folder":{"type":"string"},"file_id":{"type":"string"}},"required":["folder","file_id"]}`),
+					"folder":{"type":"string"},"file_id":{"type":"string"},
+					"pages":{"type":"string","description":"For a PDF: the pages to read, such as 5 or 5-12. Defaults to as many as fit."},
+					"slides":{"type":"string","description":"For a PowerPoint presentation: the slides to read, such as 5 or 5-12. Defaults to as many as fit."},
+					"sheet":{"type":"string","description":"For an Excel workbook: the sheet to read, by name. Defaults to as many as fit."},
+					"part":{"type":"integer","description":"For a long file other than a PDF or a presentation, or a long sheet: the part to read, from 1."}},
+					"required":["folder","file_id"]}`),
 			},
 			protocol.ToolSpec{
 				Name:        "files_write",
@@ -268,6 +279,10 @@ type toolArgs struct {
 	Draft     bool     `json:"draft"`
 	Model     string   `json:"model"`
 	Prompt    string   `json:"prompt"`
+	Pages     string   `json:"pages"`
+	Slides    string   `json:"slides"`
+	Sheet     string   `json:"sheet"`
+	Part      int      `json:"part"`
 }
 
 // decodeArgs reads a tool's arguments and trims every string but a file's
@@ -283,6 +298,7 @@ func decodeArgs(raw json.RawMessage) (toolArgs, error) {
 	for _, s := range []*string{
 		&in.Channel, &in.Text, &in.Status, &in.CardID, &in.Squad, in.Title, in.Body, in.Agent, &in.Folder,
 		&in.Subfolder, &in.FileID, &in.Name, &in.MimeType, &in.Repo, &in.Kind, &in.State, &in.Branch, &in.Base, &in.Model,
+		&in.Pages,
 	} {
 		if s != nil {
 			*s = strings.TrimSpace(*s)
@@ -391,6 +407,10 @@ func (d *Dispatcher) callTool(ctx context.Context, a store.Agent, t store.Task, 
 	}
 	if err != nil {
 		return failed("%v", err)
+	}
+	// A result with images, such as a picture read.
+	if res, ok := out.(protocol.ToolResult); ok {
+		return res
 	}
 	return protocol.ToolResult{Content: asText(out)}
 }
@@ -957,10 +977,37 @@ func (d *Dispatcher) toolFilesRead(ctx context.Context, a store.Agent, t store.T
 		}
 		return fmt.Sprintf("%s (%s) is audio; %s.", f.Name, f.MimeType, how), nil
 	}
+	// The text of a PDF, a Word document or a presentation is far smaller
+	// than the file, whose images take the space, a workbook is read a
+	// sheet at a time, and an image is scaled down, so a larger one is read.
+	if err != nil && (isPDF(f, nil) || isDocx(f) || isPptx(f) || isXlsx(f) || isImage(f)) && f.Size <= connectors.MaxReadBytes {
+		f, content, err = d.readFile(ctx, a, t, in, connectors.MaxReadBytes)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return fmt.Sprintf("%s (%s, %d bytes)\n\n%s", f.Name, f.MimeType, len(content), content), nil
+	if isPDF(f, content) {
+		return pdfText(f, content, in.Pages)
+	}
+	if picture.Type(content) != "" {
+		return imageResult(f, content)
+	}
+	if isImage(f) {
+		return nil, fmt.Errorf("%s is an image in a format you cannot see; PNG, JPEG, GIF and WebP work", f.Name)
+	}
+	// A store may hand a workbook over as text already, such as CSV.
+	if isXlsx(f) && !strings.HasPrefix(f.MimeType, "text/") {
+		return xlsxText(f, content, in.Sheet, in.Part)
+	}
+	if isPptx(f) && !strings.HasPrefix(f.MimeType, "text/") {
+		return pptxText(f, content, in.Slides)
+	}
+	// A file store that does not turn Word documents into text returns the
+	// zip they are, which is no use to a model.
+	if isDocx(f) && bytes.HasPrefix(content, []byte("PK\x03\x04")) {
+		return nil, fmt.Errorf("%s is a Word document this file store cannot turn into text", f.Name)
+	}
+	return textPart(f, content, in.Part)
 }
 
 // readFile reads up to limit bytes of a file of a connected folder that the

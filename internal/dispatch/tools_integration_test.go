@@ -1,10 +1,14 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -456,6 +460,77 @@ func TestFileToolsReachOnlyWhatTheTaskHasSeen(t *testing.T) {
 	read(task, mine.ID, "w_notes.txt", "ok")
 }
 
+func TestFilesReadLargeWordDocuments(t *testing.T) {
+	e := setup(t)
+	files := newFakeFiles()
+	connectors.Register(files)
+	scout := e.agent(t, "org_a", "Scout", store.AccessOrg)
+	folder := e.bind(t, scout, e.conn(t, "org_a", filesKind, nil), "root", store.ModeFiles)
+	const mib = 1 << 20
+	// A Word document's images make it large; its text is small. The fake
+	// store returns what it holds, as a store that converts it would.
+	files.put("root", connectors.File{ID: "big", Name: "Vertrag.docx", Size: 10 * mib}, "Die Kündigungsfrist beträgt drei Monate.")
+	files.put("root", connectors.File{ID: "zip", Name: "Raw.docx", Size: 10}, "PK\x03\x04binary")
+	files.put("root", connectors.File{ID: "huge", Name: "Huge.docx", Size: 30 * mib}, "x")
+	files.put("root", connectors.File{ID: "txt", Name: "Big.txt", Size: 10 * mib}, "x")
+	files.put("root", connectors.File{ID: "long", Name: "Lang.docx"}, strings.Repeat(strings.Repeat("Klausel ", 99)+"\n", 150)+"Ende.")
+
+	task := taskFor(scout, "usr_ada", "ada@example.ch")
+	e.call(t, scout, task, "files_list", fmt.Sprintf(`{"folder":%q}`, folder.ID), "ok")
+	read := func(id, want string) string {
+		t.Helper()
+		return e.call(t, scout, task, "files_read", fmt.Sprintf(`{"folder":%q,"file_id":%q}`, folder.ID, id), want)
+	}
+	if got := read("big", "ok"); !strings.HasSuffix(got, "Die Kündigungsfrist beträgt drei Monate.") {
+		t.Fatalf("big = %q", got)
+	}
+	read("zip", "cannot turn into text")
+	read("huge", "too large")
+	// Other files keep the smaller limit.
+	read("txt", "too large")
+
+	// A long text is read in parts, to its end.
+	if got := read("long", "ok"); !strings.Contains(got, "part 1 of 2") || !strings.HasSuffix(got, "[Read on with part 2.]") {
+		t.Fatalf("long = %.80q", got)
+	}
+	got := e.call(t, scout, task, "files_read", fmt.Sprintf(`{"folder":%q,"file_id":"long","part":2}`, folder.ID), "ok")
+	if !strings.Contains(got, "part 2 of 2") || !strings.HasSuffix(got, "Ende.") {
+		t.Fatalf("part 2 = %.80q", got)
+	}
+}
+
+func TestFilesReadWorkbooks(t *testing.T) {
+	e := setup(t)
+	files := newFakeFiles()
+	connectors.Register(files)
+	scout := e.agent(t, "org_a", "Scout", store.AccessOrg)
+	folder := e.bind(t, scout, e.conn(t, "org_a", filesKind, nil), "root", store.ModeFiles)
+	book, err := os.ReadFile("../xlsx/testdata/budget.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files.put("root", connectors.File{ID: "book", Name: "Budget.xlsx", Size: int64(len(book))}, string(book))
+	files.put("root", connectors.File{ID: "csv", Name: "Export.xlsx", MimeType: "text/csv"}, "a,b")
+
+	task := taskFor(scout, "usr_ada", "ada@example.ch")
+	e.call(t, scout, task, "files_list", fmt.Sprintf(`{"folder":%q}`, folder.ID), "ok")
+	read := func(args, want string) string {
+		t.Helper()
+		return e.call(t, scout, task, "files_read", fmt.Sprintf(`{"folder":%q,%s}`, folder.ID, args), want)
+	}
+	if got := read(`"file_id":"book"`, "ok"); !strings.Contains(got, "--- Sheet \"Budget\" ---\n\tA\tB\tC\tD\n1\tItem\tAmount") {
+		t.Fatalf("book = %q", got)
+	}
+	if got := read(`"file_id":"book","sheet":"Notes"`, "ok"); !strings.HasSuffix(got, "1\tChecked by Ada\n3\t\t\tRent\n") || strings.Contains(got, "Item") {
+		t.Fatalf("Notes = %q", got)
+	}
+	read(`"file_id":"book","sheet":"Q3"`, "has no sheet")
+	// A store that turned the workbook into text already is read as text.
+	if got := read(`"file_id":"csv"`, "ok"); !strings.HasSuffix(got, "a,b") {
+		t.Fatalf("csv = %q", got)
+	}
+}
+
 func TestFileToolsOfAConnectorPeopleSignInTo(t *testing.T) {
 	e := setup(t)
 	connectors.Register(newFakeFiles())
@@ -680,5 +755,37 @@ func TestToolsOfSquadsOnlyForMembers(t *testing.T) {
 		if !has(name) {
 			t.Errorf("a member lacks %s", name)
 		}
+	}
+}
+
+func TestFilesReadImages(t *testing.T) {
+	e := setup(t)
+	files := newFakeFiles()
+	connectors.Register(files)
+	scout := e.agent(t, "org_a", "Scout", store.AccessOrg)
+	folder := e.bind(t, scout, e.conn(t, "org_a", filesKind, nil), "root", store.ModeFiles)
+	var pic bytes.Buffer
+	if err := png.Encode(&pic, image.NewGray(image.Rect(0, 0, 4, 3))); err != nil {
+		t.Fatal(err)
+	}
+	// A photo larger than other files may be is read, and scaled down.
+	files.put("root", connectors.File{ID: "photo", Name: "Quittung.jpg", Size: 10 << 20}, pic.String())
+	files.put("root", connectors.File{ID: "heic", Name: "IMG_0001.HEIC", Size: 10}, "\x00\x00\x00\x18ftypheic")
+	files.put("root", connectors.File{ID: "svg", Name: "Logo.svg", MimeType: "image/svg+xml"}, "<svg/>")
+
+	task := taskFor(scout, "usr_ada", "ada@example.ch")
+	e.call(t, scout, task, "files_list", fmt.Sprintf(`{"folder":%q}`, folder.ID), "ok")
+	args := func(id string) json.RawMessage {
+		return json.RawMessage(fmt.Sprintf(`{"folder":%q,"file_id":%q}`, folder.ID, id))
+	}
+	res := e.d.CallTool(e.ctx, scout, task, "files_read", args("photo"))
+	if res.IsError || res.Content != "Quittung.jpg (image/png, "+fmt.Sprint(pic.Len())+" bytes)" ||
+		len(res.Images) != 1 || !protocol.ToolImage(res.Images[0]) {
+		t.Fatalf("photo = %+v", res)
+	}
+	e.call(t, scout, task, "files_read", string(args("heic")), "format you cannot see")
+	// SVG is text.
+	if got := e.call(t, scout, task, "files_read", string(args("svg")), "ok"); !strings.HasSuffix(got, "<svg/>") {
+		t.Fatalf("svg = %q", got)
 	}
 }

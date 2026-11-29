@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("%PDF- 0 0 obj <<0/Pages 2 0 R /Type /Catalog >>2 0 obj <<0/Contents 9 0 R>>9 0 obj <<0/Filter /Fl>> stream\n`(5\xaeK\x14n\xd5%!Mܜg6\x818q\xba\x8c1\x19Z\xae\x10&\xccA\xc7t]fZ0Cy\u009dC\xff1\xc9\xe29\x03k\x91\x8d50\xfc+0 13 0 obj<</Filter/Standard/O<C92422687fACee686e373f10B5C7d04738053152f7e2ee30e11C69eC442576AB>/P -4/R 2/U<AC040A2978B7C85f8fe80d88B24CA08C107362d17Be737fBCAC6B20d7ef3459etrailer<</ID[<0123456789ABCdef0123456789ABCdef>]/Encrypt 13 0 R>>0")

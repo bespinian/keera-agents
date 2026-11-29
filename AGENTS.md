@@ -31,6 +31,10 @@ calls its control API and never imports its code.
 | `internal/schedule`        | Cron expressions.                                                          |
 | `internal/connectors`      | The adapters, one package per service.                                     |
 | `internal/connectors/all`  | Registers every adapter.                                                   |
+| `internal/pdf`             | The text of a PDF, page by page, for agents reading files.                 |
+| `internal/xlsx`            | The cells of an Excel workbook, sheet by sheet, for agents reading files.  |
+| `internal/pptx`            | The text of a PowerPoint presentation, slide by slide, with its notes.     |
+| `internal/picture`         | Stored images readied for a model to see: scaled down and upright.         |
 | `internal/webui`           | The panel, embedded. Same design as the gateway's.                         |
 | `internal/metrics`         | The Prometheus exposition on `/metrics`.                                   |
 | `internal/secret`          | Sealing for cookies, agents' keys and connector credentials.               |
