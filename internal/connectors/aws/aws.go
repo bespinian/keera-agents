@@ -431,7 +431,7 @@ func (c client) callJSON(ctx context.Context, service, target string, in, out an
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(b, out)
+	return web.Decode(b, labels[service], out)
 }
 
 func apiError(service string, status int, body []byte) error {

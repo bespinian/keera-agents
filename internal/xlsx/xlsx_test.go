@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/bespinian/keera-agents/internal/ooxml"
 )
 
 func TestSheets(t *testing.T) {
@@ -125,7 +127,7 @@ func TestDate1904(t *testing.T) {
 func TestSheetsRejects(t *testing.T) {
 	// An OLE file: with a password, or an old .xls.
 	ole := []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
-	if _, err := Sheets(append(ole, utf16le("EncryptedPackage")...)); !errors.Is(err, ErrEncrypted) {
+	if _, err := Sheets(append(ole, "E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00"...)); !errors.Is(err, ErrEncrypted) {
 		t.Errorf("encrypted: %v", err)
 	}
 	if _, err := Sheets(append(ole, "Workbook"...)); !errors.Is(err, ErrNotXLSX) {
@@ -141,9 +143,9 @@ func TestSheetsRejects(t *testing.T) {
 }
 
 func TestSheetsTooLarge(t *testing.T) {
-	// Text past maxText stops the reading.
+	// Text past ooxml.MaxText stops the reading.
 	row := `<row><c t="inlineStr"><is><t>` + strings.Repeat("x", 1<<20) + `</t></is></c></row>`
-	data := workbook(t, "", styles, strings.Repeat(row, maxText>>20+1))
+	data := workbook(t, "", styles, strings.Repeat(row, ooxml.MaxText>>20+1))
 	if _, err := Sheets(data); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("text: %v", err)
 	}

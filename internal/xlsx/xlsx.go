@@ -4,18 +4,15 @@
 package xlsx
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/xml"
 	"errors"
-	"io"
 	"math"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
+
+	"github.com/bespinian/keera-agents/internal/ooxml"
 )
 
 var (
@@ -24,20 +21,13 @@ var (
 	// ErrNotXLSX is a file that is not an Excel workbook, or too damaged
 	// to read.
 	ErrNotXLSX = errors.New("the file is not an Excel workbook, or is damaged")
-	// ErrTooLarge is a workbook that unpacks to more than is read:
-	// maxUnzipped, or maxText of text.
+	// ErrTooLarge is a workbook that unpacks to more than is read, as
+	// package ooxml bounds it.
 	ErrTooLarge = errors.New("the workbook unpacks to too much content")
 )
 
-const (
-	// maxUnzipped bounds what one workbook's parts unzip to, so a small
-	// crafted file cannot unpack to gigabytes.
-	maxUnzipped = 256 << 20
-	// maxText bounds the text of all sheets together.
-	maxText = 32 << 20
-	// maxCol is Excel's last column, XFD.
-	maxCol = 16384
-)
+// maxCol is Excel's last column, XFD.
+const maxCol = 16384
 
 // Sheet is one worksheet's values.
 type Sheet struct {
@@ -64,25 +54,17 @@ func Column(n int) string {
 // Sheets returns the worksheets of a workbook, in its order. Chart sheets
 // have no cells and are left out.
 func Sheets(data []byte) (sheets []Sheet, err error) {
-	if bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) {
-		// A workbook with a password is an OLE file holding the encrypted
-		// zip. Other OLE files are old .xls workbooks.
-		if bytes.Contains(data, utf16le("EncryptedPackage")) {
-			return nil, ErrEncrypted
-		}
-		return nil, ErrNotXLSX
+	f, err := ooxml.Open(data)
+	if errors.Is(err, ooxml.ErrEncrypted) {
+		return nil, ErrEncrypted
 	}
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, ErrNotXLSX
 	}
-	b := &book{files: map[string]*zip.File{}, left: maxUnzipped}
-	for _, f := range zr.File {
-		b.files[f.Name] = f
-	}
+	b := &book{File: f}
 	defer func() {
 		switch {
-		case b.left <= 0 || b.text > maxText:
+		case f.TooLarge():
 			sheets, err = nil, ErrTooLarge
 		case err != nil:
 			sheets, err = nil, ErrNotXLSX
@@ -92,17 +74,11 @@ func Sheets(data []byte) (sheets []Sheet, err error) {
 }
 
 type book struct {
-	files map[string]*zip.File
-	// left is how much more may be unzipped; text, how much text the
-	// sheets so far have.
-	left     int64
-	text     int
+	*ooxml.File
 	strings  []string
 	dates    []bool
 	date1904 bool
 }
-
-type rel struct{ kind, target string }
 
 type sheetRef struct {
 	name, id string
@@ -110,32 +86,25 @@ type sheetRef struct {
 }
 
 func (b *book) read() ([]Sheet, error) {
-	main := "xl/workbook.xml"
-	if rels, err := b.rels(""); err == nil {
-		for _, r := range rels {
-			if r.kind == "officeDocument" {
-				main = r.target
-			}
-		}
-	}
+	main := b.Main("xl/workbook.xml")
 	refs, err := b.workbook(main)
 	if err != nil {
 		return nil, err
 	}
-	rels, err := b.rels(main)
+	rels, err := b.Rels(main)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rels {
 		// Workbooks of only numbers have no strings; the styles are only
 		// needed for dates.
-		switch r.kind {
+		switch r.Kind {
 		case "sharedStrings":
-			if err := b.sharedStrings(r.target); err != nil {
+			if err := b.sharedStrings(r.Target); err != nil {
 				return nil, err
 			}
 		case "styles":
-			if err := b.styles(r.target); err != nil {
+			if err := b.styles(r.Target); err != nil {
 				return nil, err
 			}
 		}
@@ -143,10 +112,10 @@ func (b *book) read() ([]Sheet, error) {
 	sheets := []Sheet{}
 	for _, ref := range refs {
 		r, ok := rels[ref.id]
-		if !ok || r.kind != "worksheet" {
+		if !ok || r.Kind != "worksheet" {
 			continue
 		}
-		s, err := b.sheet(r.target)
+		s, err := b.sheet(r.Target)
 		if err != nil {
 			return nil, err
 		}
@@ -156,105 +125,20 @@ func (b *book) read() ([]Sheet, error) {
 	return sheets, nil
 }
 
-// open starts reading a part of the workbook, counting what it unzips.
-func (b *book) open(name string) (*xml.Decoder, io.Closer, error) {
-	f, ok := b.files[name]
-	if !ok {
-		return nil, nil, ErrNotXLSX
-	}
-	rc, err := f.Open()
-	if err != nil {
-		return nil, nil, err
-	}
-	return xml.NewDecoder(&counted{r: rc, left: &b.left}), rc, nil
-}
-
-// counted stops a read once the workbook has unzipped all it may.
-type counted struct {
-	r    io.Reader
-	left *int64
-}
-
-func (c *counted) Read(p []byte) (int, error) {
-	if *c.left <= 0 {
-		return 0, ErrTooLarge
-	}
-	if int64(len(p)) > *c.left {
-		p = p[:*c.left]
-	}
-	n, err := c.r.Read(p)
-	*c.left -= int64(n)
-	return n, err
-}
-
-// each calls fn for every token of a part.
-func (b *book) each(name string, fn func(xml.Token)) error {
-	dec, c, err := b.open(name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = c.Close() }()
-	for {
-		tok, err := dec.Token()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		fn(tok)
-		if b.text > maxText {
-			return ErrTooLarge
-		}
-	}
-}
-
-func attr(e xml.StartElement, name string) string {
-	for _, a := range e.Attr {
-		if a.Name.Local == name {
-			return a.Value
-		}
-	}
-	return ""
-}
-
-// rels reads the relationships of a part, or of the package for "", by id.
-// Their targets are made paths in the zip.
-func (b *book) rels(part string) (map[string]rel, error) {
-	dir, file := path.Split(part)
-	name := dir + "_rels/" + file + ".rels"
-	rels := map[string]rel{}
-	err := b.each(name, func(tok xml.Token) {
-		e, ok := tok.(xml.StartElement)
-		if !ok || e.Name.Local != "Relationship" || attr(e, "TargetMode") == "External" {
-			return
-		}
-		t := attr(e, "Target")
-		if strings.HasPrefix(t, "/") {
-			t = t[1:]
-		} else {
-			t = path.Join(dir, t)
-		}
-		kind := attr(e, "Type")
-		rels[attr(e, "Id")] = rel{kind: kind[strings.LastIndexByte(kind, '/')+1:], target: t}
-	})
-	return rels, err
-}
-
 func (b *book) workbook(name string) ([]sheetRef, error) {
 	var refs []sheetRef
-	err := b.each(name, func(tok xml.Token) {
+	err := b.Each(name, func(tok xml.Token) {
 		e, ok := tok.(xml.StartElement)
 		if !ok {
 			return
 		}
 		switch e.Name.Local {
 		case "workbookPr":
-			v := attr(e, "date1904")
+			v := ooxml.Attr(e, "date1904")
 			b.date1904 = v == "1" || v == "true"
 		case "sheet":
-			state := attr(e, "state")
-			refs = append(refs, sheetRef{name: attr(e, "name"), id: attr(e, "id"), hidden: state == "hidden" || state == "veryHidden"})
+			state := ooxml.Attr(e, "state")
+			refs = append(refs, sheetRef{name: ooxml.Attr(e, "name"), id: ooxml.Attr(e, "id"), hidden: state == "hidden" || state == "veryHidden"})
 		}
 	})
 	return refs, err
@@ -293,7 +177,7 @@ func (r *richText) token(tok xml.Token) {
 
 func (b *book) sharedStrings(name string) error {
 	var item *richText
-	return b.each(name, func(tok xml.Token) {
+	return b.Each(name, func(tok xml.Token) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if t.Name.Local == "si" {
@@ -317,19 +201,19 @@ func (b *book) sharedStrings(name string) error {
 func (b *book) styles(name string) error {
 	custom := map[int]string{}
 	inXfs := false
-	return b.each(name, func(tok xml.Token) {
+	return b.Each(name, func(tok xml.Token) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
 			case "numFmt":
-				if id, err := strconv.Atoi(attr(t, "numFmtId")); err == nil {
-					custom[id] = attr(t, "formatCode")
+				if id, err := strconv.Atoi(ooxml.Attr(t, "numFmtId")); err == nil {
+					custom[id] = ooxml.Attr(t, "formatCode")
 				}
 			case "cellXfs":
 				inXfs = true
 			case "xf":
 				if inXfs {
-					id, _ := strconv.Atoi(attr(t, "numFmtId"))
+					id, _ := strconv.Atoi(ooxml.Attr(t, "numFmtId"))
 					b.dates = append(b.dates, isDate(id, custom))
 				}
 			}
@@ -479,7 +363,7 @@ func (b *book) sheet(name string) (Sheet, error) {
 		raw         strings.Builder
 		inline      *richText
 	)
-	err := b.each(name, func(tok xml.Token) {
+	err := b.Each(name, func(tok xml.Token) {
 		if inline != nil {
 			inline.token(tok)
 		}
@@ -492,7 +376,7 @@ func (b *book) sheet(name string) (Sheet, error) {
 				if !inData {
 					return
 				}
-				n, err := strconv.Atoi(attr(t, "r"))
+				n, err := strconv.Atoi(ooxml.Attr(t, "r"))
 				if err != nil || n < 1 {
 					n = row + 1
 				}
@@ -501,12 +385,12 @@ func (b *book) sheet(name string) (Sheet, error) {
 				if !inData {
 					return
 				}
-				col = colOf(attr(t, "r"))
+				col = colOf(ooxml.Attr(t, "r"))
 				if col == 0 {
 					col = next
 				}
-				typ = attr(t, "t")
-				style, _ = strconv.Atoi(attr(t, "s"))
+				typ = ooxml.Attr(t, "t")
+				style, _ = strconv.Atoi(ooxml.Attr(t, "s"))
 				raw.Reset()
 				inline = nil
 			case "v":
@@ -540,7 +424,7 @@ func (b *book) sheet(name string) (Sheet, error) {
 				}
 				n := text.Len()
 				writeRow(&text, row, cells)
-				b.text += text.Len() - n
+				b.Text += text.Len() - n
 				s.Rows++
 				s.Cols = max(s.Cols, cells[len(cells)-1].col)
 			}
@@ -569,12 +453,4 @@ func writeRow(w *strings.Builder, row int, cells []cell) {
 		at = c.col
 	}
 	w.WriteByte('\n')
-}
-
-func utf16le(s string) []byte {
-	var b []byte
-	for _, r := range utf16.Encode([]rune(s)) {
-		b = append(b, byte(r), byte(r>>8))
-	}
-	return b
 }

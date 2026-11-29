@@ -209,13 +209,13 @@ func Do(hc *http.Client, req *http.Request, service string, limit int64, fail fu
 	return ReadBody(resp, limit)
 }
 
-// DoJSON is Do, then decodes the body into out unless out is nil.
+// DoJSON is Do, then Decode.
 func DoJSON(hc *http.Client, req *http.Request, service string, limit int64, fail func(status int, body []byte) error, out any) error {
 	b, err := Do(hc, req, service, limit, fail)
-	if err != nil || out == nil {
+	if err != nil {
 		return err
 	}
-	return json.Unmarshal(b, out)
+	return Decode(b, service, out)
 }
 
 // Decode reads an answer of service into out, unless out is nil or the body

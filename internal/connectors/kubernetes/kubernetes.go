@@ -206,10 +206,10 @@ func (a *Adapter) call(ctx context.Context, c cluster, method, path, contentType
 		}
 	}
 	b, err := a.do(ctx, c, method, path, contentType, body, maxBody)
-	if err != nil || out == nil {
+	if err != nil {
 		return err
 	}
-	return json.Unmarshal(b, out)
+	return web.Decode(b, "Kubernetes", out)
 }
 
 // apiError reads Kubernetes' Status object. Its reason repeats the HTTP
