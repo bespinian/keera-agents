@@ -67,7 +67,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Setup: "1. Create an Atlassian account for your agents and give it access to the spaces they work in: " +
 			"View to read; to write, also Add pages and Add comments.\n" +
 			"2. On Atlassian Cloud, sign in as that account and create an API token, without scopes, " +
-			"at https://id.atlassian.com/manage-profile/security/api-tokens. Enter it with the account's email, " +
+			"under [API tokens](https://id.atlassian.com/manage-profile/security/api-tokens). Enter it with the account's email, " +
 			"and the site's address without /wiki.\n" +
 			"3. On Confluence Data Center, sign in as that account and create a personal access token in your profile. " +
 			"Leave the email empty.",

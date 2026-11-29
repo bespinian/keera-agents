@@ -64,7 +64,8 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			},
 		},
 		Setup: "1. Create a Trello account for your agents and add it to the boards they work on.\n" +
-			"2. At https://trello.com/power-ups/admin, create a Power-Up in one of your workspaces and generate its API key.\n" +
+			"2. In the [Trello Power-Up admin portal](https://trello.com/power-ups/admin), " +
+			"create a Power-Up in one of your workspaces and generate its API key.\n" +
 			"3. Signed in as the agents' account, open " +
 			"`https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&name=Keera+Agents&key=` " +
 			"followed by the API key. Allow it and copy the token. Use `scope=read` if agents should only read.",

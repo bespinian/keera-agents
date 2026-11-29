@@ -161,7 +161,7 @@ func (c *Client) Accounts(scopes ...string) oauth.Accounts {
 				{Name: "client_id", Label: "Client ID", Required: true, Help: "The OAuth 2.0 app's client ID."},
 				{Name: "client_secret", Label: "Secret", Secret: true, Required: true, Help: "The OAuth 2.0 app's secret."},
 			},
-			Setup: "1. In the Atlassian developer console, at https://developer.atlassian.com/console/myapps/, " +
+			Setup: "1. In the [Atlassian developer console](https://developer.atlassian.com/console/myapps/), " +
 				"create an **OAuth 2.0 integration**.\n" +
 				"2. Under Permissions, add the " + c.service + " API with the scopes " + strings.Join(scopes, ", ") +
 				", and the User identity API with read:me.\n" +
