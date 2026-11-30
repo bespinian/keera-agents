@@ -29,6 +29,10 @@ const (
 	maxText = 50_000
 )
 
+// markdown says what the text a tool writes may hold.
+const markdown = "Markdown: each line becomes a paragraph; # to ###### start headings, - and 1. list items, " +
+	"nested by two spaces; **bold**, *italic*, `code` and [links](https://...) work within a line."
+
 type Adapter struct {
 	workspace.Files
 	apitool.Set
@@ -58,7 +62,7 @@ func New(opts connectors.Options) *Adapter {
 			Description: "Add text at the end of a Google Doc, as new paragraphs.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"document_id":{"type":"string","description":"The document's id or link. Optional when the connector is bound to one document."},
-				"text":{"type":"string","description":"Plain text. Each line becomes a paragraph."}},
+				"text":{"type":"string","description":"` + markdown + `"}},
 				"required":["text"]}`),
 			Write: true,
 			Run:   apitool.Typed(a.append),
@@ -81,7 +85,7 @@ func New(opts connectors.Options) *Adapter {
 				"A service account on its own has no Drive storage, so it cannot create one.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"title":{"type":"string"},
-				"text":{"type":"string","description":"The document's first text, plain. Optional."},
+				"text":{"type":"string","description":"Optional: the document's first text. ` + markdown + `"},
 				"folder_id":{"type":"string","description":"Optional: the id or link of a folder this connector created. Empty for My Drive."}},
 				"required":["title"]}`),
 			Write: true,
@@ -98,7 +102,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "Google Docs",
 		Vendor:   "Google",
 		Category: "Documents",
-		Summary:  "Agents find, read and write Google Docs: add text, replace text and create documents.",
+		Summary:  "Agents find, read and write Google Docs: add text with headings and lists, replace text and create documents.",
 		Fields:   workspace.Fields("Google Docs API"),
 		Setup: workspace.Setup("Google Docs API and the Google Drive API",
 			"the documents, or a folder holding them, as Editor for agents that write,",
@@ -151,15 +155,38 @@ func (a *Adapter) append(ctx context.Context, conn connectors.Connection, target
 	if err != nil {
 		return nil, err
 	}
-	// The end of the body is inside its last paragraph, so a newline first
-	// starts a new one.
-	_, err = a.BatchUpdate(ctx, s, id, map[string]any{"insertText": map[string]any{
-		"text": "\n" + strings.TrimRight(in.Text, "\n"), "endOfSegmentLocation": map[string]any{},
-	}})
-	if err != nil {
+	var d struct {
+		RevisionID string `json:"revisionId"`
+		Body       struct {
+			Content []struct {
+				EndIndex int `json:"endIndex"`
+			} `json:"content"`
+		} `json:"body"`
+	}
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?fields=revisionId,body.content.endIndex", nil, &d); err != nil {
+		return nil, fmt.Errorf("reading the document: %w", err)
+	}
+	// The body ends in its last paragraph's newline. Text goes before it,
+	// after a newline that starts a paragraph of its own, unless the body
+	// is that one empty paragraph.
+	end, lead := 1, ""
+	if n := len(d.Body.Content); n > 0 && d.Body.Content[n-1].EndIndex > 2 {
+		end, lead = d.Body.Content[n-1].EndIndex-1, "\n"
+	}
+	if err := a.write(ctx, s, id, d.RevisionID, requests(end, lead, parse(strings.TrimRight(in.Text, "\n")))); err != nil {
 		return nil, fmt.Errorf("adding the text: %w", err)
 	}
 	return map[string]any{"id": id, "url": docURL(id), "appended": true}, nil
+}
+
+// write changes a document with requests. With a revision, the change
+// fails if someone changed the document since, as its indexes would be off.
+func (a *Adapter) write(ctx context.Context, s workspace.Settings, id, revision string, requests []any) error {
+	body := map[string]any{"requests": requests}
+	if revision != "" {
+		body["writeControl"] = map[string]any{"requiredRevisionId": revision}
+	}
+	return a.Do(ctx, s, http.MethodPost, a.API+"/"+id+":batchUpdate", body, nil)
 }
 
 func (a *Adapter) replaceText(ctx context.Context, conn connectors.Connection, target string, in struct {
@@ -204,11 +231,8 @@ func (a *Adapter) create(ctx context.Context, conn connectors.Connection, target
 	if err != nil {
 		return nil, err
 	}
-	if in.Text != "" {
-		_, err := a.BatchUpdate(ctx, s, f.ID, map[string]any{"insertText": map[string]any{
-			"text": in.Text, "location": map[string]any{"index": 1},
-		}})
-		if err != nil {
+	if text := strings.Trim(in.Text, "\n"); text != "" {
+		if err := a.write(ctx, s, f.ID, "", requests(1, "", parse(text))); err != nil {
 			return nil, fmt.Errorf("created %s, but adding its text failed: %w", f.ID, err)
 		}
 	}

@@ -30,7 +30,21 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 	f.Files["OTHER"] = map[string]any{"id": "OTHER", "name": "Notes", "mimeType": mimeType}
 	f.Files["SHEET"] = map[string]any{"id": "SHEET", "name": "Budget", "mimeType": "application/vnd.google-apps.spreadsheet"}
 	var updates []map[string]any
-	f.Handle("GET /v1/documents/DOC", func(w http.ResponseWriter, r *http.Request) {
+	f.Handle("GET /v1/documents/{id}", func(w http.ResponseWriter, r *http.Request) {
+		switch id := r.PathValue("id"); {
+		case f.Files[id] == nil:
+			workspacetest.Error(w, http.StatusNotFound, "Requested entity was not found.")
+			return
+		case strings.Contains(r.URL.Query().Get("fields"), "revisionId"):
+			// Where append adds: an empty new document, or one whose body
+			// ends at 12.
+			if id == "NEW" {
+				_, _ = w.Write([]byte(`{"revisionId":"R0","body":{"content":[{"endIndex":1},{"endIndex":2}]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"revisionId":"R1","body":{"content":[{"endIndex":1},{"endIndex":12}]}}`))
+			return
+		}
 		if r.URL.Query().Get("includeTabsContent") != "true" {
 			t.Error("tabs not asked for")
 		}
@@ -174,8 +188,11 @@ func TestWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	insert := (*updates)[0]["requests"].([]any)[0].(map[string]any)["insertText"].(map[string]any)
-	if insert["text"] != "\nDone." || insert["endOfSegmentLocation"] == nil {
+	if insert["text"] != "\nDone." || insert["location"].(map[string]any)["index"] != 11.0 {
 		t.Errorf("append sent %v", insert)
+	}
+	if w := (*updates)[0]["writeControl"]; w == nil || w.(map[string]any)["requiredRevisionId"] != "R1" {
+		t.Errorf("append without the revision read: %v", w)
 	}
 	out, err := call(t, a, conn, "*", "replace_text", `{"document_id":"OTHER","find":"x","replace":"y"}`)
 	if err != nil || out != `{"id":"OTHER","occurrences_changed":3}` {
@@ -194,6 +211,19 @@ func TestWrites(t *testing.T) {
 	}
 	if (*updates)[2]["id"] != "NEW" {
 		t.Errorf("text went to %v", (*updates)[2]["id"])
+	}
+	insert = (*updates)[2]["requests"].([]any)[0].(map[string]any)["insertText"].(map[string]any)
+	if insert["text"] != "Hello" || insert["location"].(map[string]any)["index"] != 1.0 {
+		t.Errorf("create sent %v", insert)
+	}
+
+	// An empty document gets no empty paragraph before the text.
+	if _, err := call(t, a, conn, "*", "append", `{"document_id":"NEW","text":"First"}`); err != nil {
+		t.Fatal(err)
+	}
+	insert = (*updates)[3]["requests"].([]any)[0].(map[string]any)["insertText"].(map[string]any)
+	if insert["text"] != "First" || insert["location"].(map[string]any)["index"] != 1.0 {
+		t.Errorf("append to an empty document sent %v", insert)
 	}
 }
 

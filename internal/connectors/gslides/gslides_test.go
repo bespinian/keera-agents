@@ -29,10 +29,16 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 	f.Handle("GET /v1/presentations/P1", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(deckJSON))
 	})
+	// A new presentation, as Drive makes it: one title slide.
+	f.Handle("GET /v1/presentations/NEW", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"presentationId":"NEW","slides":[{"objectId":"p","pageElements":[
+			{"objectId":"i0","shape":{"placeholder":{"type":"CENTERED_TITLE"}}},
+			{"objectId":"i1","shape":{"placeholder":{"type":"SUBTITLE"}}}]}]}`))
+	})
 	f.Handle("POST /v1/presentations/{rest}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strings.CutSuffix(r.PathValue("rest"), ":batchUpdate")
 		in := workspacetest.JSON(r)
-		if id != "P1" {
+		if id != "P1" && id != "NEW" {
 			workspacetest.Error(w, http.StatusBadRequest, "Invalid requests[0].createSlide: The layout is not found.")
 			return
 		}
@@ -127,12 +133,14 @@ func TestTargetEnforced(t *testing.T) {
 		"read":         `{"presentation_id":"P2"}`,
 		"replace_text": `{"presentation_id":"P2","find":"a","replace":"b"}`,
 		"add_slide":    `{"presentation_id":"P2","title":"x"}`,
+		"delete_slide": `{"presentation_id":"P2","slide_id":"s1"}`,
+		"create":       `{"title":"x","folder_id":"F"}`,
 	} {
 		if _, err := call(t, a, conn, "P1", tool, args); err == nil || !strings.Contains(err.Error(), "only the presentation P1") {
 			t.Errorf("%s outside the target: %v", tool, err)
 		}
 	}
-	if len(*updates) > 0 {
+	if len(*updates) > 0 || len(f.Created) > 0 {
 		t.Error("a call outside the target reached Google")
 	}
 }
@@ -142,5 +150,37 @@ func TestAPIError(t *testing.T) {
 	_, err := call(t, a, f.Conn(connectors.GoogleSlides, ""), "*", "add_slide", `{"presentation_id":"P2","title":"x"}`)
 	if err == nil || !strings.Contains(err.Error(), "adding the slide: Google answered 400 Bad Request") || !strings.Contains(err.Error(), "layout") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDeleteAndCreate(t *testing.T) {
+	f, a, updates := setup(t)
+	conn := f.Conn(connectors.GoogleSlides, "")
+	out, err := call(t, a, conn, "P1", "delete_slide", `{"slide_id":"s2"}`)
+	if err != nil || out != `{"deleted":"s2","id":"P1"}` {
+		t.Errorf("delete_slide = %s, %v", out, err)
+	}
+	if d := requests((*updates)[0])[0]["deleteObject"].(map[string]any); d["objectId"] != "s2" {
+		t.Errorf("delete_slide sent %v", d)
+	}
+	// A shape's id is not a slide's.
+	if _, err := call(t, a, conn, "P1", "delete_slide", `{"slide_id":"t"}`); err == nil || !strings.Contains(err.Error(), `no slide "t"`) {
+		t.Errorf("a shape deleted: %v", err)
+	}
+	if len(*updates) != 1 {
+		t.Errorf("%d updates, want 1", len(*updates))
+	}
+
+	out, err = call(t, a, conn, "*", "create", `{"title":"Q4 review","subtitle":"Team","folder_id":"F"}`)
+	if err != nil || !strings.Contains(out, `"id":"NEW"`) {
+		t.Fatalf("create = %s, %v", out, err)
+	}
+	if c := f.Created[0]; c["name"] != "Q4 review" || c["mimeType"] != mimeType {
+		t.Errorf("created %v", c)
+	}
+	reqs := requests((*updates)[1])
+	if len(reqs) != 2 || reqs[0]["insertText"].(map[string]any)["objectId"] != "i0" || reqs[0]["insertText"].(map[string]any)["text"] != "Q4 review" ||
+		reqs[1]["insertText"].(map[string]any)["objectId"] != "i1" || reqs[1]["insertText"].(map[string]any)["text"] != "Team" {
+		t.Errorf("create filled %v", reqs)
 	}
 }

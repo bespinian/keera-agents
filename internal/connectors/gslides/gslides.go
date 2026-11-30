@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
@@ -81,6 +82,27 @@ func New(opts connectors.Options) *Adapter {
 			Write: true,
 			Run:   apitool.Typed(a.addSlide),
 		},
+		{
+			Name:        "delete_slide",
+			Description: "Delete a slide.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
+				"slide_id":{"type":"string","description":"The slide's id, as read returns it."}},
+				"required":["slide_id"]}`),
+			Write: true,
+			Run:   apitool.Typed(a.deleteSlide),
+		},
+		{
+			Name: "create",
+			Description: "Create a Google Slides presentation with a title slide, in the My Drive of the user the connector acts as. " +
+				"Only for a connector bound to every presentation. A service account on its own has no Drive storage, so it cannot create one.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{
+				"title":{"type":"string","description":"The presentation's name, also put on its title slide."},
+				"subtitle":{"type":"string","description":"Optional: the title slide's subtitle."},
+				"folder_id":{"type":"string","description":"Optional: the id or link of a folder this connector created. Empty for My Drive."}},
+				"required":["title"]}`),
+			Write: true,
+			Run:   apitool.Typed(a.create),
+		},
 	}
 	a.Accounts = workspace.NewAccounts(a.Client, "Google Slides API and the Google Drive API")
 	return a
@@ -92,10 +114,11 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "Google Slides",
 		Vendor:   "Google",
 		Category: "Documents",
-		Summary:  "Agents find and read Google Slides presentations, replace their text and add slides.",
+		Summary:  "Agents find, read and create Google Slides presentations, replace their text, and add and delete slides.",
 		Fields:   workspace.Fields("Google Slides API"),
 		Setup: workspace.Setup("Google Slides API and the Google Drive API",
-			"the presentations, or a folder holding them, as Editor for agents that write,", "",
+			"the presentations, or a folder holding them, as Editor for agents that write,",
+			"A service account has no storage of its own, so agents can then change presentations but not create new ones.",
 			scope, workspace.DriveMetadata, workspace.DriveFile),
 		TargetLabel: "Presentation",
 		TargetHelp:  "A presentation's link or id, or * for every presentation the connector can see.",
@@ -329,4 +352,79 @@ func (a *Adapter) addSlide(ctx context.Context, conn connectors.Connection, targ
 // newObjectID is a fresh id for a page or shape, in the API's alphabet.
 func newObjectID() string {
 	return "keera_" + strings.ToLower(rand.Text())
+}
+
+func (a *Adapter) deleteSlide(ctx context.Context, conn connectors.Connection, target string, in struct {
+	PresentationID string `json:"presentation_id"`
+	SlideID        string `json:"slide_id"`
+},
+) (any, error) {
+	if err := apitool.Need("slide_id", in.SlideID); err != nil {
+		return nil, err
+	}
+	s, id, err := a.Open(conn, target, in.PresentationID)
+	if err != nil {
+		return nil, err
+	}
+	// deleteObject deletes a shape as readily as a slide, so the id must
+	// be one of the slides.
+	var p presentation
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?fields=slides.objectId", nil, &p); err != nil {
+		return nil, fmt.Errorf("reading the presentation: %w", err)
+	}
+	if !slices.ContainsFunc(p.Slides, func(sl page) bool { return sl.ObjectID == in.SlideID }) {
+		return nil, fmt.Errorf("there is no slide %q; read the presentation for its slides' ids", web.Short(in.SlideID, 60))
+	}
+	if _, err := a.BatchUpdate(ctx, s, id, map[string]any{"deleteObject": map[string]any{"objectId": in.SlideID}}); err != nil {
+		return nil, fmt.Errorf("deleting the slide: %w", err)
+	}
+	return map[string]any{"id": id, "deleted": in.SlideID}, nil
+}
+
+func (a *Adapter) create(ctx context.Context, conn connectors.Connection, target string, in struct {
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle"`
+	FolderID string `json:"folder_id"`
+},
+) (any, error) {
+	s, err := workspace.SettingsOf(conn)
+	if err != nil {
+		return nil, err
+	}
+	f, err := a.Create(ctx, s, target, in.Title, in.FolderID)
+	if err != nil {
+		return nil, err
+	}
+	// A new presentation has one slide, with empty title and subtitle
+	// placeholders.
+	var p presentation
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+f.ID, nil, &p); err != nil {
+		return nil, fmt.Errorf("created %s, but reading it failed: %w", f.ID, err)
+	}
+	if len(p.Slides) == 0 {
+		return f, nil
+	}
+	var requests []any
+	for _, e := range p.Slides[0].PageElements {
+		if e.Shape == nil || e.Shape.Placeholder == nil {
+			continue
+		}
+		var t string
+		switch e.Shape.Placeholder.Type {
+		case "TITLE", "CENTERED_TITLE":
+			t = in.Title
+		case "SUBTITLE":
+			t = in.Subtitle
+		}
+		// The API refuses to insert empty text.
+		if t = strings.TrimSpace(t); t != "" {
+			requests = append(requests, map[string]any{"insertText": map[string]any{"objectId": e.ObjectID, "text": t, "insertionIndex": 0}})
+		}
+	}
+	if len(requests) > 0 {
+		if _, err := a.BatchUpdate(ctx, s, f.ID, requests...); err != nil {
+			return nil, fmt.Errorf("created %s, but filling its title slide failed: %w", f.ID, err)
+		}
+	}
+	return f, nil
 }

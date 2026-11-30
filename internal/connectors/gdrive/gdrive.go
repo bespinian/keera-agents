@@ -41,11 +41,14 @@ const (
 	maxPages = 20
 )
 
-// exports says what each Google Workspace type is read as.
+// exports says what each Google Workspace type is read as: a document as
+// Markdown, to keep its headings, lists and tables; a spreadsheet as a
+// workbook, to keep every tab, and a presentation as one, to keep its
+// slides apart and their speaker notes.
 var exports = map[string]string{
-	"application/vnd.google-apps.document":     "text/plain",
-	"application/vnd.google-apps.spreadsheet":  "text/csv",
-	"application/vnd.google-apps.presentation": "text/plain",
+	"application/vnd.google-apps.document":     "text/markdown",
+	"application/vnd.google-apps.spreadsheet":  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	"application/vnd.google-apps.presentation": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	"application/vnd.google-apps.drawing":      "image/svg+xml",
 }
 

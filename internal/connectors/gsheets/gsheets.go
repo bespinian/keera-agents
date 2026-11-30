@@ -87,6 +87,63 @@ func New(opts connectors.Options) *Adapter {
 			Run:   apitool.Typed(a.appendRows),
 		},
 		{
+			Name:        "clear_range",
+			Description: "Empty the cells of a range. Their format stays.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
+				"range":{"type":"string","description":"In A1 notation, such as Sheet1!A2:D20, or a tab's name for all of it."}},
+				"required":["range"]}`),
+			Write: true,
+			Run:   apitool.Typed(a.clearRange),
+		},
+		{
+			Name:        "format_range",
+			Description: "Format the cells of a range: bold, italic, colours, how numbers show, alignment and wrapping. What is left out stays as it is.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
+				"range":{"type":"string","description":"In A1 notation, such as Sheet1!A1:D1, Sheet1!B:B, or a tab's name for all of it."},
+				"bold":{"type":"boolean"},
+				"italic":{"type":"boolean"},
+				"text_color":{"type":"string","description":"As #RRGGBB."},
+				"background_color":{"type":"string","description":"As #RRGGBB."},
+				"number_format":{"type":"string","enum":["TEXT","NUMBER","PERCENT","CURRENCY","DATE","TIME","DATE_TIME","SCIENTIFIC"]},
+				"number_pattern":{"type":"string","description":"Optional, with number_format: a pattern such as #,##0.00, 0.0% or dd.mm.yyyy."},
+				"align":{"type":"string","enum":["left","center","right"]},
+				"wrap":{"type":"boolean","description":"Wrap long text within the cell."}},
+				"required":["range"]}`),
+			Write: true,
+			Run:   apitool.Typed(a.formatRange),
+		},
+		{
+			Name:        "add_tab",
+			Description: "Add a tab to a spreadsheet, at the end, with optional first rows.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
+				"title":{"type":"string","description":"The tab's name."},` +
+				strings.Replace(rowsParam, "Rows of cells", "Optional first rows of cells", 1) + `},
+				"required":["title"]}`),
+			Write: true,
+			Run:   apitool.Typed(a.addTab),
+		},
+		{
+			Name:        "update_tab",
+			Description: "Rename a tab, or freeze its first rows or columns so they stay in view.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
+				"tab":{"type":"string","description":"The tab's name, as get returns it."},
+				"new_title":{"type":"string"},
+				"frozen_rows":{"type":"integer","description":"How many rows from the top to freeze. 0 unfreezes them."},
+				"frozen_columns":{"type":"integer","description":"How many columns from the left to freeze. 0 unfreezes them."}},
+				"required":["tab"]}`),
+			Write: true,
+			Run:   apitool.Typed(a.updateTab),
+		},
+		{
+			Name:        "delete_tab",
+			Description: "Delete a tab and everything on it. Formulas on other tabs that use it break.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
+				"tab":{"type":"string","description":"The tab's name, as get returns it."}},
+				"required":["tab"]}`),
+			Write: true,
+			Run:   apitool.Typed(a.deleteTab),
+		},
+		{
 			Name: "create",
 			Description: "Create a Google Sheet, in the My Drive of the user the connector acts as. Only for a connector bound to every spreadsheet. " +
 				"A service account on its own has no Drive storage, so it cannot create one.",
@@ -109,7 +166,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "Google Sheets",
 		Vendor:   "Google",
 		Category: "Documents",
-		Summary:  "Agents find, read and write Google Sheets: read and write ranges, add rows and create spreadsheets.",
+		Summary:  "Agents find, read and write Google Sheets: read, write and format ranges, add rows, manage tabs and create spreadsheets.",
 		Fields:   workspace.Fields("Google Sheets API"),
 		Setup: workspace.Setup("Google Sheets API and the Google Drive API",
 			"the spreadsheets, or a folder holding them, as Editor for agents that write,",
@@ -145,24 +202,8 @@ func (a *Adapter) get(ctx context.Context, conn connectors.Connection, target st
 	if err != nil {
 		return nil, err
 	}
-	var r struct {
-		SpreadsheetID  string `json:"spreadsheetId"`
-		SpreadsheetURL string `json:"spreadsheetUrl"`
-		Properties     struct {
-			Title string `json:"title"`
-		} `json:"properties"`
-		Sheets []struct {
-			Properties struct {
-				Title          string `json:"title"`
-				GridProperties struct {
-					RowCount    int `json:"rowCount"`
-					ColumnCount int `json:"columnCount"`
-				} `json:"gridProperties"`
-			} `json:"properties"`
-		} `json:"sheets"`
-	}
-	q := url.Values{"fields": {"spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(title,gridProperties)"}}
-	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?"+q.Encode(), nil, &r); err != nil {
+	r, err := a.spreadsheet(ctx, s, id)
+	if err != nil {
 		return nil, fmt.Errorf("reading the spreadsheet: %w", err)
 	}
 	tabs := []tabView{}

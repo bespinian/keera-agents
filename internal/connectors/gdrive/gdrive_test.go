@@ -122,7 +122,7 @@ func newFake(t *testing.T) *fake {
 		_ = json.NewEncoder(w).Encode(file)
 	}))
 	mux.HandleFunc("GET /drive/v3/files/{id}/export", auth(func(w http.ResponseWriter, r *http.Request) {
-		want := map[string]string{"DOC": "text/plain", "SHEET": "text/csv"}[r.PathValue("id")]
+		want := map[string]string{"DOC": "text/markdown", "SHEET": xlsxType}[r.PathValue("id")]
 		if got := r.URL.Query().Get("mimeType"); got != want {
 			t.Errorf("export as %q, want %q", got, want)
 		}
@@ -215,6 +215,9 @@ func TestList(t *testing.T) {
 	}
 }
 
+// xlsxType is what a Google Sheet is read as, so agents see every tab.
+const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
 func TestRead(t *testing.T) {
 	f := newFake(t)
 	a := f.adapter()
@@ -224,7 +227,7 @@ func TestRead(t *testing.T) {
 		if err != nil || string(b) != want {
 			t.Errorf("%s: %q, %v", id, b, err)
 		}
-		if id == "SHEET" && file.MimeType != "text/csv" {
+		if id == "SHEET" && file.MimeType != xlsxType {
 			t.Errorf("sheet read as %q", file.MimeType)
 		}
 	}
