@@ -220,6 +220,9 @@ func TestSendMessageGoesOnlyToTheAgentsChannels(t *testing.T) {
 	fromChat.Origin = store.Origin{ConnectionID: c.ID, Conversation: "sales", Thread: "m1"}
 	fromKeeraChat := task
 	fromKeeraChat.Source = protocol.SourceChat
+	fromKeeraChat.Origin = store.Origin{Label: store.KeeraChat}
+	fromOpenWebUI := fromKeeraChat
+	fromOpenWebUI.Origin = store.Origin{Label: store.OpenWebUI}
 
 	msg := func(text, channel string) string {
 		b, _ := json.Marshal(map[string]string{"text": text, "channel": channel})
@@ -233,6 +236,7 @@ func TestSendMessageGoesOnlyToTheAgentsChannels(t *testing.T) {
 	e.call(t, scout, task, "send_message", msg("hi", "bnd_nope"), "not one of your channels")
 	e.call(t, scout, task, "send_message", msg("hi", ""), "did not come from a chat")
 	e.call(t, scout, fromKeeraChat, "send_message", msg("hi", ""), "Keera Chat")
+	e.call(t, scout, fromOpenWebUI, "send_message", msg("hi", ""), "Open WebUI")
 	e.call(t, scout, task, "send_message", msg("  ", sales.ID), "empty")
 	want := []string{"sales/: hello", "sales/m1: working on it"}
 	if got := e.chat.messages(); !slices.Equal(got, want) {

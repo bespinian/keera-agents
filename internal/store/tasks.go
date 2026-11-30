@@ -44,6 +44,10 @@ type Origin struct {
 // Keera Chat reads the result itself.
 const KeeraChat = "Keera Chat"
 
+// OpenWebUI labels a chat task from Open WebUI. Its connector takes no
+// reply: Open WebUI waits for the answer.
+const OpenWebUI = "Open WebUI"
+
 type Task struct {
 	ID        string `json:"id"`
 	OrgID     string `json:"-"`
@@ -72,6 +76,9 @@ type Task struct {
 	// Attachments are stored with a new task. Reading a task leaves them
 	// out: they can be megabytes. See TaskAttachments.
 	Attachments protocol.Attachments `json:"-"`
+	// History is the chat so far, when the app that sent the message keeps
+	// it. Left out like Attachments; see TaskHistory.
+	History []protocol.Turn `json:"-"`
 }
 
 func (t Task) Finished() bool {
@@ -113,8 +120,8 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 }
 
 const insertTask = `INSERT INTO tasks (id, org_id, agent_id, source, origin,
-	dedupe_key, conversation, prompt, context, requested_by, requested_by_id, attachments)
-	VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`
+	dedupe_key, conversation, prompt, context, requested_by, requested_by_id, attachments, history)
+	VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
 
 func taskArgs(t Task) []any {
 	origin, _ := json.Marshal(t.Origin)
@@ -122,9 +129,13 @@ func taskArgs(t Task) []any {
 	if !t.Attachments.Empty() {
 		attachments, _ = json.Marshal(t.Attachments)
 	}
+	var history []byte
+	if len(t.History) > 0 {
+		history, _ = json.Marshal(t.History)
+	}
 	return []any{
 		t.ID, t.OrgID, t.AgentID, t.Source, origin, t.DedupeKey, t.Conversation, t.Prompt,
-		t.Context, t.RequestedBy, t.RequestedByID, attachments,
+		t.Context, t.RequestedBy, t.RequestedByID, attachments, history,
 	}
 }
 
@@ -134,6 +145,21 @@ func (s *Store) TaskAttachments(ctx context.Context, id string) (protocol.Attach
 	var raw []byte
 	var out protocol.Attachments
 	err := s.pool.QueryRow(ctx, `SELECT attachments FROM tasks WHERE id = $1`, id).Scan(&raw)
+	if err != nil {
+		return out, notFound(err)
+	}
+	if raw != nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	return out, err
+}
+
+// TaskHistory is the chat before a task's message, for the runtime, when
+// the app that sent it keeps the chat.
+func (s *Store) TaskHistory(ctx context.Context, id string) ([]protocol.Turn, error) {
+	var raw []byte
+	var out []protocol.Turn
+	err := s.pool.QueryRow(ctx, `SELECT history FROM tasks WHERE id = $1`, id).Scan(&raw)
 	if err != nil {
 		return out, notFound(err)
 	}

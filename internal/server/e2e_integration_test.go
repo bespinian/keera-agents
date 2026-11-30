@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -21,6 +22,7 @@ import (
 	"github.com/bespinian/keera-agents/internal/agent"
 	"github.com/bespinian/keera-agents/internal/config"
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/connectors/openwebui"
 	"github.com/bespinian/keera-agents/internal/fleet"
 	"github.com/bespinian/keera-agents/internal/gateway"
 	"github.com/bespinian/keera-agents/internal/protocol"
@@ -570,6 +572,8 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("a Keera Chat answer was posted to a chat service: %v", chat.messages())
 	}
 
+	testOpenWebUI(t, ta, "Scout")
+
 	// A message may carry images and files, or be only those. The runtime
 	// gets them with the task; the panel names them.
 	if code := chatCall("POST", "/api/v1/chat/agents/"+a.ID+"/messages", map[string]any{
@@ -684,5 +688,143 @@ func TestEndToEnd(t *testing.T) {
 	gw.mu.Unlock()
 	if len(revoked) != 1 || revoked[0] != "key_1" || len(driver.terminated) != 1 {
 		t.Fatalf("after delete: revoked %v, terminated %v", revoked, driver.terminated)
+	}
+}
+
+// testOpenWebUI talks to an agent through an Open WebUI connector: the app's
+// key, and the person it names in a header. The connector's address is the
+// app's URL; the person's access is checked as for a chat message.
+func testOpenWebUI(t *testing.T, ta *testApp, agent string) {
+	t.Helper()
+	connectors.Register(openwebui.New(connectors.Options{}))
+	ctx, cancel := context.WithTimeout(ta.ctx, 30*time.Second)
+	defer cancel()
+	key := strings.Repeat("k", openwebui.MinKeyLength)
+	if code := ta.call("POST", "/api/v1/connections", map[string]any{
+		"kind": "openwebui", "name": "Open WebUI", "secrets": map[string]string{"key": "short"},
+	}, nil); code != http.StatusBadRequest {
+		t.Errorf("a short key: %d", code)
+	}
+	var conn struct {
+		ID     string `json:"id"`
+		AppURL string `json:"app_url"`
+	}
+	if code := ta.call("POST", "/api/v1/connections", map[string]any{
+		"kind": "openwebui", "name": "Open WebUI", "secrets": map[string]string{"key": key},
+	}, &conn); code != http.StatusCreated || conn.AppURL != ta.srv.URL+"/hooks/"+conn.ID+"/v1" {
+		t.Fatalf("create the connector: %d %+v", code, conn)
+	}
+	send := func(method, path, key string, headers map[string]string, body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(ctx, method, conn.AppURL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+key)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		raw, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(raw)
+	}
+	ada := map[string]string{"X-Keera-User": "Ada@Example.ch"}
+
+	for name, tc := range map[string]struct {
+		key     string
+		headers map[string]string
+		code    int
+	}{
+		"a wrong key":                 {"x" + key[1:], ada, http.StatusUnauthorized},
+		"nobody named":                {key, nil, http.StatusBadRequest},
+		"someone outside the company": {key, map[string]string{"X-Keera-User": "mallory@example.com"}, http.StatusForbidden},
+	} {
+		if code, body := send("GET", "/models", tc.key, tc.headers, ""); code != tc.code {
+			t.Errorf("%s: %d %s, want %d", name, code, body, tc.code)
+		}
+	}
+	// An unknown connector answers as a wrong key.
+	req, _ := http.NewRequestWithContext(ctx, "GET", ta.srv.URL+"/hooks/con_nope/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("an unknown connector: %d", res.StatusCode)
+	}
+
+	code, body := send("GET", "/models", key, ada, "")
+	if code != 200 || !strings.Contains(body, `"id":"`+agent+`"`) {
+		t.Fatalf("Ada's models: %d %s", code, body)
+	}
+
+	// The whole chat comes with each message: the agent gets what came
+	// before as its history, and the app's own system prompt is left out.
+	chat := `{"model":"` + agent + `","stream":%s,"messages":[
+		{"role":"system","content":"Be brief."},
+		{"role":"user","content":"Which order is mine?"},
+		{"role":"assistant","content":"Order 42."},
+		{"role":"user","content":[{"type":"text","text":"Follow up with Umbrella"}]}],"tools":[]}`
+	code, body = send("POST", "/chat/completions", key, ada, fmt.Sprintf(chat, "true"))
+	if code != 200 {
+		t.Fatalf("a streamed answer: %d %s", code, body)
+	}
+	var reasoning, content strings.Builder
+	var id string
+	for line := range strings.Lines(body) {
+		data, ok := strings.CutPrefix(strings.TrimSpace(line), "data: ")
+		if !ok || data == "[DONE]" {
+			continue
+		}
+		var c struct {
+			ID      string `json:"id"`
+			Choices []struct {
+				Delta struct {
+					Content          string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+				} `json:"delta"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal([]byte(data), &c); err != nil {
+			t.Fatalf("a chunk: %v: %s", err, data)
+		}
+		id = c.ID
+		reasoning.WriteString(c.Choices[0].Delta.ReasoningContent)
+		content.WriteString(c.Choices[0].Delta.Content)
+	}
+	// The steps are the thinking, the answer the content, and only there.
+	if content.String() != "All done: I put a card on the board." || !strings.Contains(reasoning.String(), "board_create_card") ||
+		strings.Contains(reasoning.String(), "All done") || !strings.HasSuffix(strings.TrimSpace(body), "data: [DONE]") {
+		t.Fatalf("streamed: reasoning %q, content %q", reasoning.String(), content.String())
+	}
+	task, err := ta.st.Task(ctx, strings.TrimPrefix(id, "chatcmpl-"))
+	if err != nil || task.OriginLabel != store.OpenWebUI || task.Prompt != "Follow up with Umbrella" ||
+		task.RequestedBy != "ada@example.ch" || !strings.Contains(task.Context, "in Open WebUI") {
+		t.Fatalf("the task: %+v, %v", task, err)
+	}
+	history, err := ta.st.TaskHistory(ctx, task.ID)
+	if err != nil || !slices.Equal(history, []protocol.Turn{
+		{Role: "user", Content: "Which order is mine?"}, {Role: "assistant", Content: "Order 42."},
+	}) {
+		t.Errorf("the task's history: %+v, %v", history, err)
+	}
+
+	code, body = send("POST", "/chat/completions", key, ada, fmt.Sprintf(chat, "false"))
+	if code != 200 || !strings.Contains(body, `"content":"All done: I put a card on the board."`) {
+		t.Errorf("an answer in one piece: %d %s", code, body)
+	}
+	// A model that names no agent.
+	other := `{"model":"Nope","stream":false,"messages":[{"role":"user","content":"hi"}]}`
+	if code, body := send("POST", "/chat/completions", key, ada, other); code != http.StatusNotFound {
+		t.Errorf("an agent that is not there: %d %s", code, body)
+	}
+	// A title, named as one in the header, is not a task.
+	title := map[string]string{"X-Keera-User": "ada@example.ch", "X-Keera-Task": "title_generation"}
+	if code, body := send("POST", "/chat/completions", key, title, fmt.Sprintf(chat, "false")); code != http.StatusBadRequest ||
+		!strings.Contains(body, "not_a_chat_message") {
+		t.Errorf("a title request: %d %s", code, body)
 	}
 }

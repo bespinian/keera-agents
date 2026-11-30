@@ -268,8 +268,8 @@ func (rn *Runner) next(w http.ResponseWriter, r *http.Request, a store.Agent) {
 	}
 }
 
-// taskFor fails only when the task's attachments cannot be read: running it
-// without them would answer a question about files the agent never saw.
+// taskFor fails only when the task's attachments or history cannot be read:
+// running it without them would answer a question the agent never saw whole.
 func (rn *Runner) taskFor(ctx context.Context, a store.Agent, t store.Task) (protocol.Task, error) {
 	pt := protocol.Task{
 		ID: t.ID, Source: t.Source, Prompt: t.Prompt, Conversation: t.Conversation,
@@ -292,6 +292,9 @@ func (rn *Runner) taskFor(ctx context.Context, a store.Agent, t store.Task) (pro
 	if t.Source == protocol.SourceChat {
 		var err error
 		if pt.Attachments, err = rn.st.TaskAttachments(ctx, t.ID); err != nil {
+			return pt, err
+		}
+		if pt.History, err = rn.st.TaskHistory(ctx, t.ID); err != nil {
 			return pt, err
 		}
 	}

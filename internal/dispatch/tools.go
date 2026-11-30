@@ -459,7 +459,7 @@ func (d *Dispatcher) toolSend(ctx context.Context, a store.Agent, t store.Task, 
 			return errors.New("this task did not come from a chat; name one of your channels")
 		}
 		if t.Origin.ConnectionID == "" {
-			return errors.New("this task came from Keera Chat, which shows only your answer; " +
+			return errors.New("this task came from " + cmp.Or(t.Origin.Label, "a chat app") + ", which shows only your answer; " +
 				"answer there, or name one of your channels")
 		}
 		return d.send(ctx, t.Origin.ConnectionID, replyTarget(t.Origin), in.Text)

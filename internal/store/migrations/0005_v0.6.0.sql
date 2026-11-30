@@ -33,5 +33,9 @@ CREATE TABLE agent_skills (
 );
 CREATE INDEX agent_skills_skill_idx ON agent_skills (skill_id);
 
+-- The chat so far, for a task from an app that sends all of it with each
+-- message, such as Open WebUI: [{"role": "user", "content": "..."}, ...].
+ALTER TABLE tasks ADD COLUMN history jsonb;
+
 -- A workspace's page counts the connections to it in the audit log.
 CREATE INDEX audit_connect_idx ON audit (target, at) WHERE action = 'workspace.connect';

@@ -19,6 +19,7 @@ func TestRegister(t *testing.T) {
 		{connectors.Teams, "chat"},
 		{connectors.GoogleChat, "chat"},
 		{connectors.Slack, "chat"},
+		{connectors.OpenWebUI, "app"},
 		{connectors.GoogleDrive, "files"},
 		{connectors.OneDrive, "files"},
 		{connectors.S3, "files"},
@@ -60,18 +61,22 @@ func TestRegister(t *testing.T) {
 			t.Errorf("%s: incomplete descriptor %+v", d.Kind, d)
 		}
 		// Only an API kind may name nothing, and only it may reach everything.
-		if !d.API && (d.TargetLabel == "" || d.AnyTarget) {
+		// An app's kind has no bindings, so it names nothing either.
+		if !d.API && !d.App && (d.TargetLabel == "" || d.AnyTarget) {
 			t.Errorf("%s: target_label %q with any_target %v", d.Kind, d.TargetLabel, d.AnyTarget)
 		}
 		if d.API {
 			checkTools(t, d)
 		}
-		// Each kind is one of chat, files, code and api.
+		// Each kind is one of chat, files, code, api and app.
 		if got := role(d); got != want[i].role {
 			t.Errorf("%s is %q, want %q", d.Kind, got, want[i].role)
 		}
 		if d.Chat != strings.Contains(d.Setup, "{webhook}") {
 			t.Errorf("%s: Setup and {webhook} disagree", d.Kind)
+		}
+		if d.App != strings.Contains(d.Setup, "{url}") {
+			t.Errorf("%s: Setup and {url} disagree", d.Kind)
 		}
 		names := map[string]bool{}
 		for _, f := range d.Fields {
@@ -174,6 +179,9 @@ func role(d connectors.Descriptor) string {
 	}
 	if d.API {
 		roles = append(roles, "api")
+	}
+	if d.App {
+		roles = append(roles, "app")
 	}
 	return strings.Join(roles, "+")
 }

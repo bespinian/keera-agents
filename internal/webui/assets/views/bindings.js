@@ -31,15 +31,13 @@ export async function bindingsTab(ctx, agent) {
     api.connectionKinds().catch(() => ({ data: [] })),
   ]);
   const kinds = kindsRes.data || [];
-  // Only connectors it can use: a workspace has no use for a chat.
-  const connections = (conns.data || []).filter(
-    (c) =>
-      agent.kind !== "workspace" ||
-      modesFor(
-        kinds.find((k) => k.kind === c.kind),
-        true,
-      ).length,
-  );
+  // Only connectors it can use: a workspace has no use for a chat, and an
+  // app such as Open WebUI needs no binding.
+  const connections = (conns.data || []).filter((c) => {
+    const kind = kinds.find((k) => k.kind === c.kind);
+    if (!kind) return agent.kind !== "workspace";
+    return modesFor(kind, agent.kind === "workspace").length > 0;
+  });
   const bindings = agent.bindings || [];
   const admin = isAdmin(ctx);
   const noShell = lacksShell(agent) && bindings.some((b) => b.mode === "repo");

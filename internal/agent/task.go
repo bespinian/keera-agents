@@ -148,10 +148,19 @@ func (r *runner) work(ctx context.Context, task protocol.Task, ev *eventSink) (s
 
 	var history []turn
 	var attached string
-	if task.Conversation != "" {
+	switch {
+	case task.Conversation != "":
 		path := historyPath(r.cfg.Workspace, task.Conversation)
 		history = loadHistory(path, historyTurns)
 		attached = attachmentsDir(path)
+	case len(task.History) > 0:
+		// The app keeps the chat, so its copy is the one people see, with
+		// their edits and retries.
+		for _, t := range task.History {
+			if t.Role == "user" || t.Role == "assistant" {
+				history = append(history, turn{Role: t.Role, Content: t.Content})
+			}
+		}
 	}
 	textOnly := boot.Agent.TextOnly
 	conv := &conversation{history: len(history)}

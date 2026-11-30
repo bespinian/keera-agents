@@ -495,12 +495,13 @@ function showKind(kind) {
   });
 }
 
-/** setupText says where the webhook URL is, and fills in the address
- *  people come back to after signing in. The URL itself stays out of the
- *  text, so it shows only when someone reveals it. */
+/** setupText says where the webhook URL is, or the URL to give an app,
+ *  and fills in the address people come back to after signing in. The URL
+ *  itself stays out of the text, so it shows only when someone reveals it. */
 export function setupText(setup, saved, callback = "") {
   return String(setup || "")
     .replaceAll("{webhook}", saved ? "the webhook URL above" : "the webhook URL (shown once saved)")
+    .replaceAll("{url}", saved ? "the URL above" : "the URL (shown once saved)")
     .replaceAll("{callback}", callback ? "`" + callback + "`" : "this panel's /auth/connector/callback");
 }
 
@@ -586,12 +587,17 @@ function openEditor(ctx, kinds, conn, kind = null) {
       conn && conn.webhook_url
         ? field("Webhook URL", secretField(conn.webhook_url, "Webhook URL", { hidden: true }))
         : null,
+      conn && conn.app_url ? field("URL", secretField(conn.app_url, "URL")) : null,
       setup
         ? field(
             `Setting up ${kind.label}`,
-            h("div", { class: "preview" }, render(setupText(setup, !!(conn && conn.webhook_url), callbackURL))),
-            kind.chat && !conn
-              ? "The webhook URL is known once the connector is saved. It shows then, and when you edit it."
+            h(
+              "div",
+              { class: "preview" },
+              render(setupText(setup, !!(conn && (conn.webhook_url || conn.app_url)), callbackURL)),
+            ),
+            (kind.chat || kind.app) && !conn
+              ? "The URL is known once the connector is saved. It shows then, and when you edit it."
               : null,
           )
         : null,
@@ -632,7 +638,7 @@ function openEditor(ctx, kinds, conn, kind = null) {
       // A new connector shows among the others.
       if (conn) ctx.reload();
       else ctx.navigate("/connectors");
-      if (!conn && saved.webhook_url) showWebhook(saved, kind);
+      if (!conn && (saved.webhook_url || saved.app_url)) showWebhook(saved, kind);
       return conn ? `${saved.name} saved` : `${saved.name} added`;
     },
   });
@@ -648,7 +654,9 @@ function showWebhook(conn, kind) {
     body: h(
       "div",
       {},
-      field("Webhook URL", secretField(conn.webhook_url, "Webhook URL", { hidden: true })),
+      conn.app_url
+        ? field("URL", secretField(conn.app_url, "URL"))
+        : field("Webhook URL", secretField(conn.webhook_url, "Webhook URL", { hidden: true })),
       kind.setup
         ? field(`Setting up ${kind.label}`, h("div", { class: "preview" }, render(setupText(kind.setup, true))))
         : null,

@@ -245,7 +245,23 @@ type Task struct {
 	// Version is the bootstrap's current Version.
 	Version     string      `json:"version"`
 	Attachments Attachments `json:"attachments,omitzero"`
+	// History is the chat so far, for a task from an app that keeps the
+	// chat itself and sends all of it with each message, such as Open
+	// WebUI. The runtime uses it instead of the history it keeps.
+	History []Turn `json:"history,omitempty"`
 }
+
+// Turn is one earlier message of a chat: "user" or "assistant", and its text.
+type Turn struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// Limits on a task's history. The oldest turns are dropped first.
+const (
+	MaxHistoryTurns = 20
+	MaxHistoryBytes = 256 << 10
+)
 
 // Attachments are what someone attached to a chat message, as Keera Chat
 // sends them to a model: images as data URLs, and other files as text. A PDF

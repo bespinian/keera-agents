@@ -148,14 +148,14 @@ func TestStripAgentName(t *testing.T) {
 }
 
 func TestResultText(t *testing.T) {
-	if got := resultText(store.Task{State: store.TaskSucceeded}); got != "Done." {
+	if got := ResultText(store.Task{State: store.TaskSucceeded}); got != "Done." {
 		t.Errorf("empty success: %q", got)
 	}
-	got := resultText(store.Task{State: store.TaskFailed, Error: "budget spent", Result: "half"})
+	got := ResultText(store.Task{State: store.TaskFailed, Error: "budget spent", Result: "half"})
 	if !strings.Contains(got, "budget spent") || !strings.Contains(got, "half") {
 		t.Errorf("failure: %q", got)
 	}
-	if got := resultText(store.Task{State: store.TaskCancelled, Error: "cancelled by ada"}); !strings.Contains(got, "cancelled by ada") {
+	if got := ResultText(store.Task{State: store.TaskCancelled, Error: "cancelled by ada"}); !strings.Contains(got, "cancelled by ada") {
 		t.Errorf("cancelled: %q", got)
 	}
 }

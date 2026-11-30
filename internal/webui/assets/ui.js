@@ -527,6 +527,12 @@ const braveMark = {
     "C97.8 162.4 107.3 159 108.8 159C110.3 159 119.8 162.4 127.5 166.3C135.2 170.3 140.7 173.1 142.5 174.2Z",
 };
 
+// Open WebUI's, without the white disc it sits on. Padded like the others.
+const openWebUIMark = {
+  viewBox: "80 90 320 320",
+  path: "m335 150h40v200h-40zm-130 0a100 100 0 1 0 0 200 100 100 0 1 0 0-200zm0 40a60 60 0 1 1 0 120 60 60 0 1 1 0-120z",
+};
+
 /** serviceMarks name the vendor behind each connector kind. */
 const serviceMarks = {
   teams: idpMarks.microsoft,
@@ -534,6 +540,7 @@ const serviceMarks = {
   googlechat: googleMark,
   gdrive: googleMark,
   slack: slackMark,
+  openwebui: openWebUIMark,
   github: idpMarks.github,
   gitlab: gitlabMark,
   jira: atlassianMark,

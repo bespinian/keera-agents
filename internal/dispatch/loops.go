@@ -484,8 +484,8 @@ func (d *Dispatcher) deliverClaimed(ctx context.Context, t store.Task) {
 	}})
 }
 
-// resultText is what goes back for a task.
-func resultText(t store.Task) string {
+// ResultText is what goes back for a task: its answer, or why there is none.
+func ResultText(t store.Task) string {
 	switch t.State {
 	case store.TaskSucceeded:
 		if strings.TrimSpace(t.Result) == "" {
@@ -512,7 +512,7 @@ func (d *Dispatcher) deliver(ctx context.Context, t store.Task) error {
 		if t.Origin.ConnectionID == "" {
 			return nil // Keera Chat reads the result itself
 		}
-		return d.send(ctx, t.Origin.ConnectionID, replyTarget(t.Origin), resultText(t))
+		return d.send(ctx, t.Origin.ConnectionID, replyTarget(t.Origin), ResultText(t))
 	case protocol.SourceSchedule:
 		if t.Origin.ReplyBindingID == "" {
 			return nil
@@ -527,7 +527,7 @@ func (d *Dispatcher) deliver(ctx context.Context, t store.Task) error {
 		if b.Target == store.AnyConversation {
 			return errors.New("the schedule's chat takes every conversation, so it names none to post in")
 		}
-		return d.send(ctx, b.ConnectionID, connectors.Target{Conversation: b.Target}, resultText(t))
+		return d.send(ctx, b.ConnectionID, connectors.Target{Conversation: b.Target}, ResultText(t))
 	case protocol.SourceBoard:
 		return d.deliverCard(ctx, t)
 	}
@@ -615,7 +615,7 @@ func (d *Dispatcher) deliverCard(ctx context.Context, t store.Task) error {
 	}
 	agentID := t.AgentID
 	if _, err := d.st.AddComment(ctx, store.Comment{
-		ID: id.New("cmt"), CardID: card.ID, Author: t.AgentName, AgentID: &agentID, Body: resultText(t),
+		ID: id.New("cmt"), CardID: card.ID, Author: t.AgentName, AgentID: &agentID, Body: ResultText(t),
 	}); err != nil {
 		return fmt.Errorf("%w: %w", errNotSent, err)
 	}

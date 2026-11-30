@@ -51,6 +51,9 @@ type Server struct {
 	// operator sees.
 	who     tokenCache[gateway.Me]
 	orgList tokenCache[[]gateway.Org]
+	// people keeps whom Open WebUI connectors name, by organisation and
+	// email.
+	people tokenCache[gateway.User]
 
 	connects connectLog
 }
@@ -224,6 +227,11 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/v1/connections/{id}/channels", s.connectionChannels)
 	route("POST /api/v1/connections/{id}/account", s.startSignIn)
 	route("DELETE /api/v1/connections/{id}/account", s.disconnectAccount)
+
+	// OpenAI's chat API for Open WebUI, at an Open WebUI connector's
+	// address. It takes the connector's key, not a sign-in. See openai.go.
+	mux.Handle("GET "+dispatch.HookPath+"{id}/v1/models", s.withConnector(s.openAIModels))
+	mux.Handle("POST "+dispatch.HookPath+"{id}/v1/chat/completions", s.withConnector(s.openAIChat))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "there is no such API route")

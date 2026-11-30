@@ -25,7 +25,10 @@ type connectionView struct {
 	store.Connection
 	SecretsSet []string `json:"secrets_set"`
 	WebhookURL string   `json:"webhook_url,omitempty"`
-	Bindings   int      `json:"bindings"`
+	// AppURL is the address to give an app that calls Keera Agents, such as
+	// Open WebUI.
+	AppURL   string `json:"app_url,omitempty"`
+	Bindings int    `json:"bindings"`
 	// Account is the caller's own sign-in, to a connector people sign in to.
 	Account *store.Account `json:"account,omitempty"`
 }
@@ -42,6 +45,8 @@ func (s *Server) view(c store.Connection, bindings int) connectionView {
 	}
 	if d, ok := connectors.Describe(connectors.Kind(c.Kind)); ok && d.Chat {
 		v.WebhookURL = s.disp.WebhookURL(c.ID)
+	} else if ok && d.App {
+		v.AppURL = s.disp.WebhookURL(c.ID) + "/v1"
 	}
 	return v
 }

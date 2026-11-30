@@ -52,7 +52,7 @@ StatefulSet each.
   sender's email maps them to a Keera user, and the agent's access rule
   decides whether it takes the work. The answer is posted in the thread.
   People can also chat with their agents in Keera Chat, when the gateway has
-  it connected.
+  it connected, and in Open WebUI, through a connector.
 - **Schedules** in cron syntax, in a time zone, post their result to a chat.
 - **Squads** are agents with a shared board of five columns. A card in To do
   assigned to a member is picked up, worked on, commented on and moved to

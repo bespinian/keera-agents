@@ -28,6 +28,7 @@ const (
 	Slack       Kind = "slack"
 	Teams       Kind = "teams"
 	GoogleChat  Kind = "googlechat"
+	OpenWebUI   Kind = "openwebui"
 	GoogleDrive Kind = "gdrive"
 	OneDrive    Kind = "onedrive"
 	S3          Kind = "s3"
@@ -143,6 +144,11 @@ type Descriptor struct {
 	// mailbox. On a shared connector it acts as that person, so only an
 	// administrator may name someone other than themselves.
 	Mailbox bool `json:"mailbox,omitempty"`
+	// App is a kind whose app calls Keera Agents, such as Open WebUI, where
+	// people talk to their agents. It needs no binding: people see the
+	// agents they may give work to. The panel shows the address to give
+	// the app, which Setup names {url}.
+	App bool `json:"app,omitempty"`
 	// SignIn is set for a kind whose connectors may let each person sign
 	// in with their own account. Register sets it from the PerUser
 	// interface.

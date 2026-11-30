@@ -219,6 +219,8 @@ func New(cfg config.Config, st *store.Store, gw *gateway.Client, driver runtime.
 	mux.Handle("/auth/", apiHandler)
 	mux.Handle("/runtime/", rn.Handler())
 	mux.HandleFunc(dispatch.HookPath, disp.ServeHook)
+	// An Open WebUI connector's address, served like the API.
+	mux.Handle(dispatch.HookPath+"{id}/v1/", apiHandler)
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Ping(r.Context()); err != nil {

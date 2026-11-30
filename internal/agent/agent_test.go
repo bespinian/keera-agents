@@ -547,6 +547,37 @@ func TestKeepsAConversationsHistoryAndTrimsItWhenTooLong(t *testing.T) {
 	}
 }
 
+// An app that keeps the chat sends it with the task. The runtime uses that,
+// as it is what people see there, and keeps no copy of its own.
+func TestUsesTheHistoryATaskBrings(t *testing.T) {
+	cp := newFakeControlPlane(t)
+	gw := newFakeGateway(t, func(int, gwRequest) (int, string) { return 200, answer("Still 42.") })
+	cp.setBoot(func(b *protocol.Bootstrap) { *b = baseBoot(gw) })
+	cp.push(protocol.Task{ID: "tsk_1", Prompt: "And again?", History: []protocol.Turn{
+		{Role: "user", Content: "Which order is mine?"},
+		{Role: "assistant", Content: "Your order is 42."},
+		{Role: "system", Content: "not a chat turn"},
+	}})
+	ws := startRunner(t, cp)
+	if fin := cp.wait(t); fin.Result != "Still 42." {
+		t.Fatalf("finish = %+v", fin)
+	}
+	msgs := gw.requests()[0].Body.Messages
+	var roles []string
+	for _, m := range msgs {
+		roles = append(roles, m.Role)
+	}
+	if got := strings.Join(roles, ","); got != "system,user,assistant,user" {
+		t.Fatalf("messages %s, want the history the task brought", got)
+	}
+	if msgs[1].Content != "Which order is mine?" || msgs[2].Content != "Your order is 42." {
+		t.Errorf("history = %+v", msgs[1:3])
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".keera", "conversations")); !os.IsNotExist(err) {
+		t.Errorf("kept a history of its own: %v", err)
+	}
+}
+
 func TestStopsAtTheStepLimit(t *testing.T) {
 	cp := newFakeControlPlane(t)
 	gw := newFakeGateway(t, func(int, gwRequest) (int, string) {
