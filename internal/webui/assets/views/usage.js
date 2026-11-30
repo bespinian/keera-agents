@@ -18,6 +18,7 @@ import {
   RANGES as SHARED_RANGES,
   listHead,
   card,
+  dash,
 } from "../ui.js";
 import { lineChart, axisMoney } from "../chart.js";
 import { agentPath, workspacePath, gatewayLink } from "../common.js";
@@ -153,15 +154,27 @@ export async function usageView(ctx) {
       h("span", { class: r.deleted || !r.group ? "faint" : "" }, r.deleted ? `${r.name} (deleted)` : r.name),
       r.note ? h("span", { class: "faint", style: { fontSize: "11px" } }, r.note) : null,
     );
+  // A workspace runs no tasks, so a 0 would read like an idle agent.
+  const noTasks = (r) => r.kind === "workspace";
   const columns = [
     // So the first column does not jump when the grouping changes.
     { label: groupLabel, width: "40%", cell: label, sortKey: (r) => r.name.toLowerCase() },
-    { label: TASKS, num: true, cell: (r) => num(r.tasks), sortKey: (r) => r.tasks, sortDir: "desc" },
+    {
+      label: TASKS,
+      num: true,
+      cell: (r) => (noTasks(r) ? dash() : num(r.tasks)),
+      sortKey: (r) => r.tasks,
+      sortDir: "desc",
+    },
     {
       label: "Failed",
       num: true,
-      cell: (r) =>
-        r.failed ? h("span", { style: { color: "var(--bad)" } }, num(r.failed)) : h("span", { class: "faint" }, "0"),
+      cell: (r) => {
+        if (noTasks(r)) return dash();
+        return r.failed
+          ? h("span", { style: { color: "var(--bad)" } }, num(r.failed))
+          : h("span", { class: "faint" }, "0");
+      },
       sortKey: (r) => r.failed,
       sortDir: "desc",
     },
