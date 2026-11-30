@@ -81,7 +81,7 @@ func (d *Dispatcher) toolAsk(ctx context.Context, a store.Agent, t store.Task, i
 	if !slices.Contains(a.AskModels, in.Model) {
 		return nil, fmt.Errorf("you may not ask %q; ask one of %s", in.Model, strings.Join(a.AskModels, ", "))
 	}
-	if strings.TrimSpace(in.Prompt) == "" {
+	if in.Prompt == "" {
 		return nil, errors.New("the prompt is empty")
 	}
 	key, err := d.fleet.OpenKey(a)

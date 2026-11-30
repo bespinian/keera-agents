@@ -114,16 +114,16 @@ func TestSlidesShapes(t *testing.T) {
 func TestSlidesRejects(t *testing.T) {
 	// An OLE file: with a password, or an old .ppt.
 	ole := []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
-	if _, err := Slides(append(ole, "E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00"...)); !errors.Is(err, ErrEncrypted) {
+	if _, err := Slides(append(ole, "E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00"...)); !errors.Is(err, ooxml.ErrEncrypted) {
 		t.Errorf("encrypted: %v", err)
 	}
-	if _, err := Slides(append(ole, "PowerPoint Document"...)); !errors.Is(err, ErrNotPPTX) {
+	if _, err := Slides(append(ole, "PowerPoint Document"...)); !errors.Is(err, ooxml.ErrNotOOXML) {
 		t.Errorf("ppt: %v", err)
 	}
-	if _, err := Slides([]byte("PK\x03\x04junk")); !errors.Is(err, ErrNotPPTX) {
+	if _, err := Slides([]byte("PK\x03\x04junk")); !errors.Is(err, ooxml.ErrNotOOXML) {
 		t.Errorf("junk: %v", err)
 	}
-	if _, err := Slides(deckOf(t, nil, `<p:sld><a:p>`)); !errors.Is(err, ErrNotPPTX) {
+	if _, err := Slides(deckOf(t, nil, `<p:sld><a:p>`)); !errors.Is(err, ooxml.ErrNotOOXML) {
 		t.Errorf("broken: %v", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestSlidesTooLarge(t *testing.T) {
 	// Text past ooxml.MaxText stops the reading.
 	para := `<a:p><a:r><a:t>` + strings.Repeat("x", 1<<20) + `</a:t></a:r></a:p>`
 	data := deckOf(t, nil, slideXML(sp("", strings.Repeat(para, ooxml.MaxText>>20+1))))
-	if _, err := Slides(data); !errors.Is(err, ErrTooLarge) {
+	if _, err := Slides(data); !errors.Is(err, ooxml.ErrTooLarge) {
 		t.Errorf("text: %v", err)
 	}
 }

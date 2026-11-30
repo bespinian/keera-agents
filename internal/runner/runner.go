@@ -1,5 +1,6 @@
-// Package runner serves the runtime API that agents' containers call; see
-// internal/protocol for the routes and why the container always calls in.
+// Package runner serves the runtime API that the containers of agents and
+// workspaces call; see internal/protocol for the routes and why the
+// container always calls in.
 package runner
 
 import (

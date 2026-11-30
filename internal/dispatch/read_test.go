@@ -40,16 +40,16 @@ func TestPDFText(t *testing.T) {
 	if !isPDF(connectors.File{Name: "x.PDF"}, nil) || !isPDF(connectors.File{Name: "x"}, b) || !isPDF(f, nil) {
 		t.Error("isPDF")
 	}
-	got, err := pdfText(f, b, "")
+	got, err := readText(f, b, toolArgs{})
 	if err != nil || !strings.HasPrefix(got, "Offerte.pdf (PDF, 2 pages): pages 1-2\n\n--- Page 1 ---\nLetterhead AG") ||
 		!strings.Contains(got, "--- Page 2 ---\nOffert02") || strings.Contains(got, "Read on") {
 		t.Errorf("all = %q, %v", got, err)
 	}
-	got, err = pdfText(f, b, "2")
+	got, err = readText(f, b, toolArgs{Pages: "2"})
 	if err != nil || got != "Offerte.pdf (PDF, 2 pages): page 2\n\n--- Page 2 ---\nOffert02\n" {
 		t.Errorf("page 2 = %q, %v", got, err)
 	}
-	if _, err := pdfText(f, b, "3"); err == nil || !strings.Contains(err.Error(), "has 2 pages") {
+	if _, err := readText(f, b, toolArgs{Pages: "3"}); err == nil || !strings.Contains(err.Error(), "has 2 pages") {
 		t.Errorf("page 3: %v", err)
 	}
 
@@ -57,10 +57,10 @@ func TestPDFText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pdfText(f, locked, ""); err == nil || !strings.Contains(err.Error(), "password") {
+	if _, err := readText(f, locked, toolArgs{}); err == nil || !strings.Contains(err.Error(), "password") {
 		t.Errorf("locked: %v", err)
 	}
-	if _, err := pdfText(f, []byte("%PDF-1.4 junk"), ""); err == nil || !strings.Contains(err.Error(), "damaged") {
+	if _, err := readText(f, []byte("%PDF-1.4 junk"), toolArgs{}); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Errorf("junk: %v", err)
 	}
 }
@@ -89,7 +89,7 @@ func TestPptxText(t *testing.T) {
 	if !isPptx(connectors.File{Name: "x.PPSX"}) || !isPptx(connectors.File{Name: "x", MimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation"}) || isPptx(connectors.File{Name: "x.ppt"}) {
 		t.Error("isPptx")
 	}
-	got, err := pptxText(f, b, "")
+	got, err := readText(f, b, toolArgs{})
 	want := "Review.pptx (PowerPoint presentation, 3 slides): slides 1-3\n" +
 		"\n--- Slide 1: Quarterly review ---\nZürich office, Q3\n" +
 		"\n--- Slide 2: Sales ---\nUp 12%\nTwo new clients\nRegion\tRevenue\nNorth\t1.2 million\nSpeaker notes:\nMention the new hires.\n" +
@@ -97,14 +97,14 @@ func TestPptxText(t *testing.T) {
 	if err != nil || got != want {
 		t.Errorf("all = %q, %v", got, err)
 	}
-	got, err = pptxText(f, b, "3")
+	got, err = readText(f, b, toolArgs{Slides: "3"})
 	if err != nil || got != "Review.pptx (PowerPoint presentation, 3 slides): slide 3\n\n--- Slide 3 (hidden): Backup ---\nOnly if asked\n" {
 		t.Errorf("slide 3 = %q, %v", got, err)
 	}
-	if _, err := pptxText(f, b, "4"); err == nil || !strings.Contains(err.Error(), "the presentation has 3 slides") {
+	if _, err := readText(f, b, toolArgs{Slides: "4"}); err == nil || !strings.Contains(err.Error(), "the presentation has 3 slides") {
 		t.Errorf("slide 4: %v", err)
 	}
-	if _, err := pptxText(f, []byte("PK\x03\x04junk"), ""); err == nil || !strings.Contains(err.Error(), "damaged") {
+	if _, err := readText(f, []byte("PK\x03\x04junk"), toolArgs{}); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Errorf("junk: %v", err)
 	}
 }
@@ -134,24 +134,24 @@ func TestXlsxText(t *testing.T) {
 		t.Error("isXlsx")
 	}
 	const head = `Budget.xlsx (Excel workbook, 2 sheets: "Budget": 4 rows, columns A-D; "Notes" (hidden): 2 rows, columns A-C)`
-	got, err := xlsxText(f, b, "", 0)
+	got, err := readText(f, b, toolArgs{})
 	want := head + "\n\n--- Sheet \"Budget\" ---\n\tA\tB\tC\tD\n1\tItem\tAmount\tDate\tPaid\n2\tRent\t1500\t2025-03-01\t1\n" +
 		"3\tFood in Zürich\t420.1\t2025-03-14\t0\n5\tTotal\t1920.1\t\ttwo lines\n" +
 		"\n--- Sheet \"Notes\" ---\n\tA\tB\tC\n1\tChecked by Ada\n3\t\t\tRent\n"
 	if err != nil || got != want {
 		t.Errorf("all = %q, %v", got, err)
 	}
-	got, err = xlsxText(f, b, " notes", 0)
+	got, err = readText(f, b, toolArgs{Sheet: "notes"})
 	if err != nil || got != head+"\n\n--- Sheet \"Notes\" ---\n\tA\tB\tC\n1\tChecked by Ada\n3\t\t\tRent\n" {
 		t.Errorf("Notes = %q, %v", got, err)
 	}
-	if _, err := xlsxText(f, b, "Q3", 0); err == nil || !strings.Contains(err.Error(), `its sheets are "Budget", "Notes"`) {
+	if _, err := readText(f, b, toolArgs{Sheet: "Q3"}); err == nil || !strings.Contains(err.Error(), `its sheets are "Budget", "Notes"`) {
 		t.Errorf("Q3: %v", err)
 	}
-	if _, err := xlsxText(f, b, "Budget", 2); err == nil || !strings.Contains(err.Error(), "parts 1 to 1") {
+	if _, err := readText(f, b, toolArgs{Sheet: "Budget", Part: 2}); err == nil || !strings.Contains(err.Error(), "parts 1 to 1") {
 		t.Errorf("part 2: %v", err)
 	}
-	if _, err := xlsxText(f, []byte("PK\x03\x04junk"), "", 0); err == nil || !strings.Contains(err.Error(), "damaged") {
+	if _, err := readText(f, []byte("PK\x03\x04junk"), toolArgs{}); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Errorf("junk: %v", err)
 	}
 }
@@ -262,4 +262,11 @@ func TestReadDownload(t *testing.T) {
 	if got, err := read("call.m4a", "audio/mp4", []byte("x"), `{}`); err != nil || !strings.Contains(got, "is audio") {
 		t.Errorf("audio = %q, %v", got, err)
 	}
+}
+
+// readText is readContent for a file read as text.
+func readText(f connectors.File, content []byte, in toolArgs) (string, error) {
+	out, err := readContent(f, content, in)
+	s, _ := out.(string)
+	return s, err
 }

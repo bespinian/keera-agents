@@ -1,7 +1,9 @@
 // Package agent is the runtime inside each agent's container
 // (`keera-agents-runtime agent`). It asks the control plane for tasks, runs each one
 // as a loop of model calls and tool calls through Keera Gateway, and reports
-// what it did. See internal/protocol for the API it speaks.
+// what it did. See internal/protocol for the API it speaks. It also holds the
+// runtime of a workspace (`keera-agents-runtime workspace`), in
+// workspace_runtime.go.
 //
 // The container holds two credentials: the runtime token, from its
 // environment, and the agent's gateway key, from the bootstrap. Neither goes

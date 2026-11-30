@@ -1,7 +1,6 @@
 package dispatch
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,8 +9,6 @@ import (
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
-	"github.com/bespinian/keera-agents/internal/docx"
-	"github.com/bespinian/keera-agents/internal/pdf"
 	"github.com/bespinian/keera-agents/internal/picture"
 	"github.com/bespinian/keera-agents/internal/pptx"
 	"github.com/bespinian/keera-agents/internal/protocol"
@@ -86,41 +83,27 @@ func attach(ctx context.Context, adapter connectors.Chat, conn connectors.Connec
 // fileText is a file's whole text, for an attachment: a PDF's pages, a
 // workbook's sheets and a presentation's slides each under a heading.
 func fileText(f connectors.File, content []byte) (string, error) {
-	switch {
-	case isPDF(f, content):
-		pages, err := pdf.Pages(content)
-		if err != nil {
-			return "", unreadable(f, err, pdf.ErrEncrypted, pdf.ErrTooLarge, "a PDF")
-		}
-		if !hasText(pages) {
+	parsed, err := parse(f, content)
+	if err != nil {
+		return "", err
+	}
+	switch p := parsed.(type) {
+	case pdfPages:
+		if !hasText(p) {
 			return "", errors.New("the PDF has no text in it; it is likely scanned")
 		}
-		return strings.Join(pageSections(pages), ""), nil
-	case isXlsx(f) && !strings.HasPrefix(f.MimeType, "text/"):
-		sheets, err := xlsx.Sheets(content)
-		if err != nil {
-			return "", unreadable(f, err, xlsx.ErrEncrypted, xlsx.ErrTooLarge, "an Excel workbook")
-		}
+		return strings.Join(pageSections(p), ""), nil
+	case []xlsx.Sheet:
 		var b strings.Builder
-		b.WriteString(workbookHead(f, sheets) + "\n")
-		for _, s := range sheets {
+		b.WriteString(workbookHead(f, p) + "\n")
+		for _, s := range p {
 			fmt.Fprintf(&b, "\n--- Sheet %q ---\n%s", s.Name, sheetBody(s, s.Text))
 		}
 		return b.String(), nil
-	case isPptx(f) && !strings.HasPrefix(f.MimeType, "text/"):
-		deck, err := pptx.Slides(content)
-		if err != nil {
-			return "", unreadable(f, err, pptx.ErrEncrypted, pptx.ErrTooLarge, "a PowerPoint presentation")
-		}
-		return strings.Join(slideSections(deck), ""), nil
-	case isDocx(f) && bytes.HasPrefix(content, []byte("PK\x03\x04")):
-		text, err := docx.Text(content)
-		if err != nil {
-			return "", unreadable(f, err, docx.ErrEncrypted, docx.ErrTooLarge, "a Word document")
-		}
-		return text, nil
-	case isBinary(content):
-		return "", errors.New("it is not text, nor a kind of file you can read")
+	case []pptx.Slide:
+		return strings.Join(slideSections(p), ""), nil
+	case wordText:
+		return string(p), nil
 	}
 	return string(content), nil
 }

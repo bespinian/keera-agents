@@ -357,11 +357,13 @@ func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f conne
 	}
 	var b []byte
 	switch {
-	case a.sharePoint(u):
+	// Teams keeps the files people send on SharePoint.
+	case web.OnHost(u, a.extraFiles, ".sharepoint.com", ".sharepoint.us"):
 		b, err = web.Do(a.hc, req, "SharePoint", limit, func(status int, _ []byte) error {
 			return fmt.Errorf("SharePoint answered %d %s", status, http.StatusText(status))
 		})
-	case a.allowed(f.Ref) || botFiles(u):
+	// The Bot Connector keeps pasted pictures on its own hosts too.
+	case a.allowed(f.Ref) || web.OnHost(u, "", ".asm.skype.com"):
 		app, cerr := credentials(conn)
 		if cerr != nil {
 			return nil, cerr
@@ -374,29 +376,6 @@ func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f conne
 		return nil, web.FileTooLarge("teams", f.Name, limit)
 	}
 	return b, err
-}
-
-// sharePoint reports whether u is on SharePoint, where Teams keeps the
-// files people send.
-func (a *Adapter) sharePoint(u *url.URL) bool {
-	if u.User != nil {
-		return false
-	}
-	if a.extraFiles != "" {
-		if e, err := url.Parse(a.extraFiles); err == nil && e.Scheme == u.Scheme && e.Host == u.Host {
-			return true
-		}
-	}
-	host := strings.ToLower(u.Hostname())
-	return u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") &&
-		(strings.HasSuffix(host, ".sharepoint.com") || strings.HasSuffix(host, ".sharepoint.us"))
-}
-
-// botFiles reports whether u is where the Bot Connector keeps pasted
-// pictures, besides the service URL.
-func botFiles(u *url.URL) bool {
-	return u.User == nil && u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") &&
-		strings.HasSuffix(strings.ToLower(u.Hostname()), ".asm.skype.com")
 }
 
 // maxMessage is the most of an answer one message takes. Teams refuses an
@@ -474,27 +453,8 @@ func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
 // token is never sent anywhere else.
 func (a *Adapter) allowed(s string) bool {
 	u, err := url.Parse(s)
-	if err != nil || u.User != nil || u.Host == "" {
-		return false
-	}
-	if a.extra != "" {
-		if e, err := url.Parse(a.extra); err == nil && e.Scheme == u.Scheme && e.Host == u.Host {
-			return true
-		}
-	}
-	if u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	if host == "smba.trafficmanager.net" {
-		return true
-	}
-	for _, suffix := range []string{".botframework.com", ".botframework.us", ".botframework.azure.us", ".teams.microsoft.com", ".teams.microsoft.us"} {
-		if strings.HasSuffix(host, suffix) {
-			return true
-		}
-	}
-	return false
+	return err == nil && web.OnHost(u, a.extra, "smba.trafficmanager.net", ".botframework.com",
+		".botframework.us", ".botframework.azure.us", ".teams.microsoft.com", ".teams.microsoft.us")
 }
 
 func sameURL(a, b string) bool {

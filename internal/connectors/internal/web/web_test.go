@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +179,29 @@ func TestAPIError(t *testing.T) {
 	}
 	if err := (&APIError{Service: "GitHub", Status: 599}); err.Error() != "GitHub answered 599" {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestOnHost(t *testing.T) {
+	for s, want := range map[string]bool{
+		"https://files.slack.com/a":       true,
+		"https://FILES.Slack.com:443/a":   true,
+		"https://exact.example/a":         true,
+		"http://files.slack.com/a":        false,
+		"https://files.slack.com:8443/a":  false,
+		"https://user@files.slack.com/a":  false,
+		"https://slack.com.evil.example/": false,
+		"https://other.exact.example/a":   false,
+		"http://127.0.0.1:9000/test":      true,
+		"http://127.0.0.1:9001/test":      false,
+		"/no/host":                        false,
+	} {
+		u, err := url.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := OnHost(u, "http://127.0.0.1:9000", ".slack.com", "exact.example"); got != want {
+			t.Errorf("OnHost(%q) = %v", s, got)
+		}
 	}
 }

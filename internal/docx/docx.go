@@ -4,32 +4,17 @@ package docx
 
 import (
 	"encoding/xml"
-	"errors"
 	"strings"
 
 	"github.com/bespinian/keera-agents/internal/ooxml"
 )
 
-var (
-	// ErrEncrypted is a document that cannot be opened without a password.
-	ErrEncrypted = errors.New("the document is protected with a password")
-	// ErrNotDocx is a file that is not a Word document, or too damaged to
-	// read.
-	ErrNotDocx = errors.New("the file is not a Word document, or is damaged")
-	// ErrTooLarge is a document that unpacks to more than is read, as
-	// package ooxml bounds it.
-	ErrTooLarge = errors.New("the document unpacks to too much content")
-)
-
 // Text returns a document's text: a line for each paragraph, with tabs and
-// line breaks kept.
+// line breaks kept. Its errors are those of package ooxml.
 func Text(data []byte) (string, error) {
 	f, err := ooxml.Open(data)
-	if errors.Is(err, ooxml.ErrEncrypted) {
-		return "", ErrEncrypted
-	}
 	if err != nil {
-		return "", ErrNotDocx
+		return "", err
 	}
 	var out strings.Builder
 	inText := false
@@ -58,11 +43,8 @@ func Text(data []byte) (string, error) {
 			}
 		}
 	})
-	switch {
-	case f.TooLarge():
-		return "", ErrTooLarge
-	case err != nil:
-		return "", ErrNotDocx
+	if err := f.Err(err); err != nil {
+		return "", err
 	}
 	return strings.TrimSpace(out.String()), nil
 }

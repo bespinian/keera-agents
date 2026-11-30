@@ -182,8 +182,8 @@ type App struct {
 	log     *slog.Logger
 }
 
-// New wires the control plane. Adapters must be registered with channels
-// first. driver may be nil: agents can then be set up but not run.
+// New wires the control plane. Adapters must be registered with package
+// connectors first, as package all does. driver may be nil: agents can then be set up but not run.
 func New(cfg config.Config, st *store.Store, gw *gateway.Client, driver runtime.Driver, box *secret.Box, log *slog.Logger) (*App, error) {
 	reg := metrics.New(version.String())
 	gw.Observe(reg.GatewayCall)

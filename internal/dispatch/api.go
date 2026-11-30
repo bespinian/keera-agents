@@ -160,9 +160,7 @@ func readDownload(dl connectors.Download, args json.RawMessage) (any, error) {
 	if isAudio(f) {
 		return fmt.Sprintf("%s (%s) is audio; you cannot read it from here.", f.Name, f.MimeType), nil
 	}
-	// As in files_read: only the kinds whose text is far smaller than the
-	// file are read past MaxFileBytes.
-	if len(dl.Content) > connectors.MaxFileBytes && !isPDF(f, dl.Content) && !isDocx(f) && !isPptx(f) && !isXlsx(f) && !isImage(f) {
+	if len(dl.Content) > connectors.MaxFileBytes && !readsLarge(f, dl.Content) {
 		return nil, fmt.Errorf("%s is larger than %d MiB, too large to read", f.Name, connectors.MaxFileBytes>>20)
 	}
 	in, err := decodeArgs(args)

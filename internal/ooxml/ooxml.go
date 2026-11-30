@@ -72,9 +72,20 @@ func Open(data []byte) (*File, error) {
 	return f, nil
 }
 
-// TooLarge says whether reading stopped at a limit. Callers check it first,
-// as the error that stopped them may be any.
+// TooLarge says whether reading stopped at a limit.
 func (f *File) TooLarge() bool { return f.left <= 0 || f.Text > MaxText }
+
+// Err is the error to return for one that ended a read: ErrTooLarge once a
+// limit is passed, as the error may then be any, else ErrNotOOXML.
+func (f *File) Err(err error) error {
+	switch {
+	case f.TooLarge():
+		return ErrTooLarge
+	case err != nil:
+		return ErrNotOOXML
+	}
+	return nil
+}
 
 // Main is the path of the file's main part, or fallback if it names none.
 func (f *File) Main(fallback string) string {
@@ -90,7 +101,8 @@ func (f *File) Main(fallback string) string {
 	return fallback
 }
 
-// Each calls fn for every token of a part.
+// Each calls fn for every token of a part. It leaves out the fallbacks of
+// content given in two forms, mc:Fallback, which would repeat its text.
 func (f *File) Each(name string, fn func(xml.Token)) error {
 	z, ok := f.files[name]
 	if !ok {
@@ -102,6 +114,7 @@ func (f *File) Each(name string, fn func(xml.Token)) error {
 	}
 	defer func() { _ = rc.Close() }()
 	dec := xml.NewDecoder(&counted{r: rc, left: &f.left})
+	fallback := 0
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -109,6 +122,20 @@ func (f *File) Each(name string, fn func(xml.Token)) error {
 		}
 		if err != nil {
 			return err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "Fallback" {
+				fallback++
+			}
+		case xml.EndElement:
+			if t.Name.Local == "Fallback" {
+				fallback--
+				continue
+			}
+		}
+		if fallback > 0 {
+			continue
 		}
 		fn(tok)
 		if f.Text > MaxText {

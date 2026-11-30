@@ -317,7 +317,7 @@ func decodeArgs(raw json.RawMessage) (toolArgs, error) {
 	for _, s := range []*string{
 		&in.Channel, &in.Text, &in.Status, &in.CardID, &in.Squad, in.Title, in.Body, in.Agent, &in.Folder,
 		&in.Subfolder, &in.FileID, &in.Name, &in.MimeType, &in.Repo, &in.Kind, &in.State, &in.Branch, &in.Base, &in.Model,
-		&in.Query, &in.Pages,
+		&in.Prompt, &in.Query, &in.Pages, &in.Slides, &in.Sheet,
 	} {
 		if s != nil {
 			*s = strings.TrimSpace(*s)
@@ -1003,10 +1003,7 @@ func (d *Dispatcher) toolFilesRead(ctx context.Context, a store.Agent, t store.T
 		}
 		return fmt.Sprintf("%s (%s) is audio; %s.", f.Name, f.MimeType, how), nil
 	}
-	// The text of a PDF, a Word document or a presentation is far smaller
-	// than the file, whose images take the space, a workbook is read a
-	// sheet at a time, and an image is scaled down, so a larger one is read.
-	if err != nil && (isPDF(f, nil) || isDocx(f) || isPptx(f) || isXlsx(f) || isImage(f)) && f.Size <= connectors.MaxReadBytes {
+	if err != nil && readsLarge(f, nil) && f.Size <= connectors.MaxReadBytes {
 		f, content, err = d.readFile(ctx, a, t, in, connectors.MaxReadBytes)
 	}
 	if err != nil {

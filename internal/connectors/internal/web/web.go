@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -238,6 +239,28 @@ func Decode(b []byte, service string, out any) error {
 		return fmt.Errorf("could not read the answer of %s: %w", service, err)
 	}
 	return nil
+}
+
+// OnHost reports whether u is one of a service's own addresses, so a token
+// goes nowhere else: https on its usual port, without a user, at one of
+// hosts. A host that starts with a dot covers every host under it. extra,
+// when set, is a base URL also allowed, such as a test server's.
+func OnHost(u *url.URL, extra string, hosts ...string) bool {
+	if u.User != nil || u.Host == "" {
+		return false
+	}
+	if extra != "" {
+		if e, err := url.Parse(extra); err == nil && e.Scheme == u.Scheme && e.Host == u.Host {
+			return true
+		}
+	}
+	if u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return slices.ContainsFunc(hosts, func(h string) bool {
+		return host == h || strings.HasPrefix(h, ".") && strings.HasSuffix(host, h)
+	})
 }
 
 // FileTooLarge is the error for a file bigger than limit bytes. prefix names

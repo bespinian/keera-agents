@@ -23,7 +23,7 @@ func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f conne
 		return nil, err
 	}
 	u, err := url.Parse(f.Ref)
-	if err != nil || !a.filesHost(u) {
+	if err != nil || !web.OnHost(u, a.files, ".slack.com") {
 		return nil, errors.New("slack: the file is not on Slack")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -47,17 +47,6 @@ func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f conne
 		return nil, web.FileTooLarge("slack", f.Name, limit)
 	}
 	return b, err
-}
-
-// filesHost reports whether u is on a host Slack serves files from.
-func (a *Adapter) filesHost(u *url.URL) bool {
-	if u.User != nil {
-		return false
-	}
-	if a.files != nil && u.Scheme == a.files.Scheme && u.Host == a.files.Host {
-		return true
-	}
-	return u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") && strings.HasSuffix(strings.ToLower(u.Hostname()), ".slack.com")
 }
 
 // identity is who the bot is: its user, and the bot its app posts as.

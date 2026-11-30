@@ -7,7 +7,7 @@
 // A Connection is one organisation's credentials for one service, such as
 // its Slack app. Each kind has an adapter in a package of its own, which
 // package all registers here. The control plane reaches it through the interfaces
-// it implements: Chat, Files, Code, API and PerUser.
+// it implements, such as Chat, Files, Code, API and PerUser.
 package connectors
 
 import (

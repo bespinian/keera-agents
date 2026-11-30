@@ -5,22 +5,9 @@ package pptx
 
 import (
 	"encoding/xml"
-	"errors"
 	"strings"
 
 	"github.com/bespinian/keera-agents/internal/ooxml"
-)
-
-var (
-	// ErrEncrypted is a presentation that cannot be opened without a
-	// password.
-	ErrEncrypted = errors.New("the presentation is protected with a password")
-	// ErrNotPPTX is a file that is not a PowerPoint presentation, or too
-	// damaged to read.
-	ErrNotPPTX = errors.New("the file is not a PowerPoint presentation, or is damaged")
-	// ErrTooLarge is a presentation that unpacks to more than is read, as
-	// package ooxml bounds it.
-	ErrTooLarge = errors.New("the presentation unpacks to too much content")
 )
 
 // Slide is one slide's text.
@@ -34,25 +21,18 @@ type Slide struct {
 	Notes string
 }
 
-// Slides returns the slides of a presentation, in its order.
-func Slides(data []byte) (slides []Slide, err error) {
+// Slides returns the slides of a presentation, in its order. Its errors
+// are those of package ooxml.
+func Slides(data []byte) ([]Slide, error) {
 	f, err := ooxml.Open(data)
-	if errors.Is(err, ooxml.ErrEncrypted) {
-		return nil, ErrEncrypted
-	}
 	if err != nil {
-		return nil, ErrNotPPTX
+		return nil, err
 	}
-	d := &deck{File: f}
-	defer func() {
-		switch {
-		case f.TooLarge():
-			slides, err = nil, ErrTooLarge
-		case err != nil:
-			slides, err = nil, ErrNotPPTX
-		}
-	}()
-	return d.read()
+	slides, err := (&deck{File: f}).read()
+	if err := f.Err(err); err != nil {
+		return nil, err
+	}
+	return slides, nil
 }
 
 type deck struct{ *ooxml.File }
@@ -167,37 +147,19 @@ type shape struct {
 // order they are drawn, and whether the slide is hidden.
 func (d *deck) shapes(name string) ([]shape, bool, error) {
 	var (
-		shapes   []shape
-		hidden   bool
-		cur      *shape
-		b        strings.Builder
-		inT      bool
-		inCell   bool
-		fallback int
+		shapes []shape
+		hidden bool
+		cur    *shape
+		b      strings.Builder
+		inT    bool
+		inCell bool
 	)
 	err := d.Each(name, func(tok xml.Token) {
-		// Content in two forms gives a fallback for older programs, which
-		// would repeat the text.
-		if fallback > 0 {
-			switch t := tok.(type) {
-			case xml.StartElement:
-				if t.Name.Local == "Fallback" {
-					fallback++
-				}
-			case xml.EndElement:
-				if t.Name.Local == "Fallback" {
-					fallback--
-				}
-			}
-			return
-		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
 			case "sld":
 				hidden = ooxml.Attr(t, "show") == "0" || ooxml.Attr(t, "show") == "false"
-			case "Fallback":
-				fallback++
 			case "sp", "graphicFrame":
 				cur = &shape{}
 				b.Reset()

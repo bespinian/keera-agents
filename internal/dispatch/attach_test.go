@@ -71,7 +71,7 @@ func TestAttach(t *testing.T) {
 	}
 	all := strings.Join(notes, "\n")
 	for _, want := range []string{
-		"data.bin was left out: it is not text", "call.mp3 was left out: it is audio",
+		"data.bin was left out: data.bin (of an unknown type) is not text", "call.mp3 was left out: it is audio",
 		"huge.pdf was left out: it is larger than", "lost.txt could not be fetched: gone",
 	} {
 		if !strings.Contains(all, want) {

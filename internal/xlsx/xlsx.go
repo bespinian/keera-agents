@@ -5,7 +5,6 @@ package xlsx
 
 import (
 	"encoding/xml"
-	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -13,17 +12,6 @@ import (
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/ooxml"
-)
-
-var (
-	// ErrEncrypted is a workbook that cannot be opened without a password.
-	ErrEncrypted = errors.New("the workbook is protected with a password")
-	// ErrNotXLSX is a file that is not an Excel workbook, or too damaged
-	// to read.
-	ErrNotXLSX = errors.New("the file is not an Excel workbook, or is damaged")
-	// ErrTooLarge is a workbook that unpacks to more than is read, as
-	// package ooxml bounds it.
-	ErrTooLarge = errors.New("the workbook unpacks to too much content")
 )
 
 // maxCol is Excel's last column, XFD.
@@ -52,25 +40,17 @@ func Column(n int) string {
 }
 
 // Sheets returns the worksheets of a workbook, in its order. Chart sheets
-// have no cells and are left out.
-func Sheets(data []byte) (sheets []Sheet, err error) {
+// have no cells and are left out. Its errors are those of package ooxml.
+func Sheets(data []byte) ([]Sheet, error) {
 	f, err := ooxml.Open(data)
-	if errors.Is(err, ooxml.ErrEncrypted) {
-		return nil, ErrEncrypted
-	}
 	if err != nil {
-		return nil, ErrNotXLSX
+		return nil, err
 	}
-	b := &book{File: f}
-	defer func() {
-		switch {
-		case f.TooLarge():
-			sheets, err = nil, ErrTooLarge
-		case err != nil:
-			sheets, err = nil, ErrNotXLSX
-		}
-	}()
-	return b.read()
+	sheets, err := (&book{File: f}).read()
+	if err := f.Err(err); err != nil {
+		return nil, err
+	}
+	return sheets, nil
 }
 
 type book struct {

@@ -83,7 +83,7 @@ const setup = "1. At [api.slack.com/apps](https://api.slack.com/apps), choose **
 type Adapter struct {
 	hc     *http.Client
 	api    string
-	files  *url.URL
+	files  string
 	people *web.Cache[connectors.Person]
 	labels *web.Cache[string]
 	names  *web.Cache[string]
@@ -91,11 +91,10 @@ type Adapter struct {
 }
 
 func New(opts connectors.Options) *Adapter {
-	files, _ := url.Parse(web.Endpoint(opts, "files", "https://files.slack.com"))
 	return &Adapter{
 		hc:     web.Client(opts),
 		api:    web.Endpoint(opts, "api", "https://slack.com/api"),
-		files:  files,
+		files:  web.Endpoint(opts, "files", "https://files.slack.com"),
 		people: web.NewCache[connectors.Person](lookupTTL, 10000),
 		labels: web.NewCache[string](lookupTTL, 10000),
 		names:  web.NewCache[string](lookupTTL, 10000),

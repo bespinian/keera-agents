@@ -13,6 +13,7 @@ import (
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/docx"
+	"github.com/bespinian/keera-agents/internal/ooxml"
 	"github.com/bespinian/keera-agents/internal/pdf"
 	"github.com/bespinian/keera-agents/internal/picture"
 	"github.com/bespinian/keera-agents/internal/pptx"
@@ -28,36 +29,81 @@ const readBudget = protocol.MaxToolResult - 2<<10
 // document, workbook or presentation as its text, an image as a picture,
 // and other text in parts.
 func readContent(f connectors.File, content []byte, in toolArgs) (any, error) {
-	if isPDF(f, content) {
-		return pdfText(f, content, in.Pages)
-	}
 	if picture.Type(content) != "" {
 		return imageResult(f, content)
 	}
 	if isImage(f) {
 		return nil, fmt.Errorf("%s is an image in a format you cannot see; PNG, JPEG, GIF and WebP work", f.Name)
 	}
-	// A store may hand a workbook over as text already, such as CSV.
-	if isXlsx(f) && !strings.HasPrefix(f.MimeType, "text/") {
-		return xlsxText(f, content, in.Sheet, in.Part)
+	parsed, err := parse(f, content)
+	if err != nil {
+		return nil, err
 	}
-	if isPptx(f) && !strings.HasPrefix(f.MimeType, "text/") {
-		return pptxText(f, content, in.Slides)
-	}
-	// Some file stores turn Word documents into text; the rest hand over
-	// the zip they are.
-	if isDocx(f) && bytes.HasPrefix(content, []byte("PK\x03\x04")) {
-		text, err := docx.Text(content)
-		if err != nil {
-			return nil, unreadable(f, err, docx.ErrEncrypted, docx.ErrTooLarge, "a Word document")
-		}
+	switch p := parsed.(type) {
+	case pdfPages:
+		return pagesText(f, p, in.Pages)
+	case []xlsx.Sheet:
+		return xlsxText(f, p, in.Sheet, in.Part)
+	case []pptx.Slide:
+		return pptxText(f, p, in.Slides)
+	case wordText:
 		f.MimeType = "text/plain"
-		return textPart(f, []byte(text), in.Part)
-	}
-	if isBinary(content) {
-		return nil, fmt.Errorf("%s (%s) is not text, nor a kind of file you can read", f.Name, cmp.Or(f.MimeType, "of an unknown type"))
+		return textPart(f, []byte(p), in.Part)
 	}
 	return textPart(f, content, in.Part)
+}
+
+type (
+	// pdfPages is the text of a PDF's pages.
+	pdfPages []string
+	// wordText is the text of a Word document.
+	wordText string
+)
+
+// parse reads a file by its format: a PDF's pages, a workbook's sheets, a
+// presentation's slides or a Word document's text. Other text is nil.
+// Images are left to the callers.
+func parse(f connectors.File, content []byte) (any, error) {
+	switch {
+	case isPDF(f, content):
+		pages, err := pdf.Pages(content)
+		if err != nil {
+			return nil, unreadable(f, err, "a PDF")
+		}
+		return pdfPages(pages), nil
+	// A store may hand a workbook over as text already, such as CSV.
+	case isXlsx(f) && !strings.HasPrefix(f.MimeType, "text/"):
+		sheets, err := xlsx.Sheets(content)
+		if err != nil {
+			return nil, unreadable(f, err, "an Excel workbook")
+		}
+		return sheets, nil
+	case isPptx(f) && !strings.HasPrefix(f.MimeType, "text/"):
+		slides, err := pptx.Slides(content)
+		if err != nil {
+			return nil, unreadable(f, err, "a PowerPoint presentation")
+		}
+		return slides, nil
+	// Some file stores turn Word documents into text; the rest hand over
+	// the zip they are.
+	case isDocx(f) && bytes.HasPrefix(content, []byte("PK\x03\x04")):
+		text, err := docx.Text(content)
+		if err != nil {
+			return nil, unreadable(f, err, "a Word document")
+		}
+		return wordText(text), nil
+	case isBinary(content):
+		return nil, fmt.Errorf("%s (%s) is not text, nor a kind of file you can read", f.Name, cmp.Or(f.MimeType, "of an unknown type"))
+	}
+	return nil, nil
+}
+
+// readsLarge reports whether f is read past MaxFileBytes: the text of a
+// PDF, a Word document or a presentation is far smaller than the file,
+// whose images take the space, a workbook is read a sheet at a time, and an
+// image is scaled down.
+func readsLarge(f connectors.File, content []byte) bool {
+	return isPDF(f, content) || isDocx(f) || isPptx(f) || isXlsx(f) || isImage(f)
 }
 
 // isBinary reports whether content is not text, by a NUL byte near its
@@ -95,11 +141,7 @@ func isXlsx(f connectors.File) bool {
 // xlsxText is a workbook's text as files_read returns it: the sheet asked
 // for, or as many from the first as fit, each under a heading, with its
 // columns' names above its rows, so the agent can cite cells.
-func xlsxText(f connectors.File, content []byte, sheet string, part int) (string, error) {
-	sheets, err := xlsx.Sheets(content)
-	if err != nil {
-		return "", unreadable(f, err, xlsx.ErrEncrypted, xlsx.ErrTooLarge, "an Excel workbook")
-	}
+func xlsxText(f connectors.File, sheets []xlsx.Sheet, sheet string, part int) (string, error) {
 	if len(sheets) == 0 {
 		return fmt.Sprintf("%s (Excel workbook) has no sheets with cells.", f.Name), nil
 	}
@@ -108,11 +150,11 @@ func xlsxText(f connectors.File, content []byte, sheet string, part int) (string
 
 // unreadable says why a file's parser failed on it: a password, its size,
 // or else damage. kind names the format, such as "a PDF".
-func unreadable(f connectors.File, err, encrypted, tooLarge error, kind string) error {
+func unreadable(f connectors.File, err error, kind string) error {
 	switch {
-	case errors.Is(err, encrypted):
+	case errors.Is(err, pdf.ErrEncrypted), errors.Is(err, ooxml.ErrEncrypted):
 		return fmt.Errorf("%s is protected with a password; you cannot read it", f.Name)
-	case errors.Is(err, tooLarge):
+	case errors.Is(err, pdf.ErrTooLarge), errors.Is(err, ooxml.ErrTooLarge):
 		return fmt.Errorf("%s is too large to read", f.Name)
 	}
 	return fmt.Errorf("%s cannot be read as %s: it may be damaged", f.Name, kind)
@@ -142,7 +184,7 @@ func sheetsText(f connectors.File, sheets []xlsx.Sheet, sheet string, part int) 
 		// The first sheet alone is too long: read it in parts.
 		sheet = sheets[0].Name
 	}
-	i := slices.IndexFunc(sheets, func(s xlsx.Sheet) bool { return strings.EqualFold(s.Name, strings.TrimSpace(sheet)) })
+	i := slices.IndexFunc(sheets, func(s xlsx.Sheet) bool { return strings.EqualFold(s.Name, sheet) })
 	if i < 0 {
 		if sheet == "" {
 			return "", errors.New("give the sheet whose part to read")
@@ -214,15 +256,6 @@ func sheetBody(s xlsx.Sheet, rows string) string {
 	return cols.String() + "\n" + rows
 }
 
-// pdfText is a PDF's text as files_read returns it.
-func pdfText(f connectors.File, content []byte, pages string) (string, error) {
-	text, err := pdf.Pages(content)
-	if err != nil {
-		return "", unreadable(f, err, pdf.ErrEncrypted, pdf.ErrTooLarge, "a PDF")
-	}
-	return pagesText(f, text, pages)
-}
-
 // pagesText is the pages asked for, or as many from the first as fit, each
 // under a heading, so the agent can cite pages and read on.
 func pagesText(f connectors.File, text []string, pages string) (string, error) {
@@ -267,11 +300,7 @@ func isPptx(f connectors.File) bool {
 // pptxText is a presentation's text as files_read returns it: the slides
 // asked for, or as many from the first as fit, each with its title and
 // speaker notes.
-func pptxText(f connectors.File, content []byte, slides string) (string, error) {
-	deck, err := pptx.Slides(content)
-	if err != nil {
-		return "", unreadable(f, err, pptx.ErrEncrypted, pptx.ErrTooLarge, "a PowerPoint presentation")
-	}
+func pptxText(f connectors.File, deck []pptx.Slide, slides string) (string, error) {
 	if len(deck) == 0 {
 		return fmt.Sprintf("%s (PowerPoint presentation) has no slides.", f.Name), nil
 	}
