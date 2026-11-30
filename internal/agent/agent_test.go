@@ -149,7 +149,12 @@ func newFakeGateway(t *testing.T, reply func(n int, req gwRequest) (int, string)
 			http.NotFound(w, r)
 			return
 		}
-		raw, _ := io.ReadAll(r.Body)
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			// The runtime gave up mid-send, as at a task's deadline: there is
+			// no one to answer, and half a body is no fault of its JSON.
+			return
+		}
 		req := gwRequest{Auth: r.Header.Get("Authorization"), Session: r.Header.Get("X-Keera-Session"), Raw: string(raw)}
 		if err := json.Unmarshal(raw, &req.Body); err != nil {
 			t.Errorf("the gateway got a body it cannot read: %v", err)
