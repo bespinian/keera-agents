@@ -238,13 +238,10 @@ export async function workspaceForm(ctx, workspace) {
     ? h(
         "form",
         {},
-        h(
-          "div",
-          { class: "field" },
-          h("label", {}, "What you work in"),
-          tiles.tiles,
-          tiles.chosenRow,
-          h("div", { class: "hint" }, "Changing it later starts the machine again. Your files stay."),
+        field(
+          "What you work in",
+          [tiles.tiles, tiles.chosenRow],
+          "Changing it later starts the machine again. Your files stay.",
         ),
         rest,
       )

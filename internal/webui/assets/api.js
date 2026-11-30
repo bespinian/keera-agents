@@ -95,6 +95,14 @@ const path = (strings, ...values) => strings.reduce((s, part, i) => s + encodeUR
 
 const V1 = "/api/v1";
 
+/** found is what p gives, or null when the API answers 404. */
+export function found(p) {
+  return p.catch((err) => {
+    if (err.status === 404) return null;
+    throw err;
+  });
+}
+
 export const api = {
   authConfig: () => get("/auth/config"),
   // Signing in is a page the browser goes to, not a call.

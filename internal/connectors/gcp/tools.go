@@ -48,7 +48,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"asset_types": {"type": "array", "items": {"type": "string"}, "description": "Only these types, such as compute.googleapis.com/Instance."},
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
 			}}`),
-			Run: apitool.Typed(a.searchResources),
+			Run: run(a.searchResources),
 		},
 		{
 			Name:        "list_instances",
@@ -57,7 +57,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"filter": {"type": "string", "description": "Compute Engine filter, such as status = RUNNING or labels.env = prod."},
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
 			}}`),
-			Run: apitool.Typed(a.listInstances),
+			Run: run(a.listInstances),
 		},
 		{
 			Name:        "logs",
@@ -67,7 +67,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				` + sinceArg + `,
 				"limit": {"type": "integer", "description": "How many entries, at most 100. Default 25."}
 			}}`),
-			Run: apitool.Typed(a.logs),
+			Run: run(a.logs),
 		},
 		{
 			Name:        "metrics",
@@ -79,7 +79,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"aligner": {"type": "string", "description": "How points are combined, such as ALIGN_MEAN (the default), ALIGN_MAX, ALIGN_RATE for counters, or ALIGN_NEXT_OLDER for true/false or text metrics."},
 				"limit": {"type": "integer", "description": "How many series, at most 100. Default 25."}
 			}, "required": ["filter"]}`),
-			Run: apitool.Typed(a.metrics),
+			Run: run(a.metrics),
 		},
 		{
 			Name:        "list_buckets",
@@ -87,7 +87,7 @@ func (a *Adapter) toolSet() apitool.Set {
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
 			}}`),
-			Run: apitool.Typed(a.listBuckets),
+			Run: run(a.listBuckets),
 		},
 		{
 			Name:        "list_objects",
@@ -97,7 +97,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"prefix": {"type": "string", "description": "Only objects whose names start with this, such as reports/2024/."},
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
 			}, "required": ["bucket"]}`),
-			Run: apitool.Typed(a.listObjects),
+			Run: run(a.listObjects),
 		},
 		{
 			Name:        "read_object",
@@ -107,7 +107,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"name": {"type": "string", "description": "The object's whole name, such as reports/2024/q1.csv."},
 				"offset": {"type": "integer", "description": "The byte to start from: 0, or an earlier read's next_offset."}
 			}, "required": ["bucket", "name"]}`),
-			Run: apitool.Typed(a.readObject),
+			Run: run(a.readObject),
 		},
 		{
 			Name:        "instance_start",
@@ -140,16 +140,12 @@ type resource struct {
 	Labels      map[string]string `json:"labels,omitempty"`
 }
 
-func (a *Adapter) searchResources(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) searchResources(ctx context.Context, conn connectors.Connection, id string, args struct {
 	Query      string   `json:"query"`
 	AssetTypes []string `json:"asset_types"`
 	Limit      int      `json:"limit"`
 },
 ) (any, error) {
-	id, err := project(target)
-	if err != nil {
-		return nil, err
-	}
 	q := url.Values{"pageSize": {strconv.Itoa(apitool.Limit(args.Limit, 25, 100))}}
 	if args.Query != "" {
 		q.Set("query", args.Query)
@@ -194,15 +190,11 @@ type instance struct {
 	Labels      map[string]string `json:"labels,omitempty"`
 }
 
-func (a *Adapter) listInstances(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) listInstances(ctx context.Context, conn connectors.Connection, id string, args struct {
 	Filter string `json:"filter"`
 	Limit  int    `json:"limit"`
 },
 ) (any, error) {
-	id, err := project(target)
-	if err != nil {
-		return nil, err
-	}
 	limit := apitool.Limit(args.Limit, 25, 100)
 	// Partial success lists the zones that answered even when one is down.
 	q := url.Values{"maxResults": {strconv.Itoa(limit)}, "returnPartialSuccess": {"true"}}
@@ -267,16 +259,12 @@ type logEntry struct {
 	Text     string            `json:"text,omitempty"`
 }
 
-func (a *Adapter) logs(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) logs(ctx context.Context, conn connectors.Connection, id string, args struct {
 	Filter       string `json:"filter"`
 	SinceMinutes int    `json:"since_minutes"`
 	Limit        int    `json:"limit"`
 },
 ) (any, error) {
-	id, err := project(target)
-	if err != nil {
-		return nil, err
-	}
 	filter := strings.TrimSpace(args.Filter)
 	// A time bound keeps the search quick and to what was asked. A filter
 	// that names a timestamp keeps its own.
@@ -349,7 +337,7 @@ type point struct {
 	Value any    `json:"value"`
 }
 
-func (a *Adapter) metrics(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) metrics(ctx context.Context, conn connectors.Connection, id string, args struct {
 	Filter                 string `json:"filter"`
 	SinceMinutes           int    `json:"since_minutes"`
 	AlignmentPeriodSeconds int    `json:"alignment_period_seconds"`
@@ -358,10 +346,6 @@ func (a *Adapter) metrics(ctx context.Context, conn connectors.Connection, targe
 },
 ) (any, error) {
 	if err := apitool.Need("filter", args.Filter); err != nil {
-		return nil, err
-	}
-	id, err := project(target)
-	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
@@ -460,14 +444,10 @@ type bucket struct {
 	Created      string `json:"created,omitempty"`
 }
 
-func (a *Adapter) listBuckets(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) listBuckets(ctx context.Context, conn connectors.Connection, id string, args struct {
 	Limit int `json:"limit"`
 },
 ) (any, error) {
-	id, err := project(target)
-	if err != nil {
-		return nil, err
-	}
 	q := url.Values{"project": {id}, "maxResults": {strconv.Itoa(apitool.Limit(args.Limit, 25, 100))}}
 	var r struct {
 		Items []struct {
@@ -502,16 +482,12 @@ type objectList struct {
 	More    bool     `json:"more,omitempty"`
 }
 
-func (a *Adapter) listObjects(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) listObjects(ctx context.Context, conn connectors.Connection, id string, args struct {
 	Bucket string `json:"bucket"`
 	Prefix string `json:"prefix"`
 	Limit  int    `json:"limit"`
 },
 ) (any, error) {
-	id, err := project(target)
-	if err != nil {
-		return nil, err
-	}
 	if err := a.bucketIn(ctx, conn, id, args.Bucket); err != nil {
 		return nil, err
 	}
@@ -547,7 +523,7 @@ type objectText struct {
 	web.Chunk
 }
 
-func (a *Adapter) readObject(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) readObject(ctx context.Context, conn connectors.Connection, id string, args struct {
 	Bucket string `json:"bucket"`
 	Name   string `json:"name"`
 	Offset int64  `json:"offset"`
@@ -558,10 +534,6 @@ func (a *Adapter) readObject(ctx context.Context, conn connectors.Connection, ta
 	}
 	if args.Offset < 0 {
 		return nil, errors.New("offset cannot be negative")
-	}
-	id, err := project(target)
-	if err != nil {
-		return nil, err
 	}
 	if err := a.bucketIn(ctx, conn, id, args.Bucket); err != nil {
 		return nil, err
@@ -625,7 +597,7 @@ type operation struct {
 }
 
 func (a *Adapter) instanceAction(action string) apitool.Run {
-	return apitool.Typed(func(ctx context.Context, conn connectors.Connection, target string, args struct {
+	return run(func(ctx context.Context, conn connectors.Connection, id string, args struct {
 		Zone string `json:"zone"`
 		Name string `json:"name"`
 	},
@@ -635,10 +607,6 @@ func (a *Adapter) instanceAction(action string) apitool.Run {
 		}
 		if !validInstance.MatchString(args.Name) {
 			return nil, errors.New("give the VM's name, as list_instances shows it")
-		}
-		id, err := project(target)
-		if err != nil {
-			return nil, err
 		}
 		var op struct {
 			Name   string `json:"name"`

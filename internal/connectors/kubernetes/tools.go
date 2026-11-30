@@ -42,7 +42,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"label_selector": {"type": "string", "description": "Only objects with these labels, such as app=web."},
 				"limit": {"type": "integer", "description": "How many to list, at most 100. Default 25."}
 			}, "required": ["kind"]}`),
-			Run: apitool.Typed(a.list),
+			Run: run(a, a.list),
 		},
 		{
 			Name:        "get",
@@ -50,7 +50,7 @@ func (a *Adapter) toolSet() apitool.Set {
 			Parameters: apitool.Schema(`{"type": "object", "properties": {` + kindArgs + `,
 				"name": {"type": "string"}
 			}, "required": ["kind", "name"]}`),
-			Run: apitool.Typed(a.get),
+			Run: run(a, a.get),
 		},
 		{
 			Name:        "logs",
@@ -62,7 +62,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"since_seconds": {"type": "integer", "description": "Only lines from the last this many seconds."},
 				"previous": {"type": "boolean", "description": "The container's previous run, after a crash or restart."}
 			}, "required": ["pod"]}`),
-			Run: apitool.Typed(a.logs),
+			Run: run(a, a.logs),
 		},
 		{
 			Name:        "events",
@@ -71,7 +71,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"name": {"type": "string", "description": "Only events about the object with this name."},
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
 			}}`),
-			Run: apitool.Typed(a.events),
+			Run: run(a, a.events),
 		},
 		{
 			Name: "apply",
@@ -81,7 +81,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"manifest": {"type": "object", "description": "The whole object, with apiVersion, kind and metadata.name."}
 			}, "required": ["manifest"]}`),
 			Write: true,
-			Run:   apitool.Typed(a.apply),
+			Run:   run(a, a.apply),
 		},
 		{
 			Name:        "delete",
@@ -90,7 +90,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"name": {"type": "string"}
 			}, "required": ["kind", "name"]}`),
 			Write: true,
-			Run:   apitool.Typed(a.delete),
+			Run:   run(a, a.delete),
 		},
 		{
 			Name:        "scale",
@@ -101,7 +101,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"replicas": {"type": "integer", "minimum": 0, "maximum": 1000}
 			}, "required": ["kind", "name", "replicas"]}`),
 			Write: true,
-			Run:   apitool.Typed(a.scale),
+			Run:   run(a, a.scale),
 		},
 		{
 			Name:        "restart",
@@ -111,19 +111,25 @@ func (a *Adapter) toolSet() apitool.Set {
 				"name": {"type": "string"}
 			}, "required": ["kind", "name"]}`),
 			Write: true,
-			Run:   apitool.Typed(a.restart),
+			Run:   run(a, a.restart),
 		},
 	}
 }
 
-// start opens the connection and checks the binding's namespace.
-func (a *Adapter) start(conn connectors.Connection, target string) (cluster, string, error) {
-	ns, err := namespace(target)
-	if err != nil {
-		return cluster{}, "", err
-	}
-	c, err := a.open(conn)
-	return c, ns, err
+// run opens the connection and checks the binding's namespace, which a
+// tool then works in.
+func run[T any](a *Adapter, f func(ctx context.Context, c cluster, ns string, in T) (any, error)) apitool.Run {
+	return apitool.Typed(func(ctx context.Context, conn connectors.Connection, target string, in T) (any, error) {
+		ns, err := namespace(target)
+		if err != nil {
+			return nil, err
+		}
+		c, err := a.open(conn)
+		if err != nil {
+			return nil, err
+		}
+		return f(ctx, c, ns, in)
+	})
 }
 
 type kindArgsT struct {
@@ -149,16 +155,12 @@ type listResult struct {
 	More bool `json:"more,omitempty"`
 }
 
-func (a *Adapter) list(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) list(ctx context.Context, c cluster, ns string, args struct {
 	kindArgsT
 	LabelSelector string `json:"label_selector"`
 	Limit         int    `json:"limit"`
 },
 ) (any, error) {
-	c, ns, err := a.start(conn, target)
-	if err != nil {
-		return nil, err
-	}
 	k, err := a.resolve(ctx, c, args.APIVersion, args.Kind, ns)
 	if err != nil {
 		return nil, err
@@ -184,12 +186,8 @@ func (a *Adapter) list(ctx context.Context, conn connectors.Connection, target s
 	return out, nil
 }
 
-func (a *Adapter) get(ctx context.Context, conn connectors.Connection, target string, args kindArgsT) (any, error) {
+func (a *Adapter) get(ctx context.Context, c cluster, ns string, args kindArgsT) (any, error) {
 	if err := checkName("name", args.Name); err != nil {
-		return nil, err
-	}
-	c, ns, err := a.start(conn, target)
-	if err != nil {
 		return nil, err
 	}
 	k, err := a.resolve(ctx, c, args.APIVersion, args.Kind, ns)
@@ -236,7 +234,7 @@ func clean(kind string, o map[string]any) {
 	o["data_keys"] = slices.Compact(keys)
 }
 
-func (a *Adapter) logs(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) logs(ctx context.Context, c cluster, ns string, args struct {
 	Pod          string `json:"pod"`
 	Container    string `json:"container"`
 	TailLines    int    `json:"tail_lines"`
@@ -245,10 +243,6 @@ func (a *Adapter) logs(ctx context.Context, conn connectors.Connection, target s
 },
 ) (any, error) {
 	if err := checkName("pod", args.Pod); err != nil {
-		return nil, err
-	}
-	c, ns, err := a.start(conn, target)
-	if err != nil {
 		return nil, err
 	}
 	q := url.Values{
@@ -286,15 +280,11 @@ type event struct {
 	Count   int    `json:"count,omitempty"`
 }
 
-func (a *Adapter) events(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) events(ctx context.Context, c cluster, ns string, args struct {
 	Name  string `json:"name"`
 	Limit int    `json:"limit"`
 },
 ) (any, error) {
-	c, ns, err := a.start(conn, target)
-	if err != nil {
-		return nil, err
-	}
 	path := "/api/v1/namespaces/" + ns + "/events"
 	if args.Name != "" {
 		if err := checkName("name", args.Name); err != nil {
@@ -349,7 +339,7 @@ type changed struct {
 	Status    *item  `json:"status,omitempty"`
 }
 
-func (a *Adapter) apply(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) apply(ctx context.Context, c cluster, ns string, args struct {
 	Manifest json.RawMessage `json:"manifest"`
 },
 ) (any, error) {
@@ -365,10 +355,6 @@ func (a *Adapter) apply(ctx context.Context, conn connectors.Connection, target 
 		return nil, errors.New("the manifest needs apiVersion, kind and metadata.name")
 	}
 	if err := checkName("metadata.name", name); err != nil {
-		return nil, err
-	}
-	c, ns, err := a.start(conn, target)
-	if err != nil {
 		return nil, err
 	}
 	if other, _ := md["namespace"].(string); other != "" && other != ns {
@@ -390,12 +376,8 @@ func (a *Adapter) apply(ctx context.Context, conn connectors.Connection, target 
 	return changed{Kind: k.Kind, Name: name, Namespace: ns, Done: "applied", Status: &s}, nil
 }
 
-func (a *Adapter) delete(ctx context.Context, conn connectors.Connection, target string, args kindArgsT) (any, error) {
+func (a *Adapter) delete(ctx context.Context, c cluster, ns string, args kindArgsT) (any, error) {
 	if err := checkName("name", args.Name); err != nil {
-		return nil, err
-	}
-	c, ns, err := a.start(conn, target)
-	if err != nil {
 		return nil, err
 	}
 	k, err := a.resolve(ctx, c, args.APIVersion, args.Kind, ns)
@@ -425,7 +407,7 @@ func workload(kind string, allowed ...string) (kindRef, error) {
 	return workloads[k], nil
 }
 
-func (a *Adapter) scale(ctx context.Context, conn connectors.Connection, target string, args struct {
+func (a *Adapter) scale(ctx context.Context, c cluster, ns string, args struct {
 	Kind     string `json:"kind"`
 	Name     string `json:"name"`
 	Replicas *int   `json:"replicas"`
@@ -441,10 +423,6 @@ func (a *Adapter) scale(ctx context.Context, conn connectors.Connection, target 
 	if args.Replicas == nil || *args.Replicas < 0 || *args.Replicas > 1000 {
 		return nil, errors.New("give replicas, from 0 to 1000")
 	}
-	c, ns, err := a.start(conn, target)
-	if err != nil {
-		return nil, err
-	}
 	patch := map[string]any{"spec": map[string]any{"replicas": *args.Replicas}}
 	if err := a.call(ctx, c, http.MethodPatch, k.path(ns, args.Name)+"/scale", "application/merge-patch+json", patch, nil); err != nil {
 		return nil, err
@@ -452,16 +430,12 @@ func (a *Adapter) scale(ctx context.Context, conn connectors.Connection, target 
 	return changed{Kind: k.Kind, Name: args.Name, Namespace: ns, Done: fmt.Sprintf("scaled to %d replicas", *args.Replicas)}, nil
 }
 
-func (a *Adapter) restart(ctx context.Context, conn connectors.Connection, target string, args kindArgsT) (any, error) {
+func (a *Adapter) restart(ctx context.Context, c cluster, ns string, args kindArgsT) (any, error) {
 	k, err := workload(args.Kind, "deployment", "statefulset", "daemonset")
 	if err != nil {
 		return nil, err
 	}
 	if err := checkName("name", args.Name); err != nil {
-		return nil, err
-	}
-	c, ns, err := a.start(conn, target)
-	if err != nil {
 		return nil, err
 	}
 	// A changed pod template rolls the pods, which is all kubectl rollout

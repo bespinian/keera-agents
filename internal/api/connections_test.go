@@ -35,7 +35,7 @@ func TestFillKeepsSecretsOnlyForTheSameEndpoint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config, secrets := saved()
-			err := fill(d, config, secrets, tc.in, tc.inSec)
+			_, err := fill(d, config, secrets, tc.in, tc.inSec)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("err = %v, want %q", err, tc.wantErr)
@@ -52,7 +52,7 @@ func TestFillKeepsSecretsOnlyForTheSameEndpoint(t *testing.T) {
 	}
 
 	// A new connector has nothing saved, so naming its URL is fine.
-	if err := fill(d, map[string]string{}, map[string]string{},
+	if _, err := fill(d, map[string]string{}, map[string]string{},
 		map[string]string{"base_url": "https://gitlab.example.com"}, map[string]string{"token": "glpat-x"}); err != nil {
 		t.Fatal(err)
 	}

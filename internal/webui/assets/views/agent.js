@@ -69,9 +69,7 @@ import { agentCostCard } from "./billing.js";
 
 export async function agentView(ctx) {
   const agent = await loadMachine(ctx, api.agent);
-  if (!agent) {
-    return gone(ctx, "/agents", "Agents", "No such agent", "It was deleted, or it belongs to another organisation.");
-  }
+  if (!agent) return gone(ctx, "/agents", "Agents", "No such agent");
   ctx.setTitle(
     agent.name,
     agent.description || "",

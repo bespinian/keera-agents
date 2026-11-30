@@ -38,7 +38,7 @@ const (
 const encryptedPackage = "E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00" +
 	"P\x00a\x00c\x00k\x00a\x00g\x00e\x00"
 
-// File is an opened file. Callers add the text they keep to Text, and Each
+// File is an opened file. Readers add the text they keep to Text, and Each
 // stops once it passes MaxText.
 type File struct {
 	Text  int
@@ -51,8 +51,23 @@ type File struct {
 // type such as "worksheet", and the path in the zip of the part it names.
 type Rel struct{ Kind, Target string }
 
-// Open reads data's list of parts.
-func Open(data []byte) (*File, error) {
+// Read opens data and reads it with read. Its errors are ErrEncrypted,
+// ErrNotOOXML and ErrTooLarge, whatever read returned.
+func Read[T any](data []byte, read func(*File) (T, error)) (T, error) {
+	var zero T
+	f, err := open(data)
+	if err != nil {
+		return zero, err
+	}
+	v, err := read(f)
+	if err := f.err(err); err != nil {
+		return zero, err
+	}
+	return v, nil
+}
+
+// open reads data's list of parts.
+func open(data []byte) (*File, error) {
 	if bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) {
 		// A file with a password is an OLE file holding the encrypted zip.
 		// Other OLE files are of the old formats, such as .xls.
@@ -72,14 +87,14 @@ func Open(data []byte) (*File, error) {
 	return f, nil
 }
 
-// TooLarge says whether reading stopped at a limit.
-func (f *File) TooLarge() bool { return f.left <= 0 || f.Text > MaxText }
+// tooLarge says whether reading stopped at a limit.
+func (f *File) tooLarge() bool { return f.left <= 0 || f.Text > MaxText }
 
-// Err is the error to return for one that ended a read: ErrTooLarge once a
+// err is the error to return for one that ended a read: ErrTooLarge once a
 // limit is passed, as the error may then be any, else ErrNotOOXML.
-func (f *File) Err(err error) error {
+func (f *File) err(err error) error {
 	switch {
-	case f.TooLarge():
+	case f.tooLarge():
 		return ErrTooLarge
 	case err != nil:
 		return ErrNotOOXML

@@ -1,15 +1,15 @@
 package pptx
 
 import (
-	"archive/zip"
-	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/bespinian/keera-agents/internal/ooxml"
+	"github.com/bespinian/keera-agents/internal/ooxml/ooxmltest"
 )
 
 func TestSlides(t *testing.T) {
@@ -39,15 +39,8 @@ const relNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationshi
 // slides, listed in reverse order of their files' names.
 func deckOf(t *testing.T, parts map[string]string, slides ...string) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	put := func(name, body string) {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = w.Write([]byte(body))
-	}
+	all := map[string]string{}
+	put := func(name, body string) { all[name] = body }
 	// The main part is somewhere else than usual, and the slides are named
 	// by absolute paths, as some programs write them.
 	put("_rels/.rels", `<Relationships><Relationship Id="r1" Type="`+relNS+`officeDocument" Target="deck/main.xml"/></Relationships>`)
@@ -60,13 +53,8 @@ func deckOf(t *testing.T, parts map[string]string, slides ...string) []byte {
 	}
 	put("deck/_rels/main.xml.rels", rels+`</Relationships>`)
 	put("deck/main.xml", `<p:presentation xmlns:p="p" xmlns:r="`+relNS+`"><p:sldIdLst>`+list+`</p:sldIdLst></p:presentation>`)
-	for name, body := range parts {
-		put(name, body)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
+	maps.Copy(all, parts)
+	return ooxmltest.Zip(t, all)
 }
 
 func slideXML(shapes string) string {

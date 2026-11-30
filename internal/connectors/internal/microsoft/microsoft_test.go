@@ -71,15 +71,14 @@ func TestError(t *testing.T) {
 	}
 }
 
-func TestDoJSON(t *testing.T) {
+func TestCall(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
 	a := NewAuth(connectors.Options{HTTP: srv.Client()})
 	var v struct{}
-	req, _ := http.NewRequest(http.MethodPost, srv.URL, nil)
-	if err := a.DoJSON(req, App{Token: "t"}, "Azure", 1<<10, &v); err != nil {
+	if err := a.Call(t.Context(), App{Token: "t"}, "Azure", http.MethodPost, srv.URL, nil, 1<<10, &v); err != nil {
 		t.Errorf("no body: %v", err)
 	}
 }

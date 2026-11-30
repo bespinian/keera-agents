@@ -601,55 +601,43 @@ func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, p Princip
 	return nil
 }
 
-// setEnabled starts, stops or restarts an agent. A restart replaces the
-// container and keeps its files.
-func (s *Server) setEnabled(enabled, restart bool) handler {
-	return func(w http.ResponseWriter, r *http.Request, p Principal) error {
-		a, err := s.editableAgent(r, p, r.PathValue("id"))
+// setEnabled starts, stops or restarts an agent or a workspace. A restart
+// replaces its machine and keeps its files.
+func (s *Server) setEnabled(enabled, restart bool) machineHandler {
+	return func(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
+		if !s.fleet.Runs() && enabled {
+			return refuse(http.StatusConflict, "no_runtime", fleet.ErrNoRuntime.Error())
+		}
+		out, err := s.st.SetEnabled(r.Context(), a.ID, enabled)
 		if err != nil {
 			return err
 		}
-		out, err := s.setMachineEnabled(r, p, a, enabled, restart)
+		action := ".stop"
+		switch {
+		case restart:
+			action = ".restart"
+		case enabled:
+			action = ".start"
+		}
+		s.record(r.Context(), p, a.Kind+action, a.ID, nil)
+		if enabled {
+			err = s.fleet.Start(r.Context(), out)
+		} else {
+			err = s.fleet.Stop(r.Context(), out, "the "+a.Kind+" was stopped")
+		}
 		if err != nil {
-			return err
+			return runtimeErr(err)
+		}
+		// The fleet may have changed the row; without it, the one set above
+		// still holds what was asked.
+		if fresh, err := s.st.Agent(r.Context(), a.ID); err == nil {
+			out = fresh
+		}
+		if out.Kind == store.KindWorkspace {
+			return writeJSON(w, http.StatusOK, viewWorkspace(p, out))
 		}
 		return s.writeAgent(w, r, p, out)
 	}
-}
-
-// setMachineEnabled starts, stops or restarts an agent or a workspace.
-func (s *Server) setMachineEnabled(r *http.Request, p Principal, a store.Agent,
-	enabled, restart bool,
-) (store.Agent, error) {
-	if !s.fleet.Runs() && enabled {
-		return a, refuse(http.StatusConflict, "no_runtime", fleet.ErrNoRuntime.Error())
-	}
-	out, err := s.st.SetEnabled(r.Context(), a.ID, enabled)
-	if err != nil {
-		return a, err
-	}
-	action := ".stop"
-	switch {
-	case restart:
-		action = ".restart"
-	case enabled:
-		action = ".start"
-	}
-	s.record(r.Context(), p, a.Kind+action, a.ID, nil)
-	if enabled {
-		err = s.fleet.Start(r.Context(), out)
-	} else {
-		err = s.fleet.Stop(r.Context(), out, "the "+a.Kind+" was stopped")
-	}
-	if err != nil {
-		return a, runtimeErr(err)
-	}
-	// The fleet may have changed the row; without it, the one set above still
-	// holds what was asked.
-	if fresh, err := s.st.Agent(r.Context(), a.ID); err == nil {
-		out = fresh
-	}
-	return out, nil
 }
 
 // takeOverAgent makes the caller the owner, as when the owner left. Only an

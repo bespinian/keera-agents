@@ -149,9 +149,14 @@ func (a *Auth) Do(req *http.Request, c Creds, scope string, limit int64) ([]byte
 	return a.cache.Do(a.hc, req, b, "Google", "Google", limit, apiError)
 }
 
-// DoJSON is Do, then decodes the body into out, unless out is nil or the
-// body is empty, as a 204 No Content's is.
-func (a *Auth) DoJSON(req *http.Request, c Creds, scope string, limit int64, out any) error {
+// Call sends in as JSON, unless it is nil, as Do does, and decodes the
+// answer into out, unless out is nil or the body is empty, as a 204 No
+// Content's is.
+func (a *Auth) Call(ctx context.Context, c Creds, scope, method, u string, in any, limit int64, out any) error {
+	req, err := web.NewJSONRequest(ctx, method, u, in)
+	if err != nil {
+		return err
+	}
 	b, err := a.Do(req, c, scope, limit)
 	if err != nil {
 		return err

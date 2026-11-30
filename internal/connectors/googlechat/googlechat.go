@@ -325,14 +325,11 @@ func (a *Adapter) Send(ctx context.Context, conn connectors.Connection, to conne
 		if to.Thread != "" {
 			msg["thread"] = map[string]string{"name": to.Thread}
 		}
-		req, err := web.NewJSONRequest(ctx, http.MethodPost, u, msg)
-		if err != nil {
-			return first, err
-		}
 		var r struct {
 			Name string `json:"name"`
 		}
-		if err := a.auth.DoJSON(req, google.Creds{Key: web.Value(conn, "service_account_json")}, scope, 1<<20, &r); err != nil {
+		creds := google.Creds{Key: web.Value(conn, "service_account_json")}
+		if err := a.auth.Call(ctx, creds, scope, http.MethodPost, u, msg, 1<<20, &r); err != nil {
 			return first, fmt.Errorf("googlechat: posting the message: %w", err)
 		}
 		first = cmp.Or(first, r.Name)

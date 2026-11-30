@@ -386,10 +386,8 @@ export async function agentForm(ctx, agent) {
       instructions,
       "What it does and how. It reads these before every task, like a job description.",
     ),
-    h(
-      "div",
-      { class: "field" },
-      h("label", {}, "Tools"),
+    field(
+      "Tools",
       h(
         "div",
         { class: "check-grid" },

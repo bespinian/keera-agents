@@ -170,11 +170,7 @@ func NewClient(opts connectors.Options, scopes ...string) *Client {
 // Do sends in as JSON, unless it is nil, and decodes the answer into out,
 // unless it is nil.
 func (c *Client) Do(ctx context.Context, s Settings, method, u string, in, out any) error {
-	req, err := web.NewJSONRequest(ctx, method, u, in)
-	if err != nil {
-		return err
-	}
-	return c.auth.DoJSON(req, s.Creds, c.scope, maxBody, out)
+	return c.auth.Call(ctx, s.Creds, c.scope, method, u, in, maxBody, out)
 }
 
 // Check signs in and makes one cheap call, probe, to prove the key works and

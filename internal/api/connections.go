@@ -147,18 +147,19 @@ func movedEndpoint(fields []connectors.Field, config, in map[string]string) stri
 
 // fill splits a form into settings and secrets by the kind's fields, keeps
 // secrets left empty, and checks the required ones. A saved secret is kept
-// only while its endpoint stays the same.
-func fill(d connectors.Descriptor, config, secrets, in map[string]string, inSecrets map[string]string) error {
+// only while its endpoint stays the same. It returns the label of the
+// endpoint that moved, or "".
+func fill(d connectors.Descriptor, config, secrets, in map[string]string, inSecrets map[string]string) (string, error) {
 	moved := movedEndpoint(d.Fields, config, in)
 	for _, f := range d.Fields {
 		if f.Secret {
 			if v := strings.TrimSpace(inSecrets[f.Name]); v != "" {
 				secrets[f.Name] = v
 			} else if moved != "" && secrets[f.Name] != "" {
-				return errors.New("enter the " + strings.ToLower(f.Label) + " again: the " + moved + " changed")
+				return moved, errors.New("enter the " + strings.ToLower(f.Label) + " again: the " + moved + " changed")
 			}
 			if f.Required && secrets[f.Name] == "" {
-				return errors.New(f.Label + " is required")
+				return moved, errors.New(f.Label + " is required")
 			}
 			continue
 		}
@@ -166,10 +167,10 @@ func fill(d connectors.Descriptor, config, secrets, in map[string]string, inSecr
 			config[f.Name] = strings.TrimSpace(v)
 		}
 		if f.Required && config[f.Name] == "" {
-			return errors.New(f.Label + " is required")
+			return moved, errors.New(f.Label + " is required")
 		}
 	}
-	return nil
+	return moved, nil
 }
 
 // check asks the service whether the settings work, before they are saved.
@@ -210,7 +211,7 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request, p Prin
 		ID: id.New("con"), OrgID: p.OrgID, Kind: in.Kind, Name: d.Label, Config: map[string]string{},
 		PerUser: perUser, CreatedBy: p.Email,
 	}
-	if err := s.prepare(r.Context(), d, &c, map[string]string{}, in); err != nil {
+	if _, err := s.prepare(r.Context(), d, &c, map[string]string{}, in); err != nil {
 		return badRequest(err.Error())
 	}
 	out, err := s.st.CreateConnection(r.Context(), c)
@@ -223,8 +224,8 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request, p Prin
 
 // prepare writes a form onto c, asks the service whether it works, and seals
 // the secrets. secrets holds those already saved; a secret left empty keeps
-// its value.
-func (s *Server) prepare(ctx context.Context, d connectors.Descriptor, c *store.Connection, secrets map[string]string, in connectionInput) error {
+// its value. It returns the label of the endpoint that moved, or "".
+func (s *Server) prepare(ctx context.Context, d connectors.Descriptor, c *store.Connection, secrets map[string]string, in connectionInput) (string, error) {
 	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
 		c.Name = trim(*in.Name, 100)
 	}
@@ -232,16 +233,17 @@ func (s *Server) prepare(ctx context.Context, d connectors.Descriptor, c *store.
 	if c.PerUser && d.SignIn != nil {
 		d.Fields = d.SignIn.Fields
 	}
-	if err := fill(d, c.Config, secrets, in.Config, in.Secrets); err != nil {
-		return err
+	moved, err := fill(d, c.Config, secrets, in.Config, in.Secrets)
+	if err != nil {
+		return moved, err
 	}
 	if err := check(ctx, connectors.Connection{
 		ID: c.ID, Kind: d.Kind, Config: c.Config, Secrets: secrets, PerUser: c.PerUser,
 	}); err != nil {
-		return err
+		return moved, err
 	}
 	c.Secrets = s.disp.SealSecrets(c.ID, secrets)
-	return nil
+	return moved, nil
 }
 
 // loadConnection finds a connector in the caller's organisation. Another
@@ -283,12 +285,8 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, p Prin
 		// Unreadable secrets, as after a changed secret key, are replaced.
 		secrets = map[string]string{}
 	}
-	fields := d.Fields
-	if c.PerUser && d.SignIn != nil {
-		fields = d.SignIn.Fields
-	}
-	moved := movedEndpoint(fields, c.Config, in.Config)
-	if err := s.prepare(r.Context(), d, &c, secrets, in); err != nil {
+	moved, err := s.prepare(r.Context(), d, &c, secrets, in)
+	if err != nil {
 		return badRequest(err.Error())
 	}
 	// People's tokens were given for the old server. Forgotten before the

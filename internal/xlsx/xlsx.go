@@ -42,15 +42,7 @@ func Column(n int) string {
 // Sheets returns the worksheets of a workbook, in its order. Chart sheets
 // have no cells and are left out. Its errors are those of package ooxml.
 func Sheets(data []byte) ([]Sheet, error) {
-	f, err := ooxml.Open(data)
-	if err != nil {
-		return nil, err
-	}
-	sheets, err := (&book{File: f}).read()
-	if err := f.Err(err); err != nil {
-		return nil, err
-	}
-	return sheets, nil
+	return ooxml.Read(data, func(f *ooxml.File) ([]Sheet, error) { return (&book{File: f}).read() })
 }
 
 type book struct {

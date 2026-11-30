@@ -130,11 +130,7 @@ func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, 
 	if err != nil {
 		return err
 	}
-	req, err := web.NewJSONRequest(ctx, method, u, in)
-	if err != nil {
-		return err
-	}
-	return a.auth.DoJSON(req, c, scope, maxBody, out)
+	return a.auth.Call(ctx, c, scope, method, u, in, maxBody, out)
 }
 
 // project checks a binding's target, which is always one project ID.
@@ -144,6 +140,17 @@ func project(target string) (string, error) {
 		return "", fmt.Errorf("%q is not a project ID; it is 6 to 30 lower-case letters, digits and dashes, such as acme-prod-1234", web.Short(target, 80))
 	}
 	return id, nil
+}
+
+// run checks the binding's project, which a tool then works in.
+func run[T any](f func(ctx context.Context, conn connectors.Connection, id string, in T) (any, error)) apitool.Run {
+	return apitool.Typed(func(ctx context.Context, conn connectors.Connection, target string, in T) (any, error) {
+		id, err := project(target)
+		if err != nil {
+			return nil, err
+		}
+		return f(ctx, conn, id, in)
+	})
 }
 
 func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target string) (string, error) {

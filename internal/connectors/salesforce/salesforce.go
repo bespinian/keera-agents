@@ -145,42 +145,30 @@ func orgOf(conn connectors.Connection) (org, error) {
 	return o, nil
 }
 
-// session is a token and the server to call with it.
-type session struct {
-	token, instance string
-}
-
-func (a *Adapter) session(ctx context.Context, o org) (session, error) {
-	tok, err := a.tokens.Get(ctx, o.key(), func(ctx context.Context) (oauth.Token, error) {
-		s, err := a.signIn(ctx, o)
-		return oauth.Token{Access: s.token, Instance: s.instance, Expiry: time.Now().Add(lifetime)}, err
-	})
-	return session{token: tok.Access, instance: tok.Instance}, err
-}
-
-// sessionFor is the session a call uses: the person's own, on a connector
-// people sign in to, on the org's own server, or the run-as user's.
-func (a *Adapter) sessionFor(ctx context.Context, conn connectors.Connection, o org) (session, error) {
+// sessionFor is the token a call uses, with the server to call in its
+// Instance: the person's own, on a connector people sign in to, on the org's
+// own server, or the run-as user's.
+func (a *Adapter) sessionFor(ctx context.Context, conn connectors.Connection, o org) (oauth.Token, error) {
 	if !conn.PerUser {
-		return a.session(ctx, o)
+		return a.tokens.Get(ctx, o.key(), func(ctx context.Context) (oauth.Token, error) { return a.signIn(ctx, o) })
 	}
 	if err := oauth.NeedToken(conn); err != nil {
-		return session{}, err
+		return oauth.Token{}, err
 	}
-	return session{token: conn.Token, instance: o.domain}, nil
+	return oauth.Token{Access: conn.Token, Instance: o.domain}, nil
 }
 
 // signIn asks for a token with the client credentials flow.
-func (a *Adapter) signIn(ctx context.Context, o org) (session, error) {
+func (a *Adapter) signIn(ctx context.Context, o org) (oauth.Token, error) {
 	t, err := oauth.ClientCredentials(ctx, a.hc, o.domain+"/services/oauth2/token", o.clientID, o.secret, "")
 	if err != nil {
-		return session{}, oauth.Describe("Salesforce", err)
+		return oauth.Token{}, oauth.Describe("Salesforce", err)
 	}
 	instance, err := instanceOf(o.domain, t.Instance)
 	if err != nil {
-		return session{}, err
+		return oauth.Token{}, err
 	}
-	return session{token: t.Access, instance: instance}, nil
+	return oauth.Token{Access: t.Access, Instance: instance, Expiry: time.Now().Add(lifetime)}, nil
 }
 
 // instanceOf checks the server Salesforce says to call. Only its own
@@ -213,11 +201,11 @@ func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, 
 		if err != nil {
 			return err
 		}
-		req, err := web.NewJSONRequest(ctx, method, s.instance+"/services/data/"+apiVersion+path, in)
+		req, err := web.NewJSONRequest(ctx, method, s.Instance+"/services/data/"+apiVersion+path, in)
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Authorization", "Bearer "+s.token)
+		req.Header.Set("Authorization", "Bearer "+s.Access)
 		req.Header.Set("Accept", "application/json")
 		err = web.DoJSON(a.hc, req, "Salesforce", 16<<20, fail, out)
 		if web.Status(err) != http.StatusUnauthorized || conn.PerUser {

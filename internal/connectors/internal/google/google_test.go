@@ -99,7 +99,7 @@ func TestCredsOf(t *testing.T) {
 	}
 }
 
-func TestDoJSON(t *testing.T) {
+func TestCall(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/empty" {
 			w.WriteHeader(http.StatusNoContent)
@@ -110,12 +110,10 @@ func TestDoJSON(t *testing.T) {
 	defer srv.Close()
 	a := NewAuth(connectors.Options{HTTP: srv.Client()})
 	var v struct{ Name string }
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/empty", nil)
-	if err := a.DoJSON(req, Creds{Token: "t"}, "s", 1<<10, &v); err != nil {
+	if err := a.Call(t.Context(), Creds{Token: "t"}, "s", http.MethodGet, srv.URL+"/empty", nil, 1<<10, &v); err != nil {
 		t.Errorf("no content: %v", err)
 	}
-	req, _ = http.NewRequest(http.MethodGet, srv.URL, nil)
-	if err := a.DoJSON(req, Creds{Token: "t"}, "s", 1<<10, &v); err != nil || v.Name != "n" {
-		t.Errorf("DoJSON = %+v, %v", v, err)
+	if err := a.Call(t.Context(), Creds{Token: "t"}, "s", http.MethodGet, srv.URL, nil, 1<<10, &v); err != nil || v.Name != "n" {
+		t.Errorf("Call = %+v, %v", v, err)
 	}
 }

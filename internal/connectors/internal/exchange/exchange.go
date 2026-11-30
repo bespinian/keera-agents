@@ -93,7 +93,11 @@ func (c *Client) Call(ctx context.Context, app microsoft.App, box, method, path 
 	for _, p := range prefer {
 		req.Header.Add("Prefer", p)
 	}
-	return c.Auth.DoJSON(req, app, service, 16<<20, out)
+	b, err := c.Auth.Do(req, app, service, 16<<20)
+	if err != nil {
+		return err
+	}
+	return web.Decode(b, service, out)
 }
 
 // Get fetches what is at path under the mailbox as it is, not as JSON,

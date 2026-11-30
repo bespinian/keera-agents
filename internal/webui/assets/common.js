@@ -21,7 +21,7 @@ import {
   money,
   every,
 } from "./ui.js";
-import { api } from "./api.js";
+import { api, found } from "./api.js";
 import { areaChart } from "./chart.js";
 import { hourCost } from "./views/billing.js";
 
@@ -507,13 +507,8 @@ export function projectOwnerRows({ me, catalog, members, projectID, model, hints
  *  fetch, or returns null when it is not there. While its machine starts, it
  *  is watched, and the screen reloads once it is no longer starting. */
 export async function loadMachine(ctx, fetch) {
-  let item;
-  try {
-    item = await fetch(ctx.param);
-  } catch (err) {
-    if (err.status === 404) return null;
-    throw err;
-  }
+  const item = await found(fetch(ctx.param));
+  if (!item) return null;
   if (item.state === "starting") {
     every(ctx, 4000, async () => {
       const fresh = await fetch(item.id);

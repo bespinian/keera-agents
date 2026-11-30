@@ -475,15 +475,15 @@ func TestEventsAreStoredInOrderAndCapped(t *testing.T) {
 
 	at := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
 	var many protocol.Events
-	for i := range maxEvents + 50 {
+	for i := range protocol.MaxEvents + 50 {
 		many.Events = append(many.Events, protocol.Event{Kind: protocol.EventLog, Text: fmt.Sprintf("e%03d", i), At: at})
 	}
 	if code := tr.do(t, "POST", path, token, many, nil); code != http.StatusNoContent {
 		t.Fatalf("events = %d", code)
 	}
 	ev := tr.events(t, task.ID)
-	if len(ev) != maxEvents {
-		t.Fatalf("stored %d events, want the first %d", len(ev), maxEvents)
+	if len(ev) != protocol.MaxEvents {
+		t.Fatalf("stored %d events, want the first %d", len(ev), protocol.MaxEvents)
 	}
 	for i, e := range ev {
 		if want := fmt.Sprintf("e%03d", i); e.Text != want || !e.At.Equal(at) {
@@ -501,10 +501,10 @@ func TestEventsAreStoredInOrderAndCapped(t *testing.T) {
 		t.Fatalf("second events = %d", code)
 	}
 	ev = tr.events(t, task.ID)
-	if len(ev) != maxEvents+2 {
-		t.Fatalf("stored %d events, want %d", len(ev), maxEvents+2)
+	if len(ev) != protocol.MaxEvents+2 {
+		t.Fatalf("stored %d events, want %d", len(ev), protocol.MaxEvents+2)
 	}
-	nul, long := ev[maxEvents], ev[maxEvents+1]
+	nul, long := ev[protocol.MaxEvents], ev[protocol.MaxEvents+1]
 	if nul.Kind != protocol.EventToolCall || nul.Text != "find -print0" || nul.Data != nil {
 		t.Errorf("event with NULs = %s %q %s", nul.Kind, nul.Text, nul.Data)
 	}
@@ -518,7 +518,7 @@ func TestEventsAreStoredInOrderAndCapped(t *testing.T) {
 	if code := tr.do(t, "POST", path, token, []byte(`{"events": [`), nil); code != http.StatusBadRequest {
 		t.Errorf("broken JSON = %d, want 400", code)
 	}
-	if got := len(tr.events(t, task.ID)); got != maxEvents+2 {
+	if got := len(tr.events(t, task.ID)); got != protocol.MaxEvents+2 {
 		t.Errorf("broken JSON changed the events to %d", got)
 	}
 }

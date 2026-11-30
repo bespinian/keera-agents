@@ -1,37 +1,18 @@
 package ooxml
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/xml"
 	"errors"
 	"strings"
 	"testing"
-)
 
-func zipOf(t *testing.T, parts map[string]string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for name, body := range parts {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write([]byte(body)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
+	"github.com/bespinian/keera-agents/internal/ooxml/ooxmltest"
+)
 
 const relsHead = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
 
 func TestRels(t *testing.T) {
-	f, err := Open(zipOf(t, map[string]string{
+	f, err := open(ooxmltest.Zip(t, map[string]string{
 		"_rels/.rels": relsHead +
 			`<Relationship Id="r1" Type="http://x/officeDocument" Target="/doc/main.xml"/></Relationships>`,
 		"doc/_rels/main.xml.rels": relsHead +
@@ -60,24 +41,24 @@ func TestRels(t *testing.T) {
 
 func TestOpenRejects(t *testing.T) {
 	ole := "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
-	if _, err := Open([]byte(ole + encryptedPackage)); !errors.Is(err, ErrEncrypted) {
+	if _, err := open([]byte(ole + encryptedPackage)); !errors.Is(err, ErrEncrypted) {
 		t.Errorf("encrypted: %v", err)
 	}
-	if _, err := Open([]byte(ole + "Workbook")); !errors.Is(err, ErrNotOOXML) {
+	if _, err := open([]byte(ole + "Workbook")); !errors.Is(err, ErrNotOOXML) {
 		t.Errorf("old format: %v", err)
 	}
-	if _, err := Open([]byte("PK\x03\x04junk")); !errors.Is(err, ErrNotOOXML) {
+	if _, err := open([]byte("PK\x03\x04junk")); !errors.Is(err, ErrNotOOXML) {
 		t.Errorf("junk: %v", err)
 	}
 }
 
 func TestTooLarge(t *testing.T) {
-	f, err := Open(zipOf(t, map[string]string{"a.xml": "<a>" + strings.Repeat("x", 1<<10) + "</a>"}))
+	f, err := open(ooxmltest.Zip(t, map[string]string{"a.xml": "<a>" + strings.Repeat("x", 1<<10) + "</a>"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.left = 100
-	if err := f.Each("a.xml", func(xml.Token) {}); err == nil || !f.TooLarge() {
+	if err := f.Each("a.xml", func(xml.Token) {}); err == nil || !f.tooLarge() {
 		t.Errorf("unzipped past the limit: %v", err)
 	}
 }

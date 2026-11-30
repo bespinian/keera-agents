@@ -224,22 +224,6 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request, p Princ
 	return writeJSON(w, http.StatusOK, viewWorkspace(p, out))
 }
 
-// setWorkspaceEnabled starts, stops or restarts a workspace. A restart
-// replaces its machine and keeps its files.
-func (s *Server) setWorkspaceEnabled(enabled, restart bool) handler {
-	return func(w http.ResponseWriter, r *http.Request, p Principal) error {
-		a, err := s.workspaceRef(r, p)
-		if err != nil {
-			return err
-		}
-		out, err := s.setMachineEnabled(r, p, a, enabled, restart)
-		if err != nil {
-			return err
-		}
-		return writeJSON(w, http.StatusOK, viewWorkspace(p, out))
-	}
-}
-
 // workspaceActivity is a workspace's chart, as agentActivity is an agent's:
 // a workspace runs no tasks, so it is what its machine cost and how often
 // someone connected, over the window in ?since.

@@ -1,33 +1,15 @@
 package docx
 
 import (
-	"archive/zip"
-	"bytes"
 	"errors"
 	"testing"
 
 	"github.com/bespinian/keera-agents/internal/ooxml"
+	"github.com/bespinian/keera-agents/internal/ooxml/ooxmltest"
 )
 
-func zipOf(t *testing.T, parts map[string]string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for name, body := range parts {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = w.Write([]byte(body))
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
 func TestText(t *testing.T) {
-	doc := zipOf(t, map[string]string{"word/document.xml": `<?xml version="1.0"?>` +
+	doc := ooxmltest.Zip(t, map[string]string{"word/document.xml": `<?xml version="1.0"?>` +
 		`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>` +
 		`<w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> world</w:t></w:r></w:p>` +
 		`<w:p><w:r><w:t>Second</w:t><w:br/><w:t>&amp; last</w:t></w:r></w:p>` +
@@ -47,7 +29,7 @@ func TestText(t *testing.T) {
 
 func TestTextRefuses(t *testing.T) {
 	for name, data := range map[string][]byte{
-		"another zip": zipOf(t, map[string]string{"other.xml": "<a/>"}),
+		"another zip": ooxmltest.Zip(t, map[string]string{"other.xml": "<a/>"}),
 		"not a zip":   []byte("not a zip"),
 	} {
 		if _, err := Text(data); !errors.Is(err, ooxml.ErrNotOOXML) {

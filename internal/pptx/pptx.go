@@ -24,15 +24,7 @@ type Slide struct {
 // Slides returns the slides of a presentation, in its order. Its errors
 // are those of package ooxml.
 func Slides(data []byte) ([]Slide, error) {
-	f, err := ooxml.Open(data)
-	if err != nil {
-		return nil, err
-	}
-	slides, err := (&deck{File: f}).read()
-	if err := f.Err(err); err != nil {
-		return nil, err
-	}
-	return slides, nil
+	return ooxml.Read(data, func(f *ooxml.File) ([]Slide, error) { return (&deck{File: f}).read() })
 }
 
 type deck struct{ *ooxml.File }

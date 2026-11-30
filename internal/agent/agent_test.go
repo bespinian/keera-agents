@@ -846,3 +846,49 @@ func TestDropsTheHistoryWhenTheGatewayFindsTheRequestTooLarge(t *testing.T) {
 		t.Errorf("the retry kept the history: %d calls", len(reqs))
 	}
 }
+
+func TestEventsHeldBackAreSentInReportsTheRunnerKeeps(t *testing.T) {
+	var mu sync.Mutex
+	down := true
+	var sizes []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if down {
+			http.Error(w, `{"error":{"message":"down"}}`, http.StatusServiceUnavailable)
+			return
+		}
+		var evs protocol.Events
+		_ = json.NewDecoder(r.Body).Decode(&evs)
+		sizes = append(sizes, len(evs.Events))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	r, err := newRunner(config{RuntimeURL: srv.URL, Token: runtimeToken, AgentID: "agt_1", Workspace: t.TempDir()},
+		slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.flushEvery = time.Hour
+	s := newEventSink(context.Background(), r, "tsk_1", func(error) {})
+	const n = 2*protocol.MaxEvents + 50
+	for i := range n {
+		s.add(protocol.EventLog, fmt.Sprint(i), nil)
+	}
+	s.flush()
+	mu.Lock()
+	down = false
+	mu.Unlock()
+	s.close()
+
+	total := 0
+	for _, size := range sizes {
+		if size > protocol.MaxEvents {
+			t.Errorf("one report held %d events; the runner keeps %d", size, protocol.MaxEvents)
+		}
+		total += size
+	}
+	if total != n {
+		t.Errorf("sent %d events in %v, want %d", total, sizes, n)
+	}
+}

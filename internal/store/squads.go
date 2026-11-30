@@ -127,32 +127,13 @@ func scanSquad(row pgx.Row) (Squad, error) {
 
 // withMembers fills in each squad's members.
 func (s *Store) withMembers(ctx context.Context, squads []Squad) ([]Squad, error) {
-	ids := make([]string, len(squads))
-	at := make(map[string]int, len(squads))
-	for i, q := range squads {
-		ids[i] = q.ID
-		at[q.ID] = i
-		squads[i].Members = []Member{}
-	}
-	type row struct {
-		squad string
-		m     Member
-	}
-	rows, err := queryAll(ctx, s, func(r pgx.Row) (row, error) {
-		var x row
-		err := r.Scan(&x.squad, &x.m.ID, &x.m.Name, &x.m.Icon, &x.m.Description)
-		return x, err
-	}, `SELECT m.squad_id, a.id, a.name, a.icon, a.description
+	err := fillChildren(ctx, s, squads,
+		func(q *Squad) (string, *[]Member) { return q.ID, &q.Members },
+		func(m *Member) []any { return []any{&m.ID, &m.Name, &m.Icon, &m.Description} },
+		`SELECT m.squad_id, a.id, a.name, a.icon, a.description
 		FROM squad_members m JOIN agents a ON a.id = m.agent_id AND a.deleted_at IS NULL
-		WHERE m.squad_id = ANY($1) ORDER BY lower(a.name)`, ids)
-	if err != nil {
-		return nil, err
-	}
-	for _, x := range rows {
-		i := at[x.squad]
-		squads[i].Members = append(squads[i].Members, x.m)
-	}
-	return squads, nil
+		WHERE m.squad_id = ANY($1) ORDER BY lower(a.name)`)
+	return squads, err
 }
 
 func (s *Store) querySquads(ctx context.Context, tail string, args ...any) ([]Squad, error) {

@@ -519,24 +519,33 @@ func (s *eventSink) loop() {
 	}
 }
 
+// flush posts what is buffered, at most protocol.MaxEvents at a time, since
+// the runner drops the rest of a larger report.
 func (s *eventSink) flush() {
+	for s.post() {
+	}
+}
+
+// post posts the next batch and reports whether there may be more to post.
+func (s *eventSink) post() bool {
 	s.mu.Lock()
-	batch := s.buf
-	s.buf = nil
+	// A copy, so putting it back after a failure cannot write over s.buf.
+	batch := slices.Clone(s.buf[:min(len(s.buf), protocol.MaxEvents)])
+	s.buf = s.buf[len(batch):]
 	s.mu.Unlock()
 	if len(batch) == 0 {
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 	defer cancel()
 	err := s.r.cp.events(ctx, s.taskID, batch)
 	if err == nil {
-		return
+		return true
 	}
 	switch statusOf(err) {
 	case http.StatusNotFound, http.StatusConflict, http.StatusGone:
 		s.cancel(errTaskGone)
-		return
+		return false
 	}
 	s.r.log.Warn("agent: posting events failed; keeping them for the next try", "task", s.taskID, "error", err)
 	s.mu.Lock()
@@ -545,6 +554,7 @@ func (s *eventSink) flush() {
 		s.buf = s.buf[len(s.buf)-maxPendingEvents:]
 	}
 	s.mu.Unlock()
+	return false
 }
 
 // close posts what is left and stops.

@@ -123,32 +123,13 @@ func (s *Store) Skills(ctx context.Context, orgID string) ([]Skill, error) {
 
 // withUsers fills in the agents and workspaces each skill is given to.
 func (s *Store) withUsers(ctx context.Context, list []Skill) ([]Skill, error) {
-	ids := make([]string, len(list))
-	at := make(map[string]int, len(list))
-	for i, k := range list {
-		ids[i] = k.ID
-		at[k.ID] = i
-		list[i].Users = []SkillUser{}
-	}
-	type row struct {
-		skill string
-		u     SkillUser
-	}
-	rows, err := queryAll(ctx, s, func(r pgx.Row) (row, error) {
-		var x row
-		err := r.Scan(&x.skill, &x.u.ID, &x.u.Kind, &x.u.Name, &x.u.Icon, &x.u.OwnerID)
-		return x, err
-	}, `SELECT g.skill_id, a.id, a.kind, a.name, a.icon, a.owner_id
+	err := fillChildren(ctx, s, list,
+		func(k *Skill) (string, *[]SkillUser) { return k.ID, &k.Users },
+		func(u *SkillUser) []any { return []any{&u.ID, &u.Kind, &u.Name, &u.Icon, &u.OwnerID} },
+		`SELECT g.skill_id, a.id, a.kind, a.name, a.icon, a.owner_id
 		FROM agent_skills g JOIN agents a ON a.id = g.agent_id AND a.deleted_at IS NULL
-		WHERE g.skill_id = ANY($1) ORDER BY lower(a.name)`, ids)
-	if err != nil {
-		return nil, err
-	}
-	for _, x := range rows {
-		i := at[x.skill]
-		list[i].Users = append(list[i].Users, x.u)
-	}
-	return list, nil
+		WHERE g.skill_id = ANY($1) ORDER BY lower(a.name)`)
+	return list, err
 }
 
 // AgentSkills are the skills an agent or a workspace has, by name, without

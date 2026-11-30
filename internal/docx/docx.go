@@ -12,13 +12,13 @@ import (
 // Text returns a document's text: a line for each paragraph, with tabs and
 // line breaks kept. Its errors are those of package ooxml.
 func Text(data []byte) (string, error) {
-	f, err := ooxml.Open(data)
-	if err != nil {
-		return "", err
-	}
+	return ooxml.Read(data, text)
+}
+
+func text(f *ooxml.File) (string, error) {
 	var out strings.Builder
 	inText := false
-	err = f.Each(f.Main("word/document.xml"), func(tok xml.Token) {
+	err := f.Each(f.Main("word/document.xml"), func(tok xml.Token) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
@@ -43,8 +43,5 @@ func Text(data []byte) (string, error) {
 			}
 		}
 	})
-	if err := f.Err(err); err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSpace(out.String()), err
 }

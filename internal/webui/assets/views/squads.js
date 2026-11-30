@@ -2,7 +2,7 @@
 // board has cards in five columns, for people and agents alike. A card in
 // To do with an agent is picked up by it; the agent moves it on as it works.
 
-import { api } from "../api.js";
+import { api, found } from "../api.js";
 import {
   h,
   icon,
@@ -222,13 +222,8 @@ export async function squadView(ctx) {
   // Every agent, for names and icons in comments: an agent may have left the
   // squad since it wrote one.
   const agentsRes = api.agents().catch(() => ({ data: [] }));
-  let squad;
-  try {
-    squad = await api.squad(ctx.param);
-  } catch (err) {
-    if (err.status === 404) return gone(ctx, "/squads", "Squads", "No such squad", "It was deleted.");
-    throw err;
-  }
+  const squad = await found(api.squad(ctx.param));
+  if (!squad) return gone(ctx, "/squads", "Squads", "No such squad", "It was deleted.");
   const agents = (await agentsRes).data || [];
   const members = squad.members;
   const iconOf = (id) => (agents.find((a) => a.id === id) || {}).icon;
@@ -602,12 +597,10 @@ export async function squadView(ctx) {
       "div",
       {},
       h("form", {}, f.el),
-      parent ? h("div", { class: "field" }, h("label", {}, "Handed out from"), h("div", {}, cardLink(parent))) : null,
+      parent ? field("Handed out from", h("div", {}, cardLink(parent))) : null,
       children.length
-        ? h(
-            "div",
-            { class: "field" },
-            h("label", {}, "Handed out"),
+        ? field(
+            "Handed out",
             h(
               "div",
               { class: "stack" },
@@ -627,10 +620,8 @@ export async function squadView(ctx) {
           )
         : null,
       c.task
-        ? h(
-            "div",
-            { class: "field" },
-            h("label", {}, "Task"),
+        ? field(
+            "Task",
             h(
               "div",
               { class: "row" },
@@ -655,14 +646,11 @@ export async function squadView(ctx) {
             ),
           )
         : null,
-      h(
-        "div",
-        { class: "field" },
-        h("label", {}, "Comments"),
+      field("Comments", [
         thread,
         reply,
         h("div", { class: "row", style: { marginTop: "6px" } }, h("div", { class: "spacer" }), send),
-      ),
+      ]),
     );
 
     const { close } = formModal({

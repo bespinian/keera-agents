@@ -208,6 +208,35 @@ func queryAll[T any](ctx context.Context, s *Store, scan func(pgx.Row) (T, error
 	return emptyIfNil(out), nil
 }
 
+// fillChildren sets each parent's list of children, empty if it has none,
+// from sql, which selects a parent's id and then a child's fields for the
+// parents' ids in $1.
+func fillChildren[P, C any](ctx context.Context, s *Store, parents []P,
+	children func(*P) (string, *[]C), fields func(*C) []any, sql string,
+) error {
+	ids := make([]string, len(parents))
+	lists := make(map[string]*[]C, len(parents))
+	for i := range parents {
+		id, list := children(&parents[i])
+		ids[i] = id
+		lists[id] = list
+		*list = []C{}
+	}
+	rows, err := s.pool.Query(ctx, sql, ids)
+	if err != nil {
+		return err
+	}
+	var parent string
+	var c C
+	_, err = pgx.ForEachRow(rows, append([]any{&parent}, fields(&c)...), func() error {
+		if list := lists[parent]; list != nil {
+			*list = append(*list, c)
+		}
+		return nil
+	})
+	return err
+}
+
 // countBy reads rows of an id and a count into a map.
 func (s *Store) countBy(ctx context.Context, sql string, args ...any) (map[string]int, error) {
 	rows, err := s.pool.Query(ctx, sql, args...)

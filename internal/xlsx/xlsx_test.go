@@ -1,14 +1,13 @@
 package xlsx
 
 import (
-	"archive/zip"
-	"bytes"
 	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/bespinian/keera-agents/internal/ooxml"
+	"github.com/bespinian/keera-agents/internal/ooxml/ooxmltest"
 )
 
 func TestSheets(t *testing.T) {
@@ -40,15 +39,8 @@ func TestSheets(t *testing.T) {
 // workbook zips the parts of a workbook, with a sheet for each of sheets.
 func workbook(t *testing.T, workbookPr, styles string, sheets ...string) []byte {
 	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	put := func(name, body string) {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = w.Write([]byte(body))
-	}
+	parts := map[string]string{}
+	put := func(name, body string) { parts[name] = body }
 	const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 	// The main part is somewhere else than usual, and the sheets are
 	// named by absolute paths, as some programs write them.
@@ -68,10 +60,7 @@ func workbook(t *testing.T, workbookPr, styles string, sheets ...string) []byte 
 	put("book/main.xml", `<workbook xmlns:r="`+rel+`">`+workbookPr+`<sheets>`+list+`</sheets></workbook>`)
 	put("book/strings.xml", `<sst><si><t>plain</t></si><si><r><t>ri</t></r><r><rPr/><t>ch</t></r><rPh><t>phonetic</t></rPh></si></sst>`)
 	put("book/styles.xml", styles)
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
+	return ooxmltest.Zip(t, parts)
 }
 
 const styles = `<styleSheet><numFmts>` +

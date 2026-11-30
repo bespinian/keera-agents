@@ -2,7 +2,7 @@
 // belong to the organisation and are given to agents and workspaces, which
 // read one when a task needs it.
 
-import { api } from "../api.js";
+import { api, found } from "../api.js";
 import {
   h,
   icon,
@@ -207,15 +207,8 @@ function base64(file) {
 }
 
 export async function skillView(ctx) {
-  let skill;
-  try {
-    skill = await api.skill(ctx.param);
-  } catch (err) {
-    if (err.status === 404) {
-      return gone(ctx, "/skills", "Skills", "No such skill", "It was deleted, or it belongs to another organisation.");
-    }
-    throw err;
-  }
+  const skill = await found(api.skill(ctx.param));
+  if (!skill) return gone(ctx, "/skills", "Skills", "No such skill");
   // A description can run long; the instructions below say the rest.
   ctx.setTitle(skill.name, firstLine(skill.description, 140));
 

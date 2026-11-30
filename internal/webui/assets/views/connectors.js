@@ -2,7 +2,7 @@
 // code hosts and other services. Administrators add them from the catalogue;
 // everyone may connect an agent to one.
 
-import { api } from "../api.js";
+import { api, found } from "../api.js";
 import {
   h,
   icons,
@@ -230,21 +230,8 @@ function deleteConnector(ctx, c) {
 
 /** connectorView is one connector: what it is, and where agents use it. */
 export async function connectorView(ctx) {
-  let c;
-  try {
-    c = await api.connection(ctx.param);
-  } catch (err) {
-    if (err.status === 404) {
-      return gone(
-        ctx,
-        "/connectors",
-        "Connectors",
-        "No such connector",
-        "It was deleted, or it belongs to another organisation.",
-      );
-    }
-    throw err;
-  }
+  const c = await found(api.connection(ctx.param));
+  if (!c) return gone(ctx, "/connectors", "Connectors", "No such connector");
   const kindsRes = await api.connectionKinds().catch(() => ({ data: [] }));
   const kinds = kindsRes.data || [];
   callbackURL = kindsRes.callback_url || "";
@@ -271,12 +258,7 @@ export async function connectorView(ctx) {
   return h(
     "div",
     { class: "grid" },
-    detailHead(
-      ctx,
-      ["/connectors", "Connectors"],
-      [kind.category ? pill(kind.category) : null],
-      controls,
-    ),
+    detailHead(ctx, ["/connectors", "Connectors"], [kind.category ? pill(kind.category) : null], controls),
     h(
       "div",
       { class: tools ? "grid grid-2" : "grid" },
@@ -468,10 +450,8 @@ function catalogueTile(r, kinds) {
  *  marked, so an administrator knows what agents may do before adding it. */
 function toolList(kind) {
   if (!kind.api || !(kind.tools || []).length) return null;
-  return h(
-    "div",
-    { class: "field" },
-    h("label", {}, "What agents can do"),
+  return field(
+    "What agents can do",
     h(
       "ul",
       { class: "tool-list" },
@@ -485,14 +465,12 @@ function toolList(kind) {
         ),
       ),
     ),
-    h(
-      "div",
-      { class: "hint" },
+    [
       "An agent that may only read never gets the tools that write. ",
       kind.target_label
         ? `Adding it to an agent names one ${kind.target_label.toLowerCase()}, and its tools stay in it.`
         : "The service's own permissions decide what it reaches.",
-    ),
+    ],
   );
 }
 
@@ -609,17 +587,11 @@ function openEditor(ctx, kinds, conn, kind = null) {
         ? field("Webhook URL", secretField(conn.webhook_url, "Webhook URL", { hidden: true }))
         : null,
       setup
-        ? h(
-            "div",
-            { class: "field" },
-            h("label", {}, `Setting up ${kind.label}`),
+        ? field(
+            `Setting up ${kind.label}`,
             h("div", { class: "preview" }, render(setupText(setup, !!(conn && conn.webhook_url), callbackURL))),
             kind.chat && !conn
-              ? h(
-                  "div",
-                  { class: "hint" },
-                  "The webhook URL is known once the connector is saved. It shows then, and when you edit it.",
-                )
+              ? "The webhook URL is known once the connector is saved. It shows then, and when you edit it."
               : null,
           )
         : null,
@@ -635,7 +607,7 @@ function openEditor(ctx, kinds, conn, kind = null) {
     body: h(
       "form",
       {},
-      access ? h("div", { class: "field" }, h("label", {}, "Agents act as"), access.tiles, access.chosenRow) : null,
+      access ? field("Agents act as", [access.tiles, access.chosenRow]) : null,
       fieldsHost,
       toolList(kind),
     ),
@@ -676,19 +648,9 @@ function showWebhook(conn, kind) {
     body: h(
       "div",
       {},
-      h(
-        "div",
-        { class: "field" },
-        h("label", {}, "Webhook URL"),
-        secretField(conn.webhook_url, "Webhook URL", { hidden: true }),
-      ),
+      field("Webhook URL", secretField(conn.webhook_url, "Webhook URL", { hidden: true })),
       kind.setup
-        ? h(
-            "div",
-            { class: "field" },
-            h("label", {}, `Setting up ${kind.label}`),
-            h("div", { class: "preview" }, render(setupText(kind.setup, true))),
-          )
+        ? field(`Setting up ${kind.label}`, h("div", { class: "preview" }, render(setupText(kind.setup, true))))
         : null,
       banner("info", { style: { marginBottom: "0" } }, "It also shows when you edit the connector."),
     ),

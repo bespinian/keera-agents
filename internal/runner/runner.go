@@ -309,11 +309,9 @@ func (rn *Runner) task(w http.ResponseWriter, r *http.Request, a store.Agent) (s
 	return t, true
 }
 
-// maxEvents bounds one report, maxTaskEvents a task's reports together, and
-// protocol.MaxEventText one event, so a runaway or hostile container cannot
-// fill the database.
-const maxEvents = 200
-
+// protocol.MaxEvents bounds one report, maxTaskEvents a task's reports
+// together, and protocol.MaxEventText one event, so a runaway or hostile
+// container cannot fill the database.
 var maxTaskEvents = 5000
 
 func (rn *Runner) events(w http.ResponseWriter, r *http.Request, a store.Agent) {
@@ -332,8 +330,8 @@ func (rn *Runner) events(w http.ResponseWriter, r *http.Request, a store.Agent) 
 		notRunning(w, t)
 		return
 	}
-	if len(in.Events) > maxEvents {
-		in.Events = in.Events[:maxEvents]
+	if len(in.Events) > protocol.MaxEvents {
+		in.Events = in.Events[:protocol.MaxEvents]
 	}
 	n, err := rn.st.EventCount(r.Context(), t.ID)
 	if err != nil {

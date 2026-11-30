@@ -1,7 +1,7 @@
 // Tasks: every piece of work an agent was given, from a chat, a schedule, a
 // card, a folder or this panel, and what came of it.
 
-import { api } from "../api.js";
+import { api, found } from "../api.js";
 import {
   h,
   table,
@@ -275,15 +275,8 @@ function agentLink(ctx, task) {
 /** taskView is one task: what was asked, what came of it, and each step on
  *  the way, followed while it runs. */
 export async function taskView(ctx) {
-  let task;
-  try {
-    task = await api.task(ctx.param);
-  } catch (err) {
-    if (err.status === 404) {
-      return gone(ctx, "/tasks", "Tasks", "No such task", "It was deleted, or it belongs to another organisation.");
-    }
-    throw err;
-  }
+  let task = await found(api.task(ctx.param));
+  if (!task) return gone(ctx, "/tasks", "Tasks", "No such task");
 
   const page = h("div", { class: "grid" });
   const events = task.events || [];

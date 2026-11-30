@@ -325,6 +325,9 @@ const (
 // and drops longer data.
 const MaxEventText = 16 << 10
 
+// MaxEvents bounds the events of one report; the runner drops the rest.
+const MaxEvents = 200
+
 // Event is one thing the agent did. Text is what the panel shows.
 type Event struct {
 	Kind string          `json:"kind"`

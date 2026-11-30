@@ -388,11 +388,7 @@ func (a *Adapter) do(ctx context.Context, conn connectors.Connection, method, u 
 	if err != nil {
 		return err
 	}
-	req, err := web.NewJSONRequest(ctx, method, u, in)
-	if err != nil {
-		return err
-	}
-	return a.auth.DoJSON(req, app, "the Bot Connector", 1<<20, out)
+	return a.auth.Call(ctx, app, "the Bot Connector", method, u, in, 1<<20, out)
 }
 
 func credentials(conn connectors.Connection) (microsoft.App, error) {

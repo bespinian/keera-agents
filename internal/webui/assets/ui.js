@@ -735,7 +735,7 @@ export function crumb(ctx, path, label) {
 }
 
 /** gone is the detail screen for something that is not there. */
-export function gone(ctx, path, label, title, body) {
+export function gone(ctx, path, label, title, body = "It was deleted, or it belongs to another organisation.") {
   return h(
     "div",
     {},
