@@ -276,6 +276,11 @@ func (rn *Runner) taskFor(ctx context.Context, a store.Agent, t store.Task) (pro
 		RequestedBy: protocol.Person{Email: t.RequestedBy},
 		Context:     t.Context,
 	}
+	// The agent was read when the long poll began, up to MaxWait ago: read
+	// it again, or a change made meanwhile misses this task's version.
+	if fresh, err := rn.st.Agent(ctx, a.ID); err == nil {
+		a = fresh
+	}
 	// Without a version the runtime keeps what it has, so a failed build
 	// only delays a change to the periodic refresh.
 	if b, err := rn.build(ctx, a); err == nil {

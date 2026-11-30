@@ -432,6 +432,51 @@ func TestNextWakesWhenATaskIsQueued(t *testing.T) {
 	}
 }
 
+// A change made while the runtime waits reaches the task it is waiting
+// for: the version is not that of the agent as it was when the wait began.
+func TestATaskCarriesSettingsChangedDuringTheWait(t *testing.T) {
+	tr := openTest(t)
+	a, token := tr.agent(t, "org_a", "scout", store.KindAgent, true)
+	var before protocol.Bootstrap
+	if code := tr.do(t, "GET", protocol.BootstrapPath, token, nil, &before); code != http.StatusOK {
+		t.Fatalf("bootstrap = %d", code)
+	}
+
+	done := make(chan protocol.Task, 1)
+	go func() {
+		var got protocol.Task
+		req, _ := http.NewRequest("GET", tr.url+protocol.NextTaskPath+"?wait=30s", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			defer res.Body.Close()
+			_ = json.NewDecoder(res.Body).Decode(&got)
+		}
+		done <- got
+	}()
+	time.Sleep(300 * time.Millisecond) // the poll is waiting
+
+	got, _ := tr.st.Agent(tr.ctx, a.ID)
+	got.Instructions = "Hand the work out."
+	if _, err := tr.st.UpdateAgent(tr.ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	tr.task(t, a, "Do it")
+	tr.rn.Notify(a.ID)
+
+	var after protocol.Bootstrap
+	if code := tr.do(t, "GET", protocol.BootstrapPath, token, nil, &after); code != http.StatusOK {
+		t.Fatalf("bootstrap = %d", code)
+	}
+	select {
+	case pt := <-done:
+		if pt.Version != after.Version || pt.Version == before.Version {
+			t.Errorf("task version = %q, want the new %q, not the old %q", pt.Version, after.Version, before.Version)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the long poll did not end when a task was queued")
+	}
+}
+
 func TestAnotherAgentsTaskIsNotFound(t *testing.T) {
 	tr := openTest(t)
 	_, token := tr.agent(t, "org_a", "scout", store.KindAgent, true)

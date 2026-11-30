@@ -140,12 +140,16 @@ func (d *Dispatcher) PickUpCards(ctx context.Context) {
 		comments, _ := d.st.Comments(ctx, c.ID)
 		squad, _ := d.st.Squad(ctx, c.SquadID)
 		children := d.handedOut(ctx, c.ID)
+		var team []agentView
+		if len(children) == 0 {
+			team = d.leadsTeam(ctx, c, squad)
+		}
 		dedupe := "card:" + c.ID + ":" + strconv.FormatInt(c.UpdatedAt.UnixNano(), 36)
 		t, err := d.Submit(ctx, store.Task{
 			OrgID: c.OrgID, AgentID: *c.AgentID, Source: protocol.SourceBoard,
 			Origin:        store.Origin{Label: "Card " + c.Title, CardID: c.ID},
 			DedupeKey:     &dedupe,
-			Prompt:        cardPrompt(c, squad, comments, children),
+			Prompt:        cardPrompt(c, squad, comments, children, team),
 			Context:       fmt.Sprintf("Card %s of the squad %q, given to you by %s.", c.ID, squad.Name, c.RequestedBy),
 			RequestedBy:   c.RequestedBy,
 			RequestedByID: c.RequestedByID,
@@ -203,8 +207,33 @@ func (d *Dispatcher) handedOut(ctx context.Context, cardID string) []handout {
 // board_read_card shows the whole card.
 const maxHandedOutResult = 2000
 
-// cardPrompt is the task a card becomes.
-func cardPrompt(c store.Card, q store.Squad, comments []store.Comment, children []handout) string {
+// leadsTeam is who the lead of q may hand card c's work to, when c's agent
+// is that lead and c may still be handed on. Otherwise, or if that cannot
+// be read, it is none: the lead can still ask with squad_list.
+func (d *Dispatcher) leadsTeam(ctx context.Context, c store.Card, q store.Squad) []agentView {
+	if q.LeadID == nil || *q.LeadID != *c.AgentID || c.Depth >= store.MaxCardDepth {
+		return nil
+	}
+	agents, err := d.st.Agents(ctx, c.OrgID)
+	if err != nil {
+		d.log.Warn("could not read a squad's agents", "squad", q.ID, "error", err)
+		return nil
+	}
+	byID := map[string]store.Agent{}
+	for _, x := range agents {
+		byID[x.ID] = x
+	}
+	u, gone, err := d.requester(ctx, c.OrgID, c.RequestedByID)
+	if err != nil {
+		d.log.Warn("could not check who gave a card its work", "card", c.ID, "error", err)
+		return nil
+	}
+	return teammates(q, *c.AgentID, byID, u, gone)
+}
+
+// cardPrompt is the task a card becomes. team is who its agent, the lead,
+// may hand parts of it to; it is empty for anyone else.
+func cardPrompt(c store.Card, q store.Squad, comments []store.Comment, children []handout, team []agentView) string {
 	var prompt strings.Builder
 	// The title first: the task list shows a task by its first line.
 	prompt.WriteString(c.Title + "\n\nThis task is a card on the board of your squad " + q.Name + ". Do what it asks.\n")
@@ -233,6 +262,20 @@ func cardPrompt(c store.Card, q store.Squad, comments []store.Comment, children 
 				prompt.WriteString("  " + strings.ReplaceAll(r, "\n", "\n  ") + "\n")
 			}
 		}
+	}
+	// Without the members named here, leads did all the work themselves.
+	if len(team) > 0 {
+		prompt.WriteString("\nYou lead this squad. Its members, and what each does:\n")
+		for _, m := range team {
+			prompt.WriteString("- " + m.Name)
+			if m.Description != "" {
+				prompt.WriteString(": " + m.Description)
+			}
+			prompt.WriteString("\n")
+		}
+		prompt.WriteString("Hand each part of the work that a member does better than you to them, with " +
+			"board_create_card. They see only their card, so put all they need in its description. " +
+			"Do the rest yourself.\n")
 	}
 	// Weaker models otherwise comment on the card with board tools
 	// instead of doing the work.

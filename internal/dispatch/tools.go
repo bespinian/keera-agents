@@ -593,22 +593,32 @@ func (d *Dispatcher) toolListSquads(ctx context.Context, a store.Agent, t store.
 	}
 	out := []squadView{}
 	for _, q := range squads {
-		v := squadView{Name: q.Name, Goal: q.Goal, Members: []agentView{}}
+		v := squadView{Name: q.Name, Goal: q.Goal, Members: teammates(q, a.ID, byID, u, gone)}
 		for _, m := range q.Members {
 			if q.LeadID != nil && *q.LeadID == m.ID {
 				v.Lead = m.Name
-			}
-			other, ok := byID[m.ID]
-			if gone || !ok || other.ID == a.ID || !other.Enabled {
-				continue
-			}
-			if may, _ := May(other, u); may {
-				v.Members = append(v.Members, agentView{Name: other.Name, Description: other.Description})
 			}
 		}
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// teammates are the members of q, other than self, that a card for u could
+// go to: those that are on and take work from u. A card for any other would
+// not be picked up.
+func teammates(q store.Squad, self string, byID map[string]store.Agent, u gateway.User, gone bool) []agentView {
+	out := []agentView{}
+	for _, m := range q.Members {
+		other, ok := byID[m.ID]
+		if gone || !ok || other.ID == self || !other.Enabled {
+			continue
+		}
+		if may, _ := May(other, u); may {
+			out = append(out, agentView{Name: other.Name, Description: other.Description})
+		}
+	}
+	return out
 }
 
 // squadOf picks the squad, of the agent's squads, that a tool acts in: the

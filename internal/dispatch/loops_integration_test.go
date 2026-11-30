@@ -704,9 +704,21 @@ func TestACardThatHandsOutWorkWaitsAndComesBack(t *testing.T) {
 	e := setup(t)
 	lead := e.agent(t, "org_a", "Lead", store.AccessOrg)
 	writer := e.agent(t, "org_a", "Writer", store.AccessOrg)
-	e.squad(t, "org_a", writer.ID)
+	private := e.agent(t, "org_a", "Private", store.AccessOwner)
+	e.squad(t, "org_a", writer.ID, private.ID)
 	parent := e.card(t, "org_a", store.CardTodo, &lead.ID)
+	q, _ := e.st.Squad(e.ctx, parent.SquadID)
+	q.LeadID = &lead.ID
+	if _, err := e.st.UpdateSquad(e.ctx, q, q.MemberIDs()); err != nil {
+		t.Fatal(err)
+	}
 	task := e.pickUp(t, lead, parent)
+	// The lead is told who may take parts of the work: not Private, which
+	// takes no work from bob.
+	if !strings.Contains(task.Prompt, "You lead this squad") || !strings.Contains(task.Prompt, "- Writer\n") ||
+		strings.Contains(task.Prompt, "Private") {
+		t.Fatalf("the lead's prompt: %s", task.Prompt)
+	}
 
 	e.call(t, lead, task, "board_create_card", `{"title":"Draft the post","status":"todo","agent":"Writer"}`, "ok")
 	children, _ := e.st.ChildCards(e.ctx, parent.ID)
@@ -738,6 +750,10 @@ func TestACardThatHandsOutWorkWaitsAndComesBack(t *testing.T) {
 	}
 	if again == nil || !strings.Contains(again.Prompt, "The post: hello world.") || again.RequestedByID != "usr_bob" {
 		t.Fatalf("the parent's second task: %+v", again)
+	}
+	// Back with results, the lead combines them rather than hand out more.
+	if strings.Contains(again.Prompt, "You lead this squad") {
+		t.Errorf("the second prompt asks to hand out again: %s", again.Prompt)
 	}
 	// Finished without handing out more, it moves on to Review.
 	e.finish(t, again.ID, store.TaskSucceeded, "Published.", "")

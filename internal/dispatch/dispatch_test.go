@@ -168,7 +168,7 @@ func TestCardPrompt(t *testing.T) {
 		{ID: "card_1", Title: "Get the numbers", Status: store.CardReview, AgentName: "Counter", Result: "Revenue: 10.\nCosts: 4."},
 		{ID: "card_2", Title: "Check", Status: store.CardReview, Result: long},
 	}
-	got := cardPrompt(c, q, []store.Comment{{Author: "ada", Body: "Keep it short."}}, children)
+	got := cardPrompt(c, q, []store.Comment{{Author: "ada", Body: "Keep it short."}}, children, nil)
 	// The title comes first, since the task list shows a task by its first line.
 	if !strings.HasPrefix(got, "Write the report\n") {
 		t.Errorf("prompt does not start with the title: %q", got)
@@ -186,10 +186,21 @@ func TestCardPrompt(t *testing.T) {
 	if strings.Contains(got, long) {
 		t.Error("a long result is not cut")
 	}
-	got = cardPrompt(store.Card{Title: "T"}, store.Squad{Name: "Ops"}, nil, nil)
-	for _, unwanted := range []string{"Comments", "goal", "Cards handed out"} {
+	got = cardPrompt(store.Card{Title: "T"}, store.Squad{Name: "Ops"}, nil, nil, nil)
+	for _, unwanted := range []string{"Comments", "goal", "Cards handed out", "You lead"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("prompt has %q: %q", unwanted, got)
+		}
+	}
+
+	// The lead is told who it may hand work to, and what each does.
+	team := []agentView{{Name: "Counter", Description: "Does the numbers."}, {Name: "Quill"}}
+	got = cardPrompt(store.Card{Title: "T"}, store.Squad{Name: "Ops"}, nil, nil, team)
+	for _, want := range []string{
+		"You lead this squad.", "- Counter: Does the numbers.\n- Quill\n", "board_create_card",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lead's prompt lacks %q: %q", want, got)
 		}
 	}
 }
