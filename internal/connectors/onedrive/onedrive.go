@@ -10,7 +10,6 @@
 package onedrive
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -29,6 +28,7 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/internal/microsoft"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/oauth"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
+	"github.com/bespinian/keera-agents/internal/ooxml"
 )
 
 const (
@@ -244,7 +244,7 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 	if err != nil {
 		return connectors.File{}, nil, err
 	}
-	if id == "" || !validID.MatchString(id) {
+	if !validID.MatchString(id) {
 		return connectors.File{}, nil, fmt.Errorf("onedrive: %q is not a drive item id", web.Short(id, 80))
 	}
 	var it item
@@ -281,61 +281,48 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 
 // docxText extracts the paragraphs of a Word document.
 func docxText(b []byte) ([]byte, error) {
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	f, err := ooxml.Open(b)
 	if err != nil {
 		return nil, err
 	}
-	for _, zf := range zr.File {
-		if zf.Name != "word/document.xml" {
-			continue
+	var out bytes.Buffer
+	inText := false
+	err = f.Each(f.Main("word/document.xml"), func(tok xml.Token) {
+		// Each reads the whole part; text past what is returned is dropped.
+		if out.Len() >= connectors.MaxFileBytes {
+			return
 		}
-		rc, err := zf.Open()
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rc.Close() }()
-		// The limit guards against a small file that unzips to a huge one.
-		dec := xml.NewDecoder(io.LimitReader(rc, 64<<20))
-		var out bytes.Buffer
-		inText := false
-		for out.Len() < connectors.MaxFileBytes {
-			tok, err := dec.Token()
-			if err == io.EOF {
-				break
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "t":
+				inText = true
+			case "tab":
+				out.WriteByte('\t')
+			case "br", "cr":
+				out.WriteByte('\n')
 			}
-			if err != nil {
-				return nil, err
+		case xml.EndElement:
+			switch t.Name.Local {
+			case "t":
+				inText = false
+			case "p":
+				out.WriteByte('\n')
 			}
-			switch t := tok.(type) {
-			case xml.StartElement:
-				switch t.Name.Local {
-				case "t":
-					inText = true
-				case "tab":
-					out.WriteByte('\t')
-				case "br", "cr":
-					out.WriteByte('\n')
-				}
-			case xml.EndElement:
-				switch t.Name.Local {
-				case "t":
-					inText = false
-				case "p":
-					out.WriteByte('\n')
-				}
-			case xml.CharData:
-				if inText {
-					out.Write(t)
-				}
+		case xml.CharData:
+			if inText {
+				out.Write(t)
 			}
 		}
-		text := out.Bytes()
-		if len(text) > connectors.MaxFileBytes {
-			text = text[:connectors.MaxFileBytes]
-		}
-		return bytes.TrimSpace(text), nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return nil, errors.New("not a Word document")
+	text := out.Bytes()
+	if len(text) > connectors.MaxFileBytes {
+		text = text[:connectors.MaxFileBytes]
+	}
+	return bytes.TrimSpace(text), nil
 }
 
 func (a *Adapter) Write(ctx context.Context, conn connectors.Connection, folder, name, mimeType string, content []byte) (connectors.File, error) {

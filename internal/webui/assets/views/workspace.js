@@ -12,7 +12,7 @@ import {
   confirm,
   toast,
   card,
-  every,
+  actionCard,
   date,
   money,
   avatarOf,
@@ -42,6 +42,7 @@ import {
   gatewayKeyLink,
   ownerLink,
   machineButtons,
+  loadMachine,
 } from "../common.js";
 import { noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
@@ -51,15 +52,8 @@ import { workspaceForm, connectSteps } from "./workspaces.js";
 import { agentCostCard } from "./billing.js";
 
 export async function workspaceView(ctx) {
-  let w;
-  try {
-    w = await api.workspace(ctx.param);
-  } catch (err) {
-    if (err.status === 404) {
-      return gone(ctx, "/workspaces", "Workspaces", "No such workspace", "It was deleted, or it is not yours.");
-    }
-    throw err;
-  }
+  const w = await loadMachine(ctx, api.workspace);
+  if (!w) return gone(ctx, "/workspaces", "Workspaces", "No such workspace", "It was deleted, or it is not yours.");
   const state = workspaceState(w);
   ctx.setTitle(
     w.name,
@@ -68,13 +62,6 @@ export async function workspaceView(ctx) {
     // Running is the usual state, so only another one is pointed out.
     state !== "running" ? agentStatePill(state, w.state_detail) : null,
   );
-
-  if (w.state === "starting") {
-    every(ctx, 4000, async () => {
-      const fresh = await api.workspace(w.id);
-      if (fresh.state !== "starting") ctx.reload();
-    });
-  }
 
   const { strip, panel } = detailTabs(
     ctx,
@@ -217,37 +204,27 @@ async function settingsTab(ctx, w) {
     "div",
     { class: "grid", style: { maxWidth: "820px" } },
     settings,
-    h(
-      "div",
-      { class: "card" },
+    actionCard(
+      "Delete this workspace",
+      "Stops its machine, deletes its files, and revokes its key.",
       h(
-        "div",
-        { class: "card-body row", style: { flexWrap: "wrap" } },
-        h(
-          "div",
-          { class: "stack", style: { flex: "1 1 280px" } },
-          h("strong", {}, "Delete this workspace"),
-          h("span", { class: "muted small" }, "Stops its machine, deletes its files, and revokes its key."),
-        ),
-        h(
-          "button",
-          {
-            class: "btn btn-danger",
-            onClick: () =>
-              confirm({
-                title: `Delete ${w.name}?`,
-                body: "Its machine and every file in it are deleted, and its key is revoked. This cannot be undone.",
-                confirmLabel: "Delete workspace",
-                danger: true,
-                onConfirm: () => api.deleteWorkspace(w.id),
-                done: () => {
-                  ctx.navigate("/workspaces");
-                  return `${w.name} deleted`;
-                },
-              }),
-          },
-          "Delete workspace",
-        ),
+        "button",
+        {
+          class: "btn btn-danger",
+          onClick: () =>
+            confirm({
+              title: `Delete ${w.name}?`,
+              body: "Its machine and every file in it are deleted, and its key is revoked. This cannot be undone.",
+              confirmLabel: "Delete workspace",
+              danger: true,
+              onConfirm: () => api.deleteWorkspace(w.id),
+              done: () => {
+                ctx.navigate("/workspaces");
+                return `${w.name} deleted`;
+              },
+            }),
+        },
+        "Delete workspace",
       ),
     ),
   );

@@ -1801,6 +1801,26 @@ export function card(title, body, { tools, style, bodyClass = "card-body" } = {}
   );
 }
 
+/** actionCard is a card that offers one action: a title and a note on what
+ *  it does, with its button beside them. */
+export function actionCard(title, note, button) {
+  return h(
+    "div",
+    { class: "card" },
+    h(
+      "div",
+      { class: "card-body row", style: { flexWrap: "wrap" } },
+      h(
+        "div",
+        { class: "stack", style: { flex: "1 1 280px" } },
+        h("strong", {}, title),
+        h("span", { class: "muted small" }, note),
+      ),
+      button,
+    ),
+  );
+}
+
 /** fail focuses a form's field at fault and throws { message }, for
  *  formModal to show. A field in a closed fold cannot take focus, so the fold
  *  opens first. */

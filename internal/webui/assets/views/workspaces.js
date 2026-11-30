@@ -30,6 +30,7 @@ import {
   stateNote,
   machineFold,
   fillModels,
+  projectOwnerRows,
   EXPERIENCES,
   shellArg,
 } from "../common.js";
@@ -204,54 +205,21 @@ export async function workspaceForm(ctx, workspace) {
   listModels();
 
   // Only administrators get the projects, as only they choose one.
-  const projects = catalog.projects || [];
-  const project = projects.length
-    ? h(
-        "select",
-        {
-          class: "select",
-          onChange: async (e) => {
-            const select = e.target;
-            select.disabled = true;
-            try {
-              catalog = await api.catalog(select.value);
-              listModels();
-            } catch (err) {
-              toast(err.message, "bad");
-            } finally {
-              select.disabled = false;
-            }
-          },
-        },
-        projects.map((p) =>
-          h("option", { value: p.id, selected: p.id === (w.project_id || catalog.project_id) }, p.name),
-        ),
-      )
-    : null;
-
-  const people = (members && members.data) || [];
-  const owner =
-    people.length > 1
-      ? h(
-          "select",
-          { class: "select" },
-          people.map((m) =>
-            h("option", { value: m.id, selected: m.id === me.user_id }, m.name ? `${m.name} (${m.email})` : m.email),
-          ),
-        )
-      : null;
-
-  // Two to a row, in this order, whichever there are.
-  const placed = [
-    project && field("Project", project, "Decides which models it may use and whose budget it spends."),
-    owner && field("Owner", owner, "Only they can get in. It spends in their name."),
-    field("Model", model, "The one the coding agent starts with. You can pick any other your key may use in it."),
-  ].filter(Boolean);
-  const rows = [];
-  for (let i = 0; i < placed.length; i += 2) {
-    const pair = placed.slice(i, i + 2);
-    rows.push(pair.length > 1 ? h("div", { class: "field-row" }, pair) : pair[0]);
-  }
+  const { project, owner, rows } = projectOwnerRows({
+    me,
+    catalog,
+    members,
+    projectID: w.project_id,
+    model,
+    hints: {
+      owner: "Only they can get in. It spends in their name.",
+      model: "The one the coding agent starts with. You can pick any other your key may use in it.",
+    },
+    onCatalog: (c) => {
+      catalog = c;
+      listModels();
+    },
+  });
 
   const machine = machineFold(ctx.state.me, w.class || {}, {
     memory: "Such as 2Gi or 8Gi.",

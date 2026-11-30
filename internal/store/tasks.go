@@ -163,9 +163,8 @@ func (s *Store) Task(ctx context.Context, id string) (Task, error) {
 
 // DedupedTask is the agent's task with the dedupe key.
 func (s *Store) DedupedTask(ctx context.Context, agentID, key string) (Task, error) {
-	t, err := scanTask(s.pool.QueryRow(ctx, taskSelect+` WHERE t.agent_id = $1 AND t.dedupe_key = $2`,
+	return scanTask(s.pool.QueryRow(ctx, taskSelect+` WHERE t.agent_id = $1 AND t.dedupe_key = $2`,
 		agentID, key))
-	return t, notFound(err)
 }
 
 // TaskQuery narrows a task list. Empty fields do not narrow.
@@ -396,25 +395,38 @@ type TaskPoint struct {
 // Empty ones are there too, as zeroes, so a chart has no gaps.
 func (s *Store) TaskSeries(ctx context.Context, orgID, agentID string, since time.Time, daily bool, loc *time.Location) ([]TaskPoint, error) {
 	at := Buckets(since, time.Now(), daily, loc)
-	rows, err := s.pool.Query(ctx, `SELECT date_trunc($2, created_at, $3), count(*),
+	return series(ctx, s, at, func(p *TaskPoint) (*time.Time, []any) {
+		return &p.At, []any{&p.Tasks, &p.Failed}
+	}, `SELECT date_trunc($2, created_at, $3), count(*),
 		count(*) FILTER (WHERE state = 'failed')
 		FROM tasks WHERE org_id = $1 AND ($5 = '' OR agent_id = $5) AND created_at >= $4 GROUP BY 1`,
 		orgID, BucketUnit(daily), loc.String(), at[0], agentID)
+}
+
+// series runs a query of one row per hour or day, its time first, and gives
+// each of the buckets at a point: the row for it, or zeroes, so a chart has
+// no gaps. fields names where a point keeps its time and the rest of a row.
+func series[T any](ctx context.Context, s *Store, at []time.Time,
+	fields func(*T) (*time.Time, []any), sql string, args ...any,
+) ([]T, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
-	counted := map[int64]TaskPoint{}
-	var row TaskPoint
-	if _, err := pgx.ForEachRow(rows, []any{&row.At, &row.Tasks, &row.Failed}, func() error {
-		counted[row.At.Unix()] = row
+	var p T
+	when, rest := fields(&p)
+	byTime := map[int64]T{}
+	if _, err := pgx.ForEachRow(rows, append([]any{when}, rest...), func() error {
+		byTime[when.Unix()] = p
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	out := make([]TaskPoint, len(at))
+	out := make([]T, len(at))
 	for i, t := range at {
-		out[i] = counted[t.Unix()]
-		out[i].At = t
+		out[i] = byTime[t.Unix()]
+		when, _ := fields(&out[i])
+		*when = t
 	}
 	return out, nil
 }
@@ -507,6 +519,15 @@ func (s *Store) Started(ctx context.Context, orgID string, now time.Time) (bool,
 		OR EXISTS (SELECT 1 FROM agents WHERE org_id = $1 AND kind = 'agent' AND created_at < $2)`,
 		orgID, now.Add(-TaskRetention)).Scan(&started)
 	return started, err
+}
+
+// SetupCounts counts an organisation's agents and connections, for the
+// getting started guide.
+func (s *Store) SetupCounts(ctx context.Context, orgID string) (agents, connections int, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM agents WHERE org_id = $1 AND kind = 'agent' AND deleted_at IS NULL),
+		(SELECT count(*) FROM connections WHERE org_id = $1)`, orgID).Scan(&agents, &connections)
+	return agents, connections, err
 }
 
 // Gauges is the state /metrics reports, as the database has it now.

@@ -105,22 +105,14 @@ func appendHistory(path string, turns ...turn) error {
 // crash leaves the old one whole.
 func compactHistory(path string) error {
 	turns := loadHistory(path, keepTurns)
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(f)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
 	for _, t := range turns {
 		if err := enc.Encode(t); err != nil {
-			_ = f.Close()
 			return err
 		}
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := writeFile(path, buf.Bytes(), 0o600); err != nil {
 		return err
 	}
 	pruneAttachments(attachmentsDir(path), turns)

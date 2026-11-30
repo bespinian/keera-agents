@@ -187,6 +187,25 @@ func (s *Store) AgentBindingCounts(ctx context.Context, orgID string) (map[strin
 		WHERE a.org_id = $1 GROUP BY b.agent_id`, orgID)
 }
 
+// AgentBindingCount counts one agent's bindings, as AgentBindingCounts does.
+func (s *Store) AgentBindingCount(ctx context.Context, agentID string) (int, error) {
+	return s.bindingCount(ctx, `b.agent_id = $1`, agentID)
+}
+
+// ConnectionBindingCount counts one connection's bindings, as BindingCounts
+// does.
+func (s *Store) ConnectionBindingCount(ctx context.Context, connectionID string) (int, error) {
+	return s.bindingCount(ctx, `b.connection_id = $1`, connectionID)
+}
+
+// bindingCount counts bindings of machines that are not deleted.
+func (s *Store) bindingCount(ctx context.Context, where, arg string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM bindings b
+		JOIN agents a ON a.id = b.agent_id AND a.deleted_at IS NULL WHERE `+where, arg).Scan(&n)
+	return n, err
+}
+
 func (s *Store) SetWatchCursor(ctx context.Context, id, cursor string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE bindings SET cursor = $2, checked_at = now() WHERE id = $1`,
 		id, cursor)

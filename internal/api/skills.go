@@ -208,23 +208,6 @@ func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request, p Principal
 // task's prompt.
 const maxAgentSkills = 50
 
-// setAgentSkills gives an agent exactly the skills listed.
-func (s *Server) setAgentSkills(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.editableAgent(r, p, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	return s.giveSkills(w, r, p, a)
-}
-
-func (s *Server) setWorkspaceSkills(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
-	return s.giveSkills(w, r, p, a)
-}
-
 // giveSkills gives an agent or a workspace exactly the skills listed, and
 // answers them.
 func (s *Server) giveSkills(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {

@@ -29,7 +29,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
@@ -53,8 +52,7 @@ const (
 	stsRegion  = "us-east-1"
 	stsVersion = "2011-06-15"
 	// sessionLife is how long an assumed role's session lasts, and
-	// renewBefore how long before its end a new one is taken, so a call
-	// never goes out with credentials about to expire.
+	// renewBefore how long before its end a new one is taken.
 	sessionLife = time.Hour
 	renewBefore = 5 * time.Minute
 	// maxResponse bounds what a call reads.
@@ -72,17 +70,11 @@ type Adapter struct {
 	base string
 	now  func() time.Time
 
-	mu       sync.Mutex
-	sessions map[string]session
+	sessions *web.Cache[creds]
 	// buckets maps a bucket's name, unique across AWS, to its region.
 	buckets *web.Cache[string]
 	apitool.Set
 	oauth.Accounts
-}
-
-type session struct {
-	creds creds
-	exp   time.Time
 }
 
 func New(opts connectors.Options) *Adapter {
@@ -91,10 +83,12 @@ func New(opts connectors.Options) *Adapter {
 	// not hold. The answer itself says where to go, such as a bucket's region.
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	a := &Adapter{
-		hc:       &hc,
-		base:     web.Endpoint(opts, "aws", ""),
-		now:      time.Now,
-		sessions: map[string]session{},
+		hc:   &hc,
+		base: web.Endpoint(opts, "aws", ""),
+		now:  time.Now,
+		// A session is kept until renewBefore its end, so a call never goes
+		// out with credentials about to expire.
+		sessions: web.NewCache[creds](sessionLife-renewBefore, 10000),
 		buckets:  web.NewCache[string](time.Hour, 10000),
 	}
 	a.Set = a.toolSet()
@@ -216,18 +210,16 @@ func sessionName(account string) string {
 // not signed: the token in params proves who asks.
 func (a *Adapter) assume(ctx context.Context, base creds, role, action string, params url.Values) (creds, error) {
 	key := web.Fingerprint(base.ID, base.Secret, role, params.Get("WebIdentityToken"))
+	// The session's life counts from before it is asked for, so it never
+	// outlasts what AWS grants.
 	now := a.now()
-	a.mu.Lock()
-	s, ok := a.sessions[key]
-	a.mu.Unlock()
-	if ok && now.Before(s.exp.Add(-renewBefore)) {
-		return s.creds, nil
+	if c, ok := a.sessions.Get(key, now); ok {
+		return c, nil
 	}
 	type credentials struct {
-		ID         string    `xml:"AccessKeyId"`
-		Secret     string    `xml:"SecretAccessKey"`
-		Token      string    `xml:"SessionToken"`
-		Expiration time.Time `xml:"Expiration"`
+		ID     string `xml:"AccessKeyId"`
+		Secret string `xml:"SecretAccessKey"`
+		Token  string `xml:"SessionToken"`
 	}
 	var out struct {
 		Role credentials `xml:"AssumeRoleResult>Credentials"`
@@ -244,16 +236,9 @@ func (a *Adapter) assume(ctx context.Context, base creds, role, action string, p
 	if got.ID == "" || got.Secret == "" {
 		return creds{}, fmt.Errorf("AWS STS answered %s without credentials", action)
 	}
-	s = session{creds: creds{ID: got.ID, Secret: got.Secret, Token: got.Token}, exp: got.Expiration}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for k, old := range a.sessions {
-		if now.After(old.exp) {
-			delete(a.sessions, k)
-		}
-	}
-	a.sessions[key] = s
-	return s.creds, nil
+	s := creds{ID: got.ID, Secret: got.Secret, Token: got.Token}
+	a.sessions.Put(key, s, now)
+	return s, nil
 }
 
 type identity struct {
@@ -380,17 +365,15 @@ func (c client) request(ctx context.Context, service, method, u string, body []b
 	return req, nil
 }
 
-// send makes a signed request and returns the answer, whatever its status.
-func (c client) send(ctx context.Context, service, method, u string, body []byte, header http.Header) (*http.Response, error) {
+// send makes a signed request and returns the answer, as web.Send does.
+func (c client) send(ctx context.Context, service, method, u string, body []byte, header http.Header,
+	fail func(status int, body []byte) error,
+) (*http.Response, error) {
 	req, err := c.request(ctx, service, method, u, body, header)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := web.Call(c.a.hc, req)
-	if err != nil {
-		return nil, fmt.Errorf("could not reach %s: %w", labels[service], err)
-	}
-	return resp, nil
+	return web.Send(c.a.hc, req, labels[service], fail)
 }
 
 // do makes a signed request and returns the body of a 2xx answer.

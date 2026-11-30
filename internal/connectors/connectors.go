@@ -506,9 +506,7 @@ func Descriptors() []Descriptor {
 	defer mu.RUnlock()
 	var out []Descriptor
 	for _, k := range order {
-		if d, ok := descs[k]; ok {
-			out = append(out, d)
-		}
+		out = append(out, descs[k])
 	}
 	return out
 }

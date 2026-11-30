@@ -59,6 +59,17 @@ func (s *Server) workspaceRef(r *http.Request, p Principal) (store.Agent, error)
 	return a, found(err, visible, "workspace")
 }
 
+// onWorkspace serves f for the workspace in the path, if the caller sees it.
+func (s *Server) onWorkspace(f machineHandler) handler {
+	return func(w http.ResponseWriter, r *http.Request, p Principal) error {
+		a, err := s.workspaceRef(r, p)
+		if err != nil {
+			return err
+		}
+		return f(w, r, p, a)
+	}
+}
+
 // listWorkspaces lists the caller's workspaces, or with ?all=true every one
 // in the organisation, for an administrator.
 func (s *Server) listWorkspaces(w http.ResponseWriter, r *http.Request, p Principal) error {
@@ -206,31 +217,11 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request, p Princ
 	if err := s.applyWorkspace(r.Context(), p, &a, in); err != nil {
 		return badRequest(err.Error())
 	}
-	out, err := s.st.UpdateAgent(r.Context(), a)
-	if err = saved(err, "name_taken", nameTaken(p, a)); err != nil {
-		return err
-	}
-	s.record(r.Context(), p, "workspace.update", out.ID, map[string]any{"name": out.Name})
-	s.rekeyIfChanged(r.Context(), out)
-	// The runtime starts the experience once, so a new one needs a new
-	// container, as a new image or machine does. The volume stays.
-	if out.Enabled && (before.Image != out.Image || before.Class != out.Class || before.Experience != out.Experience) {
-		s.startLater(out)
-	}
-	return writeJSON(w, http.StatusOK, viewWorkspace(p, out))
-}
-
-func (s *Server) deleteWorkspace(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
+	out, err := s.saveMachine(r, p, before, a, nameTaken(p, a))
 	if err != nil {
 		return err
 	}
-	if err := s.fleet.Delete(r.Context(), a); err != nil {
-		return runtimeErr(err)
-	}
-	s.record(r.Context(), p, "workspace.delete", a.ID, map[string]any{"name": a.Name})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return writeJSON(w, http.StatusOK, viewWorkspace(p, out))
 }
 
 // setWorkspaceEnabled starts, stops or restarts a workspace. A restart
@@ -249,14 +240,6 @@ func (s *Server) setWorkspaceEnabled(enabled, restart bool) handler {
 	}
 }
 
-func (s *Server) workspaceLogs(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
-	return s.streamLogs(w, r, a)
-}
-
 // workspaceActivity is a workspace's chart, as agentActivity is an agent's:
 // a workspace runs no tasks, so it is what its machine cost and how often
 // someone connected, over the window in ?since.
@@ -265,13 +248,11 @@ func (s *Server) workspaceActivity(w http.ResponseWriter, r *http.Request, p Pri
 	if err != nil {
 		return err
 	}
-	window, err := parseWindow(r)
+	since, daily, zone, err := chartWindow(r)
 	if err != nil {
 		return err
 	}
-	daily := isDaily(window)
-	zone, _ := time.LoadLocation(defaultZone)
-	points, err := s.st.WorkspaceSeries(r.Context(), p.OrgID, a.ID, time.Now().Add(-window), daily, zone)
+	points, err := s.st.WorkspaceSeries(r.Context(), p.OrgID, a.ID, since, daily, zone)
 	if err != nil {
 		return err
 	}
@@ -309,14 +290,6 @@ type workspacePoint struct {
 	Connections  int64     `json:"connections"`
 	RunningHours int64     `json:"running_hours"`
 	CostMicros   int64     `json:"cost_micros"`
-}
-
-func (s *Server) createWorkspaceBinding(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
-	return s.bind(w, r, p, a)
 }
 
 // ------------------------------------------------------------ connect

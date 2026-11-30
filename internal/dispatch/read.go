@@ -370,9 +370,8 @@ func imageResult(f connectors.File, content []byte) (protocol.ToolResult, error)
 	case err != nil:
 		return protocol.ToolResult{}, fmt.Errorf("%s cannot be read as an image: it may be damaged", f.Name)
 	}
+	// Fit returns only formats ImageURL takes, within its limit, so the URL
+	// is never empty.
 	url := protocol.ImageURL(mime, data)
-	if url == "" {
-		return protocol.ToolResult{}, fmt.Errorf("%s is too large an image to see", f.Name)
-	}
 	return protocol.ToolResult{Content: fmt.Sprintf("%s (%s, %d bytes)", f.Name, mime, len(content)), Images: []string{url}}, nil
 }

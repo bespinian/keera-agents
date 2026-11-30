@@ -145,17 +145,17 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/v1/agents", s.createAgent)
 	route("GET /api/v1/agents/{id}", s.getAgent)
 	route("PATCH /api/v1/agents/{id}", s.updateAgent)
-	route("DELETE /api/v1/agents/{id}", s.deleteAgent)
+	route("DELETE /api/v1/agents/{id}", s.onAgent(s.deleteMachine))
 	route("POST /api/v1/agents/{id}/start", s.setEnabled(true, false))
 	route("POST /api/v1/agents/{id}/stop", s.setEnabled(false, false))
 	route("POST /api/v1/agents/{id}/restart", s.setEnabled(true, true))
 	route("POST /api/v1/agents/{id}/take-over", s.takeOverAgent)
 	route("GET /api/v1/agents/{id}/activity", s.agentActivity)
-	route("GET /api/v1/agents/{id}/cost", s.agentCost)
-	route("GET /api/v1/agents/{id}/logs", s.agentLogs)
+	route("GET /api/v1/agents/{id}/cost", s.onAgent(s.machineCost))
+	route("GET /api/v1/agents/{id}/logs", s.onAgent(s.streamLogs))
 	route("POST /api/v1/agents/{id}/tasks", s.giveTask)
-	route("POST /api/v1/agents/{id}/bindings", s.createBinding)
-	route("PUT /api/v1/agents/{id}/skills", s.setAgentSkills)
+	route("POST /api/v1/agents/{id}/bindings", s.onAgent(s.bind))
+	route("PUT /api/v1/agents/{id}/skills", s.onAgent(s.giveSkills))
 	route("DELETE /api/v1/bindings/{id}", s.deleteBinding)
 
 	// {id} is a workspace's id, or the name of one of the caller's own.
@@ -163,15 +163,15 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/v1/workspaces", s.createWorkspace)
 	route("GET /api/v1/workspaces/{id}", s.getWorkspace)
 	route("PATCH /api/v1/workspaces/{id}", s.updateWorkspace)
-	route("DELETE /api/v1/workspaces/{id}", s.deleteWorkspace)
+	route("DELETE /api/v1/workspaces/{id}", s.onWorkspace(s.deleteMachine))
 	route("POST /api/v1/workspaces/{id}/start", s.setWorkspaceEnabled(true, false))
 	route("POST /api/v1/workspaces/{id}/stop", s.setWorkspaceEnabled(false, false))
 	route("POST /api/v1/workspaces/{id}/restart", s.setWorkspaceEnabled(true, true))
-	route("GET /api/v1/workspaces/{id}/logs", s.workspaceLogs)
+	route("GET /api/v1/workspaces/{id}/logs", s.onWorkspace(s.streamLogs))
 	route("GET /api/v1/workspaces/{id}/activity", s.workspaceActivity)
-	route("GET /api/v1/workspaces/{id}/cost", s.workspaceCost)
-	route("POST /api/v1/workspaces/{id}/bindings", s.createWorkspaceBinding)
-	route("PUT /api/v1/workspaces/{id}/skills", s.setWorkspaceSkills)
+	route("GET /api/v1/workspaces/{id}/cost", s.onWorkspace(s.machineCost))
+	route("POST /api/v1/workspaces/{id}/bindings", s.onWorkspace(s.bind))
+	route("PUT /api/v1/workspaces/{id}/skills", s.onWorkspace(s.giveSkills))
 	route("POST /api/v1/workspaces/{id}/connect", s.connectWorkspace)
 
 	route("GET /api/v1/me/ssh-keys", s.listSSHKeys)
@@ -496,11 +496,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, p Principal) e
 // it at start, to name its first screen.
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, p Principal) error {
 	ctx := r.Context()
-	agents, err := s.st.Agents(ctx, p.OrgID)
-	if err != nil {
-		return err
-	}
-	conns, err := s.st.Connections(ctx, p.OrgID)
+	agents, conns, err := s.st.SetupCounts(ctx, p.OrgID)
 	if err != nil {
 		return err
 	}
@@ -509,7 +505,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, p Principal) erro
 		return err
 	}
 	return writeJSON(w, http.StatusOK, map[string]any{
-		"agents": len(agents), "connections": len(conns), "started": started,
+		"agents": agents, "connections": conns, "started": started,
 	})
 }
 
@@ -525,17 +521,14 @@ type activity struct {
 // window in ?since.
 func (s *Server) taskActivity(r *http.Request, orgID, agentID string) (activity, error) {
 	ctx := r.Context()
-	window, err := parseWindow(r)
+	since, daily, zone, err := chartWindow(r)
 	if err != nil {
 		return activity{}, err
 	}
-	since := time.Now().Add(-window)
 	counts, err := s.st.TaskCounts(ctx, orgID, agentID, since)
 	if err != nil {
 		return activity{}, err
 	}
-	daily := isDaily(window)
-	zone, _ := time.LoadLocation(defaultZone)
 	series, err := s.st.TaskSeries(ctx, orgID, agentID, since, daily, zone)
 	if err != nil {
 		return activity{}, err
@@ -543,19 +536,25 @@ func (s *Server) taskActivity(r *http.Request, orgID, agentID string) (activity,
 	return activity{Tasks: counts, Series: series, Bucket: store.BucketUnit(daily)}, nil
 }
 
-// parseWindow reads ?since, how far back a chart or report goes: 7 days
-// unless it says otherwise, and no more than the 90 days tasks are kept.
-func parseWindow(r *http.Request) (time.Duration, error) {
+// chartWindow reads ?since, how far back a chart or report goes: 7 days
+// unless it says otherwise, and no more than the 90 days tasks are kept. It
+// returns when the window starts, whether it is counted per day, and the
+// zone its days are read in.
+func chartWindow(r *http.Request) (since time.Time, daily bool, zone *time.Location, err error) {
 	window, err := time.ParseDuration(cmp.Or(r.URL.Query().Get("since"), "168h"))
 	if err != nil || window < time.Hour || window > store.TaskRetention {
-		return 0, badRequest("since is a duration from 1h to 2160h, such as 168h")
+		return since, false, nil, badRequest("since is a duration from 1h to 2160h, such as 168h")
 	}
-	return window, nil
+	// Hours read badly past two days, and days say little within one.
+	return time.Now().Add(-window), window > 48*time.Hour, chartZone(), nil
 }
 
-// isDaily reports whether a window is counted per day. Hours read badly past
-// two days, and days say little within one.
-func isDaily(window time.Duration) bool { return window > 48*time.Hour }
+// chartZone is defaultZone, loaded once. Loaded on first use: at start, the
+// zone data built into the binary may not be ready yet.
+var chartZone = sync.OnceValue(func() *time.Location {
+	zone, _ := time.LoadLocation(defaultZone)
+	return zone
+})
 
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, p Principal) error {
 	if !p.CanAdmin() {

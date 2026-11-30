@@ -63,14 +63,12 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request, p Principal) erro
 	if !slices.Contains(usageGroups, groupBy) {
 		return badRequest("group_by is project, agent, user or day")
 	}
-	window, err := parseWindow(r)
+	since, daily, zone, err := chartWindow(r)
 	if err != nil {
 		return err
 	}
 	ctx := r.Context()
-	daily := isDaily(window)
-	zone, _ := time.LoadLocation(defaultZone)
-	at := store.Buckets(time.Now().Add(-window), time.Now(), daily, zone)
+	at := store.Buckets(since, time.Now(), daily, zone)
 	points, err := s.st.Usage(ctx, p.OrgID, at[0], daily, zone)
 	if err != nil {
 		return err

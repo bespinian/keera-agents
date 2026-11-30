@@ -33,6 +33,7 @@ import {
   agentPath,
   machineFold,
   fillModels,
+  projectOwnerRows,
   stateNote,
   AGENT_STATES,
   BUILTINS,
@@ -302,56 +303,23 @@ export async function agentForm(ctx, agent) {
   const mcp = fold("MCP servers", field("MCP servers it may call", h("div", {}, mcpAll.el, mcpGrid), mcpHint));
   mcp.open = a.mcp_servers != null;
 
-  const projects = catalog.projects || [];
-  const project = projects.length
-    ? h(
-        "select",
-        {
-          class: "select",
-          onChange: async (e) => {
-            const select = e.target;
-            select.disabled = true;
-            try {
-              catalog = await api.catalog(select.value);
-              listModels();
-              fillToolModels(transcription.value, ticked(asks));
-              fillServers(ticked(servers));
-            } catch (err) {
-              toast(err.message, "bad");
-            } finally {
-              select.disabled = false;
-            }
-          },
-        },
-        projects.map((p) =>
-          h("option", { value: p.id, selected: p.id === (a.project_id || catalog.project_id) }, p.name),
-        ),
-      )
-    : null;
-
-  const people = (members && members.data) || [];
-  const owner =
-    people.length > 1
-      ? h(
-          "select",
-          { class: "select" },
-          people.map((m) =>
-            h("option", { value: m.id, selected: m.id === me.user_id }, m.name ? `${m.name} (${m.email})` : m.email),
-          ),
-        )
-      : null;
-
-  // Two to a row, in this order, whichever there are.
-  const placed = [
-    project && field("Project", project, "Decides which models it may use and whose budget it spends."),
-    owner && field("Owner", owner, "It works for them and spends in their name."),
-    field("Model", model, "What it thinks with. Pick a model that supports tool calling."),
-  ].filter(Boolean);
-  const rows = [];
-  for (let i = 0; i < placed.length; i += 2) {
-    const pair = placed.slice(i, i + 2);
-    rows.push(pair.length > 1 ? h("div", { class: "field-row" }, pair) : pair[0]);
-  }
+  const { project, owner, rows } = projectOwnerRows({
+    me,
+    catalog,
+    members,
+    projectID: a.project_id,
+    model,
+    hints: {
+      owner: "It works for them and spends in their name.",
+      model: "What it thinks with. Pick a model that supports tool calling.",
+    },
+    onCatalog: (c) => {
+      catalog = c;
+      listModels();
+      fillToolModels(transcription.value, ticked(asks));
+      fillServers(ticked(servers));
+    },
+  });
 
   const tools = (me.builtins && me.builtins.length ? me.builtins : Object.keys(BUILTINS)).map((b) => {
     const [label, hint] = BUILTINS[b] || [b, ""];

@@ -30,21 +30,21 @@ const (
 )
 
 type Adapter struct {
-	files workspace.Files
+	workspace.Files
 	apitool.Set
 	workspace.Accounts
 }
 
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{
-		files: workspace.Files{
+		Files: workspace.Files{
 			Client:   workspace.NewClient(opts, scope, workspace.DriveMetadata, workspace.DriveFile),
 			MimeType: mimeType, Noun: "document", Arg: "document_id",
 			API: web.Endpoint(opts, "docs", "https://docs.googleapis.com") + "/v1/documents",
 		},
 	}
 	a.Set = apitool.Set{
-		a.files.FindTool(),
+		a.FindTool(),
 		{
 			Name: "read",
 			Description: "Read a Google Doc as text: headings start with #, list items with - or 1., " +
@@ -88,7 +88,7 @@ func New(opts connectors.Options) *Adapter {
 			Run:   apitool.Typed(a.create),
 		},
 	}
-	a.Accounts = workspace.NewAccounts(a.files.Client, "Google Docs API and the Google Drive API")
+	a.Accounts = workspace.NewAccounts(a.Client, "Google Docs API and the Google Drive API")
 	return a
 }
 
@@ -110,14 +110,6 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 	}
 }
 
-func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
-	return a.files.Check(ctx, conn)
-}
-
-func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target string) (string, error) {
-	return a.files.Target(ctx, conn, target)
-}
-
 type docView struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
@@ -130,12 +122,12 @@ func (a *Adapter) read(ctx context.Context, conn connectors.Connection, target s
 	DocumentID string `json:"document_id"`
 },
 ) (any, error) {
-	s, id, err := a.files.Open(conn, target, in.DocumentID)
+	s, id, err := a.Open(conn, target, in.DocumentID)
 	if err != nil {
 		return nil, err
 	}
 	var d document
-	if err := a.files.Do(ctx, s, http.MethodGet, a.files.API+"/"+id+"?includeTabsContent=true", nil, &d); err != nil {
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?includeTabsContent=true", nil, &d); err != nil {
 		return nil, fmt.Errorf("reading the document: %w", err)
 	}
 	full := d.text()
@@ -155,13 +147,13 @@ func (a *Adapter) append(ctx context.Context, conn connectors.Connection, target
 	if err := apitool.Need("text", in.Text); err != nil {
 		return nil, err
 	}
-	s, id, err := a.files.Open(conn, target, in.DocumentID)
+	s, id, err := a.Open(conn, target, in.DocumentID)
 	if err != nil {
 		return nil, err
 	}
 	// The end of the body is inside its last paragraph, so a newline first
 	// starts a new one.
-	_, err = a.files.BatchUpdate(ctx, s, id, map[string]any{"insertText": map[string]any{
+	_, err = a.BatchUpdate(ctx, s, id, map[string]any{"insertText": map[string]any{
 		"text": "\n" + strings.TrimRight(in.Text, "\n"), "endOfSegmentLocation": map[string]any{},
 	}})
 	if err != nil {
@@ -180,11 +172,11 @@ func (a *Adapter) replaceText(ctx context.Context, conn connectors.Connection, t
 	if in.Find == "" {
 		return nil, apitool.Need("find", in.Find)
 	}
-	s, id, err := a.files.Open(conn, target, in.DocumentID)
+	s, id, err := a.Open(conn, target, in.DocumentID)
 	if err != nil {
 		return nil, err
 	}
-	r, err := a.files.BatchUpdate(ctx, s, id, map[string]any{"replaceAllText": map[string]any{
+	r, err := a.BatchUpdate(ctx, s, id, map[string]any{"replaceAllText": map[string]any{
 		"containsText": map[string]any{"text": in.Find, "matchCase": in.MatchCase == nil || *in.MatchCase},
 		"replaceText":  in.Replace,
 	}})
@@ -208,12 +200,12 @@ func (a *Adapter) create(ctx context.Context, conn connectors.Connection, target
 	if err != nil {
 		return nil, err
 	}
-	f, err := a.files.Create(ctx, s, target, in.Title, in.FolderID)
+	f, err := a.Create(ctx, s, target, in.Title, in.FolderID)
 	if err != nil {
 		return nil, err
 	}
 	if in.Text != "" {
-		_, err := a.files.BatchUpdate(ctx, s, f.ID, map[string]any{"insertText": map[string]any{
+		_, err := a.BatchUpdate(ctx, s, f.ID, map[string]any{"insertText": map[string]any{
 			"text": in.Text, "location": map[string]any{"index": 1},
 		}})
 		if err != nil {

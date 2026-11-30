@@ -36,7 +36,7 @@ const (
 var validObjectID = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_:-]{0,49}$`)
 
 type Adapter struct {
-	files workspace.Files
+	workspace.Files
 	apitool.Set
 	workspace.Accounts
 }
@@ -45,14 +45,14 @@ const idParam = `"presentation_id":{"type":"string","description":"The presentat
 
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{
-		files: workspace.Files{
+		Files: workspace.Files{
 			Client:   workspace.NewClient(opts, scope, workspace.DriveMetadata, workspace.DriveFile),
 			MimeType: mimeType, Noun: "presentation", Arg: "presentation_id",
 			API: web.Endpoint(opts, "slides", "https://slides.googleapis.com") + "/v1/presentations",
 		},
 	}
 	a.Set = apitool.Set{
-		a.files.FindTool(),
+		a.FindTool(),
 		{
 			Name:        "read",
 			Description: "Read a Google Slides presentation: each slide's number, id, title, text and speaker notes.",
@@ -82,7 +82,7 @@ func New(opts connectors.Options) *Adapter {
 			Run:   apitool.Typed(a.addSlide),
 		},
 	}
-	a.Accounts = workspace.NewAccounts(a.files.Client, "Google Slides API and the Google Drive API")
+	a.Accounts = workspace.NewAccounts(a.Client, "Google Slides API and the Google Drive API")
 	return a
 }
 
@@ -101,14 +101,6 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		TargetHelp:  "A presentation's link or id, or * for every presentation the connector can see.",
 		AnyTarget:   true,
 	}
-}
-
-func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
-	return a.files.Check(ctx, conn)
-}
-
-func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target string) (string, error) {
-	return a.files.Target(ctx, conn, target)
 }
 
 type presentation struct {
@@ -228,12 +220,12 @@ func (a *Adapter) read(ctx context.Context, conn connectors.Connection, target s
 	PresentationID string `json:"presentation_id"`
 },
 ) (any, error) {
-	s, id, err := a.files.Open(conn, target, in.PresentationID)
+	s, id, err := a.Open(conn, target, in.PresentationID)
 	if err != nil {
 		return nil, err
 	}
 	var p presentation
-	if err := a.files.Do(ctx, s, http.MethodGet, a.files.API+"/"+id, nil, &p); err != nil {
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id, nil, &p); err != nil {
 		return nil, fmt.Errorf("reading the presentation: %w", err)
 	}
 	slides, size := []slideView{}, 0
@@ -275,7 +267,7 @@ func (a *Adapter) replaceText(ctx context.Context, conn connectors.Connection, t
 			return nil, fmt.Errorf("%q is not a slide id; read the presentation for them", web.Short(p, 60))
 		}
 	}
-	s, id, err := a.files.Open(conn, target, in.PresentationID)
+	s, id, err := a.Open(conn, target, in.PresentationID)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +278,7 @@ func (a *Adapter) replaceText(ctx context.Context, conn connectors.Connection, t
 	if len(in.SlideIDs) > 0 {
 		req["pageObjectIds"] = in.SlideIDs
 	}
-	r, err := a.files.BatchUpdate(ctx, s, id, map[string]any{"replaceAllText": req})
+	r, err := a.BatchUpdate(ctx, s, id, map[string]any{"replaceAllText": req})
 	if err != nil {
 		return nil, fmt.Errorf("replacing the text: %w", err)
 	}
@@ -304,7 +296,7 @@ func (a *Adapter) addSlide(ctx context.Context, conn connectors.Connection, targ
 	Position       int    `json:"position"`
 },
 ) (any, error) {
-	s, id, err := a.files.Open(conn, target, in.PresentationID)
+	s, id, err := a.Open(conn, target, in.PresentationID)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +320,7 @@ func (a *Adapter) addSlide(ctx context.Context, conn connectors.Connection, targ
 			requests = append(requests, map[string]any{"insertText": map[string]any{"objectId": f[0], "text": t, "insertionIndex": 0}})
 		}
 	}
-	if _, err := a.files.BatchUpdate(ctx, s, id, requests...); err != nil {
+	if _, err := a.BatchUpdate(ctx, s, id, requests...); err != nil {
 		return nil, fmt.Errorf("adding the slide: %w", err)
 	}
 	return map[string]any{"id": id, "slide_id": slide, "url": slidesURL(id) + "#slide=id." + slide}, nil

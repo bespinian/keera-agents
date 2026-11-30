@@ -58,28 +58,10 @@ func (s *Server) billing(w http.ResponseWriter, r *http.Request, p Principal) er
 	})
 }
 
-// agentCost is what one agent's machine cost this month, and what an hour of
-// it running costs. Its owner and administrators see it, as they see the
-// machine's settings.
-func (s *Server) agentCost(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.editableAgent(r, p, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	return s.machineCost(w, r, a)
-}
-
-// workspaceCost is agentCost for a workspace, which only its owner and
-// administrators see at all.
-func (s *Server) workspaceCost(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
-	return s.machineCost(w, r, a)
-}
-
-func (s *Server) machineCost(w http.ResponseWriter, r *http.Request, a store.Agent) error {
+// machineCost is what an agent's or workspace's machine cost this month, and
+// what an hour of it running costs. Its owner and administrators see it, as
+// they see the machine's settings.
+func (s *Server) machineCost(w http.ResponseWriter, r *http.Request, _ Principal, a store.Agent) error {
 	b := s.opts.Billing
 	if !b.On() {
 		return billingOff()

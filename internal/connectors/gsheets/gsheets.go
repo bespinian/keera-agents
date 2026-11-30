@@ -34,7 +34,7 @@ const (
 )
 
 type Adapter struct {
-	files workspace.Files
+	workspace.Files
 	apitool.Set
 	workspace.Accounts
 }
@@ -46,14 +46,14 @@ const rowsParam = `"rows":{"type":"array","description":"Rows of cells, as you w
 
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{
-		files: workspace.Files{
+		Files: workspace.Files{
 			Client:   workspace.NewClient(opts, scope, workspace.DriveMetadata, workspace.DriveFile),
 			MimeType: mimeType, Noun: "spreadsheet", Arg: "spreadsheet_id",
 			API: web.Endpoint(opts, "sheets", "https://sheets.googleapis.com") + "/v4/spreadsheets",
 		},
 	}
 	a.Set = apitool.Set{
-		a.files.FindTool(),
+		a.FindTool(),
 		{
 			Name:        "get",
 			Description: "Get a Google Sheet's title and its tabs, with how many rows and columns each has.",
@@ -99,7 +99,7 @@ func New(opts connectors.Options) *Adapter {
 			Run:   apitool.Typed(a.create),
 		},
 	}
-	a.Accounts = workspace.NewAccounts(a.files.Client, "Google Sheets API and the Google Drive API")
+	a.Accounts = workspace.NewAccounts(a.Client, "Google Sheets API and the Google Drive API")
 	return a
 }
 
@@ -121,14 +121,6 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 	}
 }
 
-func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
-	return a.files.Check(ctx, conn)
-}
-
-func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target string) (string, error) {
-	return a.files.Target(ctx, conn, target)
-}
-
 type rangeArgs struct {
 	SpreadsheetID string  `json:"spreadsheet_id"`
 	Range         string  `json:"range"`
@@ -138,7 +130,7 @@ type rangeArgs struct {
 // valuesURL is the values of rng. The range is a path segment, so every
 // character with a meaning there is escaped, colons too.
 func (a *Adapter) valuesURL(id, rng, suffix string, q url.Values) string {
-	return a.files.API + "/" + id + "/values/" +
+	return a.API + "/" + id + "/values/" +
 		strings.ReplaceAll(url.PathEscape(rng), ":", "%3A") + suffix + "?" + q.Encode()
 }
 
@@ -149,7 +141,7 @@ type tabView struct {
 }
 
 func (a *Adapter) get(ctx context.Context, conn connectors.Connection, target string, in rangeArgs) (any, error) {
-	s, id, err := a.files.Open(conn, target, in.SpreadsheetID)
+	s, id, err := a.Open(conn, target, in.SpreadsheetID)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +162,7 @@ func (a *Adapter) get(ctx context.Context, conn connectors.Connection, target st
 		} `json:"sheets"`
 	}
 	q := url.Values{"fields": {"spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(title,gridProperties)"}}
-	if err := a.files.Do(ctx, s, http.MethodGet, a.files.API+"/"+id+"?"+q.Encode(), nil, &r); err != nil {
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?"+q.Encode(), nil, &r); err != nil {
 		return nil, fmt.Errorf("reading the spreadsheet: %w", err)
 	}
 	tabs := []tabView{}
@@ -182,7 +174,7 @@ func (a *Adapter) get(ctx context.Context, conn connectors.Connection, target st
 }
 
 func (a *Adapter) readRange(ctx context.Context, conn connectors.Connection, target string, in rangeArgs) (any, error) {
-	s, id, err := a.files.Open(conn, target, in.SpreadsheetID)
+	s, id, err := a.Open(conn, target, in.SpreadsheetID)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +185,7 @@ func (a *Adapter) readRange(ctx context.Context, conn connectors.Connection, tar
 		Range  string  `json:"range"`
 		Values [][]any `json:"values"`
 	}
-	if err := a.files.Do(ctx, s, http.MethodGet, a.valuesURL(id, in.Range, "", url.Values{"majorDimension": {"ROWS"}}), nil, &r); err != nil {
+	if err := a.Do(ctx, s, http.MethodGet, a.valuesURL(id, in.Range, "", url.Values{"majorDimension": {"ROWS"}}), nil, &r); err != nil {
 		return nil, fmt.Errorf("reading the range: %w", err)
 	}
 	rows, cells, size, cut := [][]any{}, 0, 0, false
@@ -246,13 +238,13 @@ func (u updateReply) view() update {
 
 func (a *Adapter) write(ctx context.Context, s workspace.Settings, id, rng string, rows [][]any) (update, error) {
 	var r updateReply
-	err := a.files.Do(ctx, s, http.MethodPut, a.valuesURL(id, rng, "", url.Values{"valueInputOption": {"USER_ENTERED"}}),
+	err := a.Do(ctx, s, http.MethodPut, a.valuesURL(id, rng, "", url.Values{"valueInputOption": {"USER_ENTERED"}}),
 		map[string]any{"range": rng, "majorDimension": "ROWS", "values": rows}, &r)
 	return r.view(), err
 }
 
 func (a *Adapter) writeRange(ctx context.Context, conn connectors.Connection, target string, in rangeArgs) (any, error) {
-	s, id, err := a.files.Open(conn, target, in.SpreadsheetID)
+	s, id, err := a.Open(conn, target, in.SpreadsheetID)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +262,7 @@ func (a *Adapter) writeRange(ctx context.Context, conn connectors.Connection, ta
 }
 
 func (a *Adapter) appendRows(ctx context.Context, conn connectors.Connection, target string, in rangeArgs) (any, error) {
-	s, id, err := a.files.Open(conn, target, in.SpreadsheetID)
+	s, id, err := a.Open(conn, target, in.SpreadsheetID)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +276,7 @@ func (a *Adapter) appendRows(ctx context.Context, conn connectors.Connection, ta
 		Updates updateReply `json:"updates"`
 	}
 	q := url.Values{"valueInputOption": {"USER_ENTERED"}, "insertDataOption": {"INSERT_ROWS"}}
-	err = a.files.Do(ctx, s, http.MethodPost, a.valuesURL(id, in.Range, ":append", q),
+	err = a.Do(ctx, s, http.MethodPost, a.valuesURL(id, in.Range, ":append", q),
 		map[string]any{"majorDimension": "ROWS", "values": in.Rows}, &r)
 	if err != nil {
 		return nil, fmt.Errorf("adding the rows: %w", err)
@@ -307,7 +299,7 @@ func (a *Adapter) create(ctx context.Context, conn connectors.Connection, target
 			return nil, err
 		}
 	}
-	f, err := a.files.Create(ctx, s, target, in.Title, in.FolderID)
+	f, err := a.Create(ctx, s, target, in.Title, in.FolderID)
 	if err != nil {
 		return nil, err
 	}

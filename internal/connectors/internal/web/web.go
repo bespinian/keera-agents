@@ -194,17 +194,27 @@ func retryAfter(h string, def time.Duration) (time.Duration, bool) {
 	return wait, wait <= maxWait
 }
 
-// Do sends req with Call and returns the body of a 2xx answer, of at most
-// limit bytes. Another status is fail's error, made from the first MiB of
-// the body. service names who is called, for when it cannot be reached.
-func Do(hc *http.Client, req *http.Request, service string, limit int64, fail func(status int, body []byte) error) ([]byte, error) {
+// Send sends req with Call and returns a 2xx answer, for callers that need
+// its headers; they close its body. Another status is fail's error, made
+// from the first MiB of the body, or with fail nil, the answer as it is.
+// service names who is called, for when it cannot be reached.
+func Send(hc *http.Client, req *http.Request, service string, fail func(status int, body []byte) error) (*http.Response, error) {
 	resp, err := Call(hc, req)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach %s: %w", service, err)
 	}
-	if resp.StatusCode/100 != 2 {
+	if fail != nil && resp.StatusCode/100 != 2 {
 		b, _ := ReadBody(resp, 1<<20)
 		return nil, fail(resp.StatusCode, b)
+	}
+	return resp, nil
+}
+
+// Do is Send, then returns the body of the answer, of at most limit bytes.
+func Do(hc *http.Client, req *http.Request, service string, limit int64, fail func(status int, body []byte) error) ([]byte, error) {
+	resp, err := Send(hc, req, service, fail)
+	if err != nil {
+		return nil, err
 	}
 	return ReadBody(resp, limit)
 }

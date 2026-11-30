@@ -71,7 +71,11 @@ type WorkspacePoint struct {
 // too, as zeroes, so a chart has no gaps.
 func (s *Store) WorkspaceSeries(ctx context.Context, orgID, agentID string, since time.Time, daily bool, loc *time.Location) ([]WorkspacePoint, error) {
 	at := Buckets(since, time.Now(), daily, loc)
-	rows, err := s.pool.Query(ctx, `WITH m AS (
+	return series(ctx, s, at, func(p *WorkspacePoint) (*time.Time, []any) {
+		return &p.At, []any{
+			&p.Connections, &p.RunningHours, &p.CPUMilliSeconds, &p.MemoryMiBSeconds, &p.DiskMiBSeconds,
+		}
+	}, `WITH m AS (
 		    SELECT date_trunc($2, hour, $3) AS at, sum(cpu_milli_seconds) AS cpu,
 		           sum(memory_mib_seconds) AS memory, sum(disk_mib_seconds) AS disk,
 		           count(*) FILTER (WHERE cpu_milli_seconds > 0) AS up
@@ -89,23 +93,4 @@ func (s *Store) WorkspaceSeries(ctx context.Context, orgID, agentID string, sinc
 		       coalesce(m.memory, 0)::bigint, coalesce(m.disk, 0)::bigint
 		FROM m FULL JOIN c ON c.at = m.at`,
 		orgID, BucketUnit(daily), loc.String(), agentID, at[0])
-	if err != nil {
-		return nil, err
-	}
-	found := map[int64]WorkspacePoint{}
-	var p WorkspacePoint
-	if _, err := pgx.ForEachRow(rows, []any{
-		&p.At, &p.Connections, &p.RunningHours, &p.CPUMilliSeconds, &p.MemoryMiBSeconds, &p.DiskMiBSeconds,
-	}, func() error {
-		found[p.At.Unix()] = p
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	out := make([]WorkspacePoint, len(at))
-	for i, t := range at {
-		out[i] = found[t.Unix()]
-		out[i].At = t
-	}
-	return out, nil
 }

@@ -202,17 +202,15 @@ func (a *Adapter) request(ctx context.Context, s settings, method, u string, bod
 	return req, nil
 }
 
-// send makes a signed request and returns the answer, whatever its status.
-func (a *Adapter) send(ctx context.Context, s settings, method, u string, body []byte, header http.Header) (*http.Response, error) {
+// send makes a signed request and returns a 2xx answer, as web.Send does.
+func (a *Adapter) send(ctx context.Context, s settings, method, u string, body []byte, header http.Header,
+	fail func(status int, body []byte) error,
+) (*http.Response, error) {
 	req, err := a.request(ctx, s, method, u, body, header)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := web.Call(a.hc, req)
-	if err != nil {
-		return nil, fmt.Errorf("could not reach %s: %w", s.label, err)
-	}
-	return resp, nil
+	return web.Send(a.hc, req, s.label, fail)
 }
 
 func (a *Adapter) getXML(ctx context.Context, s settings, u string, out any) error {
@@ -381,13 +379,11 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 	if p.key == "" || strings.HasSuffix(p.key, "/") {
 		return connectors.File{}, nil, fmt.Errorf("s3: %s is a folder", web.Short(id, 80))
 	}
-	resp, err := a.send(ctx, s, http.MethodGet, s.url(p, nil), nil, nil)
+	resp, err := a.send(ctx, s, http.MethodGet, s.url(p, nil), nil, nil, func(status int, b []byte) error {
+		return fmt.Errorf("s3: reading the file: %w", s.apiError(status, b))
+	})
 	if err != nil {
 		return connectors.File{}, nil, err
-	}
-	if resp.StatusCode/100 != 2 {
-		b, _ := web.ReadBody(resp, 1<<20)
-		return connectors.File{}, nil, fmt.Errorf("s3: reading the file: %w", s.apiError(resp.StatusCode, b))
 	}
 	modified, _ := http.ParseTime(resp.Header.Get("Last-Modified"))
 	f := fileOf(p.bucket, p.key, resp.ContentLength, modified, resp.Header.Get("Content-Type"))
@@ -420,14 +416,13 @@ func (a *Adapter) Write(ctx context.Context, conn connectors.Connection, folder,
 	}
 	h := http.Header{}
 	h.Set("Content-Type", mimeType)
-	resp, err := a.send(ctx, s, http.MethodPut, s.url(p, nil), content, h)
+	resp, err := a.send(ctx, s, http.MethodPut, s.url(p, nil), content, h, func(status int, b []byte) error {
+		return fmt.Errorf("s3: writing the file: %w", s.apiError(status, b))
+	})
 	if err != nil {
 		return connectors.File{}, err
 	}
-	b, _ := web.ReadBody(resp, 1<<20)
-	if resp.StatusCode/100 != 2 {
-		return connectors.File{}, fmt.Errorf("s3: writing the file: %w", s.apiError(resp.StatusCode, b))
-	}
+	_ = resp.Body.Close()
 	// S3 does not answer a write with its time, which a watch needs to
 	// know the agent's own writes. Without it, a watch may see this one.
 	modified := a.now()
@@ -439,14 +434,11 @@ func (a *Adapter) Write(ctx context.Context, conn connectors.Connection, folder,
 
 // modified asks S3 when the object at p last changed.
 func (a *Adapter) modified(ctx context.Context, s settings, p place) (time.Time, error) {
-	resp, err := a.send(ctx, s, http.MethodHead, s.url(p, nil), nil, nil)
+	resp, err := a.send(ctx, s, http.MethodHead, s.url(p, nil), nil, nil, s.apiError)
 	if err != nil {
 		return time.Time{}, err
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return time.Time{}, s.apiError(resp.StatusCode, nil)
-	}
 	return http.ParseTime(resp.Header.Get("Last-Modified"))
 }
 

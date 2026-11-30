@@ -12,6 +12,8 @@ import (
 	_ "image/gif" // registers GIF with image.Decode
 	"image/jpeg"
 	"image/png"
+
+	"github.com/bespinian/keera-agents/internal/protocol"
 )
 
 var (
@@ -23,9 +25,9 @@ var (
 )
 
 const (
-	// MaxBytes is the largest image a model gets: as a data URL, a third
-	// larger, it stays within every model API's limit.
-	MaxBytes = 3 << 20
+	// MaxBytes is the largest image a model gets: the limit tool results
+	// carry, so what Fit returns always fits.
+	MaxBytes = protocol.MaxImageBytes
 	// MaxSide is the longest side a model gets. Larger, the models scale
 	// the image down themselves.
 	MaxSide = 1568

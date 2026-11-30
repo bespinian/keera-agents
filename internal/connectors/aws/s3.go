@@ -47,7 +47,7 @@ func (c client) bucket(ctx context.Context, name string) error {
 	now := c.a.now()
 	region, ok := c.a.buckets.Get(name, now)
 	if !ok {
-		resp, err := c.send(ctx, "s3", http.MethodHead, c.s3URL(name, "", nil), nil, nil)
+		resp, err := c.send(ctx, "s3", http.MethodHead, c.s3URL(name, "", nil), nil, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -204,17 +204,14 @@ func s3Read(ctx context.Context, c client, in objectArgs) (any, error) {
 	}
 	h := http.Header{}
 	h.Set("Range", web.Range(in.Offset))
-	resp, err := c.send(ctx, "s3", http.MethodGet, c.s3URL(in.Bucket, in.Key, nil), nil, h)
+	resp, err := c.send(ctx, "s3", http.MethodGet, c.s3URL(in.Bucket, in.Key, nil), nil, h, func(status int, b []byte) error {
+		if status == http.StatusRequestedRangeNotSatisfiable {
+			return fmt.Errorf("s3://%s/%s is shorter than the offset %d", in.Bucket, in.Key, in.Offset)
+		}
+		return apiError("s3", status, b)
+	})
 	if err != nil {
 		return nil, err
-	}
-	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
-		_ = resp.Body.Close()
-		return nil, fmt.Errorf("s3://%s/%s is shorter than the offset %d", in.Bucket, in.Key, in.Offset)
-	}
-	if resp.StatusCode/100 != 2 {
-		b, _ := web.ReadBody(resp, 1<<20)
-		return nil, apiError("s3", resp.StatusCode, b)
 	}
 	total := web.RangeTotal(resp)
 	offset := in.Offset
@@ -270,13 +267,12 @@ func s3Write(ctx context.Context, c client, in objectArgs) (any, error) {
 	}
 	h := http.Header{}
 	h.Set("Content-Type", ct)
-	resp, err := c.send(ctx, "s3", http.MethodPut, c.s3URL(in.Bucket, in.Key, nil), []byte(in.Content), h)
+	resp, err := c.send(ctx, "s3", http.MethodPut, c.s3URL(in.Bucket, in.Key, nil), []byte(in.Content), h, func(status int, b []byte) error {
+		return apiError("s3", status, b)
+	})
 	if err != nil {
 		return nil, err
 	}
-	b, _ := web.ReadBody(resp, 1<<20)
-	if resp.StatusCode/100 != 2 {
-		return nil, apiError("s3", resp.StatusCode, b)
-	}
+	_ = resp.Body.Close()
 	return written{Bucket: in.Bucket, Key: in.Key, Size: len(in.Content), ETag: strings.Trim(resp.Header.Get("ETag"), `"`)}, nil
 }

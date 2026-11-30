@@ -352,10 +352,9 @@ func (m *Manager) Start(ctx context.Context, a store.Agent) error {
 	return m.start(ctx, a)
 }
 
+// start creates or replaces the machine. Its callers hold the lock and have
+// checked there is a driver.
 func (m *Manager) start(ctx context.Context, a store.Agent) (err error) {
-	if m.driver == nil {
-		return ErrNoRuntime
-	}
 	defer func() { m.opts.Metrics.MachineStart(a.Kind, metrics.Outcome(err)) }()
 	// A row's class can still lack fields, as the schema's default '{}' does.
 	// Checked again here, since the limits may have changed since the
@@ -901,11 +900,8 @@ const readyWait = 3 * time.Minute
 // Reach wakes a workspace if it is not running, waits until its runtime is
 // up, and returns its front's address and the workspace as it is then, with
 // the token its container has. A stopped workspace is refused: its owner
-// starts it first.
+// starts it first. Without a driver, Wake returns ErrNoRuntime.
 func (m *Manager) Reach(ctx context.Context, agentID string) (string, store.Agent, error) {
-	if m.driver == nil {
-		return "", store.Agent{}, ErrNoRuntime
-	}
 	ctx, cancel := context.WithTimeout(ctx, readyWait)
 	defer cancel()
 	if err := m.Wake(ctx, agentID); err != nil {

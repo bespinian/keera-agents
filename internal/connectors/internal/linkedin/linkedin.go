@@ -182,13 +182,11 @@ func (c *Client) do(ctx context.Context, conn connectors.Connection, method, pat
 	if restliMethod != "" {
 		req.Header.Set("X-RestLi-Method", restliMethod)
 	}
-	resp, err := web.Call(c.hc, req)
+	resp, err := web.Send(c.hc, req, "LinkedIn", func(status int, b []byte) error {
+		return c.refused(conn, fail(status, b))
+	})
 	if err != nil {
-		return "", fmt.Errorf("could not reach LinkedIn: %w", err)
-	}
-	if resp.StatusCode/100 != 2 {
-		b, _ := web.ReadBody(resp, 1<<20)
-		return "", c.refused(conn, fail(resp.StatusCode, b))
+		return "", err
 	}
 	b, err := web.ReadBody(resp, 8<<20)
 	if err != nil {

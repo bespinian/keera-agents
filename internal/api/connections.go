@@ -307,8 +307,8 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, p Prin
 		return err
 	}
 	s.record(r.Context(), p, "connection.update", out.ID, map[string]string{"name": out.Name})
-	counts, _ := s.st.BindingCounts(r.Context(), p.OrgID)
-	v := s.view(out, counts[out.ID])
+	bindings, _ := s.st.ConnectionBindingCount(r.Context(), out.ID)
+	v := s.view(out, bindings)
 	if a, err := s.st.Account(r.Context(), out.ID, p.UserID); err == nil && out.PerUser {
 		v.Account = &a
 	}

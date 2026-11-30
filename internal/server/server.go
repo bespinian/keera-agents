@@ -310,10 +310,10 @@ func (a *App) Background(ctx context.Context) {
 			defer release()
 			now := time.Now()
 			defer func() { a.metrics.Round(time.Now(), time.Since(now)) }()
-			step(ctx, func(ctx context.Context) { disp.ExpireTasks(ctx) })
+			step(ctx, disp.ExpireTasks)
 			step(ctx, func(ctx context.Context) { disp.RunSchedules(ctx, now) })
-			step(ctx, func(ctx context.Context) { disp.PickUpCards(ctx) })
-			step(ctx, func(ctx context.Context) { disp.Deliver(ctx) })
+			step(ctx, disp.PickUpCards)
+			step(ctx, disp.Deliver)
 			step(ctx, func(ctx context.Context) { disp.CheckWatches(ctx, now) })
 			// The rarer steps count as done only if they finished in time;
 			// otherwise the next round tries again.

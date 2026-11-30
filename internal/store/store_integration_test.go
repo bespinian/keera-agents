@@ -315,6 +315,12 @@ func TestStarted(t *testing.T) {
 	if started, err := st.Started(ctx, "org_a", now); started || err != nil {
 		t.Fatalf("with no task: %v, %v", started, err)
 	}
+	if agents, conns, err := st.SetupCounts(ctx, "org_a"); agents != 1 || conns != 0 || err != nil {
+		t.Fatalf("SetupCounts = %d, %d, %v", agents, conns, err)
+	}
+	if agents, _, _ := st.SetupCounts(ctx, "org_b"); agents != 0 {
+		t.Fatal("another organisation's agent counted")
+	}
 	if _, err := st.CreateTask(ctx, Task{ID: id.New("task"), OrgID: "org_a", AgentID: a.ID, Source: "manual", Prompt: "x"}); err != nil {
 		t.Fatal(err)
 	}
@@ -590,6 +596,12 @@ func TestBindingsAndWatches(t *testing.T) {
 	counts, _ := st.BindingCounts(ctx, "org_a")
 	if counts[c.ID] != 5 {
 		t.Fatalf("BindingCounts = %v", counts)
+	}
+	if n, err := st.ConnectionBindingCount(ctx, c.ID); n != 5 || err != nil {
+		t.Fatalf("ConnectionBindingCount = %d, %v", n, err)
+	}
+	if n, err := st.AgentBindingCount(ctx, a.ID); n != 5 || err != nil {
+		t.Fatalf("AgentBindingCount = %d, %v", n, err)
 	}
 	// A stopped agent listens to nothing.
 	if _, err := st.SetEnabled(ctx, a.ID, false); err != nil {

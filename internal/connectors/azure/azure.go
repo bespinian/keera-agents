@@ -141,10 +141,8 @@ func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target
 	if err != nil {
 		return "", err
 	}
-	var r struct {
-		SubscriptionID string `json:"subscriptionId"`
-	}
-	err = a.call(ctx, app, http.MethodGet, a.arm+"/subscriptions/"+sub+microsoft.Query(map[string]string{"api-version": subscriptionsVersion}), nil, &r)
+	// Only whether ARM answers matters, but the answer must still be JSON.
+	err = a.call(ctx, app, http.MethodGet, a.arm+"/subscriptions/"+sub+microsoft.Query(map[string]string{"api-version": subscriptionsVersion}), nil, &struct{}{})
 	switch st := web.Status(err); {
 	case st == http.StatusNotFound || st == http.StatusForbidden || st == http.StatusUnauthorized:
 		return "", fmt.Errorf("%s cannot see subscription %s; assign the Reader role on it (%w)", app.Who, sub, err)

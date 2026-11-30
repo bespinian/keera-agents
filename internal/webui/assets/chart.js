@@ -203,7 +203,7 @@ function frame(times, maxY, W, H, { bucket, tip, describe, axis = compact }) {
  * would not fit in width. It is measured once filled, as its width follows
  * the labels.
  */
-export function placeTip(tip, from, to, gap, width) {
+function placeTip(tip, from, to, gap, width) {
   tip.style.display = "";
   const tw = tip.offsetWidth;
   let left = to + gap;

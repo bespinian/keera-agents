@@ -356,7 +356,7 @@ func TestSend(t *testing.T) {
 	if len(f.posts) != 1 || f.posts[0].path != "/v3/conversations/19%3Aabc%40thread.tacv2/activities" {
 		t.Errorf("posts = %+v", f.posts)
 	}
-	if New(connectors.Options{}).global != "https://smba.trafficmanager.net/teams/" {
+	if New(connectors.Options{}).extra != "" || globalServiceURL != "https://smba.trafficmanager.net/teams/" {
 		t.Error("messages no one asked for do not go to Microsoft's global service URL")
 	}
 

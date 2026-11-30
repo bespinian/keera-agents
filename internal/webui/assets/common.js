@@ -19,7 +19,9 @@ import {
   busyButton,
   toast,
   money,
+  every,
 } from "./ui.js";
+import { api } from "./api.js";
 import { areaChart } from "./chart.js";
 import { hourCost } from "./views/billing.js";
 
@@ -446,6 +448,79 @@ export function fillModels(select, models, saved) {
     group("model", "Models"),
     group("router", "Routers"),
   );
+}
+
+/** projectOwnerRows is the project and owner choices of an agent's or a
+ *  workspace's form, each only when there is a choice, set two to a row with
+ *  the model field. Choosing a project loads its catalog and hands it to
+ *  onCatalog. hints holds the owner's and the model's hints. */
+export function projectOwnerRows({ me, catalog, members, projectID, model, hints, onCatalog }) {
+  const projects = catalog.projects || [];
+  const project = projects.length
+    ? h(
+        "select",
+        {
+          class: "select",
+          onChange: async (e) => {
+            const select = e.target;
+            select.disabled = true;
+            try {
+              onCatalog(await api.catalog(select.value));
+            } catch (err) {
+              toast(err.message, "bad");
+            } finally {
+              select.disabled = false;
+            }
+          },
+        },
+        projects.map((p) => h("option", { value: p.id, selected: p.id === (projectID || catalog.project_id) }, p.name)),
+      )
+    : null;
+
+  const people = (members && members.data) || [];
+  const owner =
+    people.length > 1
+      ? h(
+          "select",
+          { class: "select" },
+          people.map((m) =>
+            h("option", { value: m.id, selected: m.id === me.user_id }, m.name ? `${m.name} (${m.email})` : m.email),
+          ),
+        )
+      : null;
+
+  // Two to a row, in this order, whichever there are.
+  const placed = [
+    project && field("Project", project, "Decides which models it may use and whose budget it spends."),
+    owner && field("Owner", owner, hints.owner),
+    field("Model", model, hints.model),
+  ].filter(Boolean);
+  const rows = [];
+  for (let i = 0; i < placed.length; i += 2) {
+    const pair = placed.slice(i, i + 2);
+    rows.push(pair.length > 1 ? h("div", { class: "field-row" }, pair) : pair[0]);
+  }
+  return { project, owner, rows };
+}
+
+/** loadMachine fetches the agent or workspace a detail screen shows, with
+ *  fetch, or returns null when it is not there. While its machine starts, it
+ *  is watched, and the screen reloads once it is no longer starting. */
+export async function loadMachine(ctx, fetch) {
+  let item;
+  try {
+    item = await fetch(ctx.param);
+  } catch (err) {
+    if (err.status === 404) return null;
+    throw err;
+  }
+  if (item.state === "starting") {
+    every(ctx, 4000, async () => {
+      const fresh = await fetch(item.id);
+      if (fresh.state !== "starting") ctx.reload();
+    });
+  }
+  return item;
 }
 
 /** settingsCard is a detail screen's Settings form. save stores it and

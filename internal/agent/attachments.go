@@ -36,12 +36,7 @@ func saveAttachments(dir, taskID string, a protocol.Attachments) error {
 	if err != nil {
 		return err
 	}
-	// Written whole first, so a crash leaves no half a file.
-	tmp := filepath.Join(dir, taskID+".tmp")
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, taskID+".json"))
+	return writeFile(filepath.Join(dir, taskID+".json"), raw, 0o600)
 }
 
 // loadAttachments returns none when they are gone or damaged: the message

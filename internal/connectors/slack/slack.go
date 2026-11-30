@@ -169,7 +169,6 @@ func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
 		return errors.New("the signing secret is missing")
 	}
 	var r struct {
-		Team string `json:"team"`
 		User string `json:"user"`
 	}
 	err := a.call(ctx, token, "auth.test", nil, struct{}{}, &r)

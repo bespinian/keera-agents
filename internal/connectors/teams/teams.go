@@ -49,7 +49,6 @@ type Adapter struct {
 	keys    *jwtverify.KeySet
 	auth    *microsoft.Auth
 	extra   string
-	global  string
 	senders *web.Cache[connectors.Person]
 }
 
@@ -58,8 +57,7 @@ func New(opts connectors.Options) *Adapter {
 	return &Adapter{
 		keys:    jwtverify.NewOpenID(hc, web.Endpoint(opts, "openid", "https://login.botframework.com/v1/.well-known/openidconfiguration")),
 		auth:    microsoft.NewAuth(opts),
-		extra:   opts.Endpoints["serviceurl"],
-		global:  cmp.Or(opts.Endpoints["serviceurl"], globalServiceURL),
+		extra:   web.Endpoint(opts, "serviceurl", ""),
 		senders: web.NewCache[connectors.Person](lookupTTL, 10000),
 	}
 }
@@ -264,7 +262,7 @@ func (a *Adapter) sender(ctx context.Context, conn connectors.Connection, in con
 }
 
 func (a *Adapter) Send(ctx context.Context, conn connectors.Connection, to connectors.Target, text string) (string, error) {
-	serviceURL := cmp.Or(to.Extra["serviceUrl"], a.global)
+	serviceURL := cmp.Or(to.Extra["serviceUrl"], a.extra, globalServiceURL)
 	if !a.allowed(serviceURL) {
 		return "", errors.New("teams: the reply has no Microsoft service URL")
 	}

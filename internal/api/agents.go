@@ -78,11 +78,11 @@ func (s *Server) writeAgent(w http.ResponseWriter, r *http.Request, p Principal,
 	if err != nil {
 		return err
 	}
-	bindings, err := s.st.AgentBindings(r.Context(), a.ID)
+	bindings, err := s.st.AgentBindingCount(r.Context(), a.ID)
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, viewAgent(p, a, l, len(bindings)))
+	return writeJSON(w, http.StatusOK, viewAgent(p, a, l, bindings))
 }
 
 // loadAgent finds an agent in the caller's organisation. Another
@@ -99,6 +99,21 @@ func (s *Server) editableAgent(r *http.Request, p Principal, id string) (store.A
 		return a, forbid("only " + a.OwnerEmail + " and administrators can change " + a.Name)
 	}
 	return a, err
+}
+
+// machineHandler serves a request about an agent or a workspace that onAgent
+// or onWorkspace found, and checked the caller may change.
+type machineHandler func(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error
+
+// onAgent serves f for the agent in the path, if the caller may change it.
+func (s *Server) onAgent(f machineHandler) handler {
+	return func(w http.ResponseWriter, r *http.Request, p Principal) error {
+		a, err := s.editableAgent(r, p, r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return f(w, r, p, a)
+	}
 }
 
 // givableAgent finds an agent the caller may give work to now.
@@ -551,28 +566,37 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, p Principal
 	if err := s.apply(r.Context(), p, &a, in); err != nil {
 		return badRequest(err.Error())
 	}
-	out, err := s.st.UpdateAgent(r.Context(), a)
-	if err = saved(err, "name_taken", "another agent in this organisation is called "+a.Name); err != nil {
+	out, err := s.saveMachine(r, p, before, a, "another agent in this organisation is called "+a.Name)
+	if err != nil {
 		return err
-	}
-	s.record(r.Context(), p, "agent.update", out.ID, map[string]any{"name": out.Name})
-	// Instructions and the model reach the runtime at its next task.
-	s.rekeyIfChanged(r.Context(), out)
-	if out.Enabled && (before.Image != out.Image || before.Class != out.Class) {
-		s.startLater(out)
 	}
 	return s.writeAgent(w, r, p, out)
 }
 
-func (s *Server) deleteAgent(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.editableAgent(r, p, r.PathValue("id"))
-	if err != nil {
-		return err
+// saveMachine saves a changed agent or workspace. taken is the answer when
+// its name is taken.
+func (s *Server) saveMachine(r *http.Request, p Principal, before, a store.Agent, taken string) (store.Agent, error) {
+	out, err := s.st.UpdateAgent(r.Context(), a)
+	if err = saved(err, "name_taken", taken); err != nil {
+		return out, err
 	}
+	s.record(r.Context(), p, a.Kind+".update", out.ID, map[string]any{"name": out.Name})
+	// Instructions and the model reach the runtime at its next task.
+	s.rekeyIfChanged(r.Context(), out)
+	// A new image or machine needs a new container. So does a workspace's
+	// experience, which its runtime starts once. The volume stays.
+	if out.Enabled && (before.Image != out.Image || before.Class != out.Class || before.Experience != out.Experience) {
+		s.startLater(out)
+	}
+	return out, nil
+}
+
+// deleteMachine deletes an agent or a workspace, with its machine.
+func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
 	if err := s.fleet.Delete(r.Context(), a); err != nil {
 		return runtimeErr(err)
 	}
-	s.record(r.Context(), p, "agent.delete", a.ID, map[string]any{"name": a.Name})
+	s.record(r.Context(), p, a.Kind+".delete", a.ID, map[string]any{"name": a.Name})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -604,9 +628,12 @@ func (s *Server) setMachineEnabled(r *http.Request, p Principal, a store.Agent,
 	if err != nil {
 		return a, err
 	}
-	action := startOrStop(enabled)
-	if restart {
+	action := ".stop"
+	switch {
+	case restart:
 		action = ".restart"
+	case enabled:
+		action = ".start"
 	}
 	s.record(r.Context(), p, a.Kind+action, a.ID, nil)
 	if enabled {
@@ -623,14 +650,6 @@ func (s *Server) setMachineEnabled(r *http.Request, p Principal, a store.Agent,
 		out = fresh
 	}
 	return out, nil
-}
-
-// startOrStop is the end of the audit action for starting or stopping.
-func startOrStop(enabled bool) string {
-	if enabled {
-		return ".start"
-	}
-	return ".stop"
 }
 
 // takeOverAgent makes the caller the owner, as when the owner left. Only an
@@ -660,18 +679,10 @@ func (s *Server) takeOverAgent(w http.ResponseWriter, r *http.Request, p Princip
 	return s.writeAgent(w, r, p, out)
 }
 
-func (s *Server) agentLogs(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.editableAgent(r, p, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	return s.streamLogs(w, r, a)
-}
-
 // streamLogs answers with a machine's output, and with ?follow=1 what it
 // prints next. Once the output has started, it returns nil: the status is
 // already sent.
-func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, a store.Agent) error {
+func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, _ Principal, a store.Agent) error {
 	follow, _ := strconv.ParseBool(r.URL.Query().Get("follow"))
 	rc, err := s.fleet.Logs(r.Context(), a.ID, follow)
 	if errors.Is(err, runtime.ErrNotFound) {
@@ -741,14 +752,6 @@ func submitErr(err error) error {
 }
 
 // ------------------------------------------------------------ bindings
-
-func (s *Server) createBinding(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.editableAgent(r, p, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	return s.bind(w, r, p, a)
-}
 
 // bind connects an agent or a workspace to a connection.
 func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {

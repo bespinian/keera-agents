@@ -24,9 +24,9 @@ import {
   toast,
   link,
   card,
+  actionCard,
   listCard,
   miniRow,
-  every,
   isAdmin,
   plural,
   sectionHead,
@@ -57,6 +57,7 @@ import {
   gatewayKeyLink,
   ownerLink,
   machineButtons,
+  loadMachine,
 } from "../common.js";
 import { agentForm, noRuntime } from "./agents.js";
 import { bindingsTab } from "./bindings.js";
@@ -67,14 +68,9 @@ import { logPane } from "./logs.js";
 import { agentCostCard } from "./billing.js";
 
 export async function agentView(ctx) {
-  let agent;
-  try {
-    agent = await api.agent(ctx.param);
-  } catch (err) {
-    if (err.status === 404) {
-      return gone(ctx, "/agents", "Agents", "No such agent", "It was deleted, or it belongs to another organisation.");
-    }
-    throw err;
+  const agent = await loadMachine(ctx, api.agent);
+  if (!agent) {
+    return gone(ctx, "/agents", "Agents", "No such agent", "It was deleted, or it belongs to another organisation.");
   }
   ctx.setTitle(
     agent.name,
@@ -83,14 +79,6 @@ export async function agentView(ctx) {
     // Running is the usual state, so only another one is pointed out.
     agent.state !== "running" ? agentStatePill(agent.state, agent.state_detail) : null,
   );
-
-  // A machine on its way up is watched, so the state does not go stale.
-  if (agent.state === "starting") {
-    every(ctx, 4000, async () => {
-      const fresh = await api.agent(agent.id);
-      if (fresh.state !== "starting") ctx.reload();
-    });
-  }
 
   const { strip, panel } = detailTabs(
     ctx,
@@ -345,41 +333,27 @@ async function settingsTab(ctx, agent) {
     { class: "grid", style: { maxWidth: "820px" } },
     settings,
     takeOverCard(ctx, agent),
-    h(
-      "div",
-      { class: "card" },
+    actionCard(
+      "Delete this agent",
+      "Stops its machine, deletes its files and memory, and revokes its key. Its tasks stay in Tasks.",
       h(
-        "div",
-        { class: "card-body row", style: { flexWrap: "wrap" } },
-        h(
-          "div",
-          { class: "stack", style: { flex: "1 1 280px" } },
-          h("strong", {}, "Delete this agent"),
-          h(
-            "span",
-            { class: "muted small" },
-            "Stops its machine, deletes its files and memory, and revokes its key. Its tasks stay in Tasks.",
-          ),
-        ),
-        h(
-          "button",
-          {
-            class: "btn btn-danger",
-            onClick: () =>
-              confirm({
-                title: `Delete ${agent.name}?`,
-                body: "Its machine, files, memory, connectors and schedules go with it. This cannot be undone.",
-                confirmLabel: "Delete agent",
-                danger: true,
-                onConfirm: () => api.deleteAgent(agent.id),
-                done: () => {
-                  ctx.navigate("/agents");
-                  return `${agent.name} deleted`;
-                },
-              }),
-          },
-          "Delete agent",
-        ),
+        "button",
+        {
+          class: "btn btn-danger",
+          onClick: () =>
+            confirm({
+              title: `Delete ${agent.name}?`,
+              body: "Its machine, files, memory, connectors and schedules go with it. This cannot be undone.",
+              confirmLabel: "Delete agent",
+              danger: true,
+              onConfirm: () => api.deleteAgent(agent.id),
+              done: () => {
+                ctx.navigate("/agents");
+                return `${agent.name} deleted`;
+              },
+            }),
+        },
+        "Delete agent",
       ),
     ),
   );
@@ -389,40 +363,26 @@ async function settingsTab(ctx, agent) {
  *  left and the agent was stopped. Null for anyone else. */
 function takeOverCard(ctx, agent) {
   if (!isAdmin(ctx) || agent.owner_id === ctx.state.me.user_id) return null;
-  return h(
-    "div",
-    { class: "card" },
+  return actionCard(
+    "Take over this agent",
+    `Its owner is ${agent.owner_email}. Take it over when they left or can no longer look after it.`,
     h(
-      "div",
-      { class: "card-body row", style: { flexWrap: "wrap" } },
-      h(
-        "div",
-        { class: "stack", style: { flex: "1 1 280px" } },
-        h("strong", {}, "Take over this agent"),
-        h(
-          "span",
-          { class: "muted small" },
-          `Its owner is ${agent.owner_email}. Take it over when they left or can no longer look after it.`,
-        ),
-      ),
-      h(
-        "button",
-        {
-          class: "btn",
-          onClick: () =>
-            confirm({
-              title: `Take over ${agent.name}?`,
-              body:
-                "You become its owner, and it gets a new gateway key in your name. " +
-                "What it spends and does from now on counts as yours.",
-              confirmLabel: "Take over",
-              onConfirm: () => api.takeOverAgent(agent.id),
-              done: `${agent.name} is yours now`,
-              ctx,
-            }),
-        },
-        "Take over",
-      ),
+      "button",
+      {
+        class: "btn",
+        onClick: () =>
+          confirm({
+            title: `Take over ${agent.name}?`,
+            body:
+              "You become its owner, and it gets a new gateway key in your name. " +
+              "What it spends and does from now on counts as yours.",
+            confirmLabel: "Take over",
+            onConfirm: () => api.takeOverAgent(agent.id),
+            done: `${agent.name} is yours now`,
+            ctx,
+          }),
+      },
+      "Take over",
     ),
   );
 }
