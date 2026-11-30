@@ -86,11 +86,7 @@ func ID(what, s string) (string, error) {
 // Call makes one Graph request under the mailbox and decodes the answer
 // into out, unless it is nil.
 func (c *Client) Call(ctx context.Context, app microsoft.App, box, method, path string, q map[string]string, in, out any, prefer ...string) error {
-	root := c.graph + "/users/" + url.PathEscape(box)
-	if box == Me {
-		root = c.graph + "/me"
-	}
-	req, err := web.NewJSONRequest(ctx, method, root+path+microsoft.Query(q), in)
+	req, err := web.NewJSONRequest(ctx, method, c.root(box)+path+microsoft.Query(q), in)
 	if err != nil {
 		return err
 	}
@@ -98,6 +94,23 @@ func (c *Client) Call(ctx context.Context, app microsoft.App, box, method, path 
 		req.Header.Add("Prefer", p)
 	}
 	return c.Auth.DoJSON(req, app, service, 16<<20, out)
+}
+
+// Get fetches what is at path under the mailbox as it is, not as JSON,
+// such as an attachment's content, up to limit bytes.
+func (c *Client) Get(ctx context.Context, app microsoft.App, box, path string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.root(box)+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	return c.Auth.Do(req, app, service, limit)
+}
+
+func (c *Client) root(box string) string {
+	if box == Me {
+		return c.graph + "/me"
+	}
+	return c.graph + "/users/" + url.PathEscape(box)
 }
 
 func (c *Client) Check(ctx context.Context, conn connectors.Connection) error {

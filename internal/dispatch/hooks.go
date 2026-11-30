@@ -161,6 +161,7 @@ func (d *Dispatcher) receive(ctx context.Context, adapter connectors.Chat, conn 
 	if msg.MessageID != "" {
 		task.DedupeKey = &dedupe
 	}
+	d.withChatContext(ctx, adapter, conn, msg, &task)
 	out, err := d.Submit(ctx, task)
 	switch {
 	case err == nil:

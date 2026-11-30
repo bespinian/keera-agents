@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"path"
@@ -11,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/docx"
 	"github.com/bespinian/keera-agents/internal/pdf"
 	"github.com/bespinian/keera-agents/internal/picture"
 	"github.com/bespinian/keera-agents/internal/pptx"
@@ -21,6 +23,48 @@ import (
 // readBudget is how much of a file's text one read returns, leaving room in
 // a tool's result for the header and the note on what is left.
 const readBudget = protocol.MaxToolResult - 2<<10
+
+// readContent is a file as a read returns it to the model: a PDF, Word
+// document, workbook or presentation as its text, an image as a picture,
+// and other text in parts.
+func readContent(f connectors.File, content []byte, in toolArgs) (any, error) {
+	if isPDF(f, content) {
+		return pdfText(f, content, in.Pages)
+	}
+	if picture.Type(content) != "" {
+		return imageResult(f, content)
+	}
+	if isImage(f) {
+		return nil, fmt.Errorf("%s is an image in a format you cannot see; PNG, JPEG, GIF and WebP work", f.Name)
+	}
+	// A store may hand a workbook over as text already, such as CSV.
+	if isXlsx(f) && !strings.HasPrefix(f.MimeType, "text/") {
+		return xlsxText(f, content, in.Sheet, in.Part)
+	}
+	if isPptx(f) && !strings.HasPrefix(f.MimeType, "text/") {
+		return pptxText(f, content, in.Slides)
+	}
+	// Some file stores turn Word documents into text; the rest hand over
+	// the zip they are.
+	if isDocx(f) && bytes.HasPrefix(content, []byte("PK\x03\x04")) {
+		text, err := docx.Text(content)
+		if err != nil {
+			return nil, unreadable(f, err, docx.ErrEncrypted, docx.ErrTooLarge, "a Word document")
+		}
+		f.MimeType = "text/plain"
+		return textPart(f, []byte(text), in.Part)
+	}
+	if isBinary(content) {
+		return nil, fmt.Errorf("%s (%s) is not text, nor a kind of file you can read", f.Name, cmp.Or(f.MimeType, "of an unknown type"))
+	}
+	return textPart(f, content, in.Part)
+}
+
+// isBinary reports whether content is not text, by a NUL byte near its
+// start, as text in any common encoding but UTF-16 has none.
+func isBinary(content []byte) bool {
+	return bytes.IndexByte(content[:min(len(content), 8<<10)], 0) >= 0
+}
 
 // isPDF reports whether f is a PDF, by its type, its name, or, where
 // there is any, its content.
@@ -183,14 +227,24 @@ func pdfText(f connectors.File, content []byte, pages string) (string, error) {
 // under a heading, so the agent can cite pages and read on.
 func pagesText(f connectors.File, text []string, pages string) (string, error) {
 	n := len(text)
-	if !slices.ContainsFunc(text, func(p string) bool { return strings.TrimSpace(p) != "" }) {
+	if !hasText(text) {
 		return fmt.Sprintf("%s (PDF, %d pages) has no text in it: it is likely scanned, and you cannot read it.", f.Name, n), nil
 	}
-	sections := make([]string, n)
+	return rangeText(fmt.Sprintf("%s (PDF, %d pages)", f.Name, n), pageSections(text), pages, "page", "the PDF")
+}
+
+// pageSections are a PDF's pages, each under a heading.
+func pageSections(text []string) []string {
+	sections := make([]string, len(text))
 	for i, p := range text {
 		sections[i] = fmt.Sprintf("\n--- Page %d ---\n%s\n", i+1, p)
 	}
-	return rangeText(fmt.Sprintf("%s (PDF, %d pages)", f.Name, n), sections, pages, "page", "the PDF")
+	return sections
+}
+
+// hasText reports whether a PDF's pages hold any text.
+func hasText(pages []string) bool {
+	return slices.ContainsFunc(pages, func(p string) bool { return strings.TrimSpace(p) != "" })
 }
 
 // isPptx reports whether f is a PowerPoint presentation, which files_read
@@ -225,7 +279,13 @@ func pptxText(f connectors.File, content []byte, slides string) (string, error) 
 	if !slices.ContainsFunc(deck, func(s pptx.Slide) bool { return s.Title != "" || s.Text != "" || s.Notes != "" }) {
 		return fmt.Sprintf("%s (PowerPoint presentation, %d slides) has no text in it: its slides hold only pictures, which you cannot read.", f.Name, n), nil
 	}
-	sections := make([]string, n)
+	return rangeText(fmt.Sprintf("%s (PowerPoint presentation, %d slides)", f.Name, n), slideSections(deck), slides, "slide", "the presentation")
+}
+
+// slideSections are a presentation's slides, each under a heading with its
+// title, and with its speaker notes.
+func slideSections(deck []pptx.Slide) []string {
+	sections := make([]string, len(deck))
 	for i, s := range deck {
 		var b strings.Builder
 		fmt.Fprintf(&b, "\n--- Slide %d", i+1)
@@ -247,7 +307,7 @@ func pptxText(f connectors.File, content []byte, slides string) (string, error) 
 		}
 		sections[i] = b.String()
 	}
-	return rangeText(fmt.Sprintf("%s (PowerPoint presentation, %d slides)", f.Name, n), sections, slides, "slide", "the presentation")
+	return sections
 }
 
 // rangeText is the sections asked for, such as a PDF's pages, or as many

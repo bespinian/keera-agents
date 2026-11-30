@@ -38,7 +38,7 @@ type fake struct {
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{authResult: `{"ok":true,"team":"T","user":"bot"}`}
+	f := &fake{authResult: `{"ok":true,"team":"T","user":"bot","user_id":"UBOT","bot_id":"BBOT"}`}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer xoxb-good" {
 			_, _ = w.Write([]byte(`{"ok":false,"error":"invalid_auth"}`))
@@ -67,6 +67,22 @@ func newFake(t *testing.T) *fake {
 			default:
 				_, _ = w.Write([]byte(`{"ok":false,"error":"user_not_found"}`))
 			}
+		case "/conversations.replies":
+			q := r.URL.Query()
+			if q.Get("channel") != "C1" || q.Get("ts") != "111.222" || q.Get("latest") != "333.444" || q.Get("inclusive") != "false" {
+				t.Errorf("conversations.replies %s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"messages":[
+				{"user":"U1","text":"before the bot answered","ts":"111.222"},
+				{"user":"UBOT","bot_id":"BBOT","text":"an earlier answer","ts":"111.300"},
+				{"bot_id":"B9","username":"Alerts","text":"disk full on db-1 &amp; db-2","ts":"111.400"},
+				{"user":"U1","text":"<@U1> look at this","ts":"111.500","files":[{"name":"df.txt"}]}]}`))
+		case "/files/F1/report.txt":
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte("hello"))
+		case "/files/F2/login":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<html>sign in</html>"))
 		case "/conversations.info":
 			_, _ = w.Write([]byte(`{"ok":true,"channel":{"name":"general"}}`))
 		case "/users.conversations":
@@ -102,7 +118,7 @@ func newFake(t *testing.T) *fake {
 }
 
 func (f *fake) adapter() *Adapter {
-	return New(connectors.Options{HTTP: f.srv.Client(), Endpoints: map[string]string{"api": f.srv.URL}})
+	return New(connectors.Options{HTTP: f.srv.Client(), Endpoints: map[string]string{"api": f.srv.URL, "files": f.srv.URL}})
 }
 
 func signed(t *testing.T, body string, at time.Time) *http.Request {
@@ -192,6 +208,65 @@ func TestReceiveMention(t *testing.T) {
 	rc, _ = a.Receive(context.Background(), conn, signed(t, body, time.Now()), []byte(body))
 	if len(rc.Messages) != 1 || rc.Messages[0].Target.Thread != "111.222" || rc.Messages[0].Text != "more" {
 		t.Errorf("thread reply = %+v", rc.Messages)
+	}
+}
+
+// A file with no words is still a message, and its address is kept to
+// fetch it later.
+func TestReceiveFiles(t *testing.T) {
+	f := newFake(t)
+	a := f.adapter()
+	body := callback(`{"type":"message","subtype":"file_share","channel_type":"im","user":"U1","text":"","channel":"D1","ts":"5.6",
+		"files":[{"name":"report.txt","mimetype":"text/plain","size":5,"mode":"hosted","url_private_download":"` + f.srv.URL + `/files/F1/report.txt"},
+		{"name":"Drive doc","mode":"external","url_private":"https://docs.google.com/x"}]}`)
+	rc, err := a.Receive(context.Background(), conn, signed(t, body, time.Now()), []byte(body))
+	if err != nil || len(rc.Messages) != 1 {
+		t.Fatalf("messages = %+v, %v", rc.Messages, err)
+	}
+	files := rc.Messages[0].Files
+	if len(files) != 1 || files[0].Name != "report.txt" || files[0].Size != 5 {
+		t.Fatalf("files = %+v", files)
+	}
+	b, err := a.Fetch(context.Background(), conn, files[0], 1<<20)
+	if err != nil || string(b) != "hello" {
+		t.Errorf("Fetch = %q, %v", b, err)
+	}
+	if _, err := a.Fetch(context.Background(), conn, files[0], 2); err == nil {
+		t.Error("a file over the limit was fetched")
+	}
+	// Without files:read, Slack sends its sign-in page.
+	login := connectors.Attachment{Name: "x.pdf", Ref: f.srv.URL + "/files/F2/login"}
+	if _, err := a.Fetch(context.Background(), conn, login, 1<<20); err == nil || !strings.Contains(err.Error(), "files:read") {
+		t.Errorf("a sign-in page: %v", err)
+	}
+	// The bot token goes to Slack alone.
+	for _, ref := range []string{"https://evil.example/f", "http://files.slack.com/f", "https://u:p@files.slack.com/f"} {
+		if _, err := a.Fetch(context.Background(), conn, connectors.Attachment{Ref: ref}, 1<<20); err == nil {
+			t.Errorf("fetched %s", ref)
+		}
+	}
+}
+
+// A mention in a thread comes with what was said there since the bot last
+// answered, with people's names.
+func TestThread(t *testing.T) {
+	a := newFake(t).adapter()
+	in := connectors.Inbound{Target: connectors.Target{Conversation: "C1", Thread: "111.222"}, MessageID: "C1/333.444"}
+	said, err := a.Thread(context.Background(), conn, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []connectors.Said{
+		{Author: "Alerts", Text: "disk full on db-1 & db-2"},
+		{Author: "Ana Muster", Text: "@Ana Muster look at this\n[file: df.txt]"},
+	}
+	if !slices.Equal(said, want) {
+		t.Errorf("Thread = %+v\nwant %+v", said, want)
+	}
+	// A message that starts a thread has nothing before it.
+	in = connectors.Inbound{Target: connectors.Target{Conversation: "C1", Thread: "111.222"}, MessageID: "C1/111.222"}
+	if said, err := a.Thread(context.Background(), conn, in); err != nil || said != nil {
+		t.Errorf("a thread's start = %+v, %v", said, err)
 	}
 }
 

@@ -195,6 +195,44 @@ type Inbound struct {
 	// ConversationLabel is the channel's name, for the task's context. A
 	// direct message needs none.
 	ConversationLabel string
+	// Files were sent with the message. They are fetched only once the
+	// sender may give the agent work; see ChatFiles.
+	Files []Attachment
+}
+
+// Attachment is a file sent with a chat message.
+type Attachment struct {
+	Name     string
+	MimeType string
+	// Size is zero when the service does not say.
+	Size int64
+	// Ref is what the adapter fetches the file by, such as its download
+	// address. It comes from the verified webhook, never from a model.
+	Ref string
+}
+
+// ChatFiles is a chat service whose messages can carry files.
+type ChatFiles interface {
+	Chat
+	// Fetch downloads a file sent with a message, up to limit bytes.
+	Fetch(ctx context.Context, conn Connection, f Attachment, limit int64) ([]byte, error)
+}
+
+// Said is one earlier message in a thread.
+type Said struct {
+	// Author is the sender's name, or another bot's, such as an alert's.
+	Author string
+	Text   string
+}
+
+// Threads is a chat service that can read what was said in a thread before
+// the bot was asked, so the agent knows what "this" means.
+type Threads interface {
+	Chat
+	// Thread returns the messages in the thread before in, oldest first,
+	// since the bot last posted there: its history holds what came before.
+	// A message that is not in a thread has none.
+	Thread(ctx context.Context, conn Connection, in Inbound) ([]Said, error)
 }
 
 // Response is what a webhook answers the service, such as Slack's URL
@@ -386,6 +424,22 @@ type Tool struct {
 	Write bool `json:"write,omitempty"`
 }
 
+// Download is a file a tool fetched, such as an email's attachment. The
+// control plane reads it for the agent as files_read reads a file: a PDF as
+// its text, an image as a picture. Such a tool's parameters may add
+// ReadParams.
+type Download struct {
+	File    File
+	Content []byte
+}
+
+// ReadParams are the parameters that say which part of a Download to read,
+// as JSON Schema properties to add to a tool's.
+const ReadParams = `"pages":{"type":"string","description":"For a PDF: the pages to read, such as 5 or 5-12. Defaults to as many as fit."},
+	"slides":{"type":"string","description":"For a PowerPoint presentation: the slides to read, such as 5 or 5-12."},
+	"sheet":{"type":"string","description":"For an Excel workbook: the sheet to read, by name."},
+	"part":{"type":"integer","description":"For a long file of another kind, or a long sheet: the part to read, from 1."}`
+
 // API is a service agents call through typed tools, such as Jira or AWS.
 type API interface {
 	Adapter
@@ -397,7 +451,8 @@ type API interface {
 	Target(ctx context.Context, conn Connection, target string) (string, error)
 	// Call runs one tool. The adapter keeps it within target, unless that
 	// is AnyTarget. args are the tool's own arguments; the result is
-	// returned to the model as JSON, or as it is if it is a string.
+	// returned to the model as JSON, as it is if it is a string, or read
+	// if it is a Download.
 	Call(ctx context.Context, conn Connection, target, tool string, args json.RawMessage) (any, error)
 }
 

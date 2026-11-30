@@ -3,12 +3,14 @@ package outlook
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/exchange"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/mailtext"
@@ -44,10 +46,20 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "read_message",
-			Description: "Read one message: its addresses, body as text and attachments' names.",
+			Description: "Read one message: its addresses, body as text and attachments, which read_attachment reads.",
 			Parameters: apitool.Schema(`{"type":"object","required":["id"],"properties":{
 				"id":{"type":"string","description":"The message's id, from list_messages."}}}`),
 			Run: exchange.Run(a.readMessage),
+		},
+		{
+			Name: "read_attachment",
+			Description: "Read an attachment of a message: a PDF, Word document, Excel workbook, PowerPoint presentation " +
+				"or text file as its text, an image as a picture you see. Long files are read in parts.",
+			Parameters: apitool.Schema(`{"type":"object","required":["id","attachment"],"properties":{
+				"id":{"type":"string","description":"The message's id."},
+				"attachment":{"type":"string","description":"The attachment's id, from read_message."},
+				` + connectors.ReadParams + `}}`),
+			Run: exchange.Run(a.readAttachment),
 		},
 		{
 			Name:        "send_message",
@@ -97,6 +109,7 @@ type message struct {
 	ConversationID string `json:"conversationId"`
 	WebLink        string `json:"webLink"`
 	Attachments    []struct {
+		ID          string `json:"id"`
 		Name        string `json:"name"`
 		Size        int64  `json:"size"`
 		ContentType string `json:"contentType"`
@@ -210,6 +223,7 @@ type Message struct {
 }
 
 type Attachment struct {
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	Type string `json:"type,omitempty"`
 	Size int64  `json:"size"`
@@ -225,7 +239,7 @@ func (a *Adapter) readMessage(ctx context.Context, app microsoft.App, box string
 	}
 	q := map[string]string{
 		"$select": "id,from,toRecipients,ccRecipients,subject,receivedDateTime,isRead,body,conversationId,webLink",
-		"$expand": "attachments($select=name,size,contentType)",
+		"$expand": "attachments($select=id,name,size,contentType)",
 	}
 	var m message
 	if err := a.box.Call(ctx, app, box, http.MethodGet, "/messages/"+mid, q, nil, &m, exchange.TextBody); err != nil {
@@ -237,9 +251,55 @@ func (a *Adapter) readMessage(ctx context.Context, app microsoft.App, box string
 	}
 	out.Preview = ""
 	for _, at := range m.Attachments {
-		out.Attachments = append(out.Attachments, Attachment{Name: at.Name, Type: at.ContentType, Size: at.Size})
+		out.Attachments = append(out.Attachments, Attachment{ID: at.ID, Name: at.Name, Type: at.ContentType, Size: at.Size})
 	}
 	return out, nil
+}
+
+func (a *Adapter) readAttachment(ctx context.Context, app microsoft.App, box string, in struct {
+	ID         string `json:"id"`
+	Attachment string `json:"attachment"`
+},
+) (any, error) {
+	mid, err := exchange.ID("message", in.ID)
+	if err != nil {
+		return nil, err
+	}
+	aid, err := exchange.ID("attachment", in.Attachment)
+	if err != nil {
+		return nil, err
+	}
+	path := "/messages/" + mid + "/attachments/" + aid
+	var at struct {
+		Type        string `json:"@odata.type"`
+		Name        string `json:"name"`
+		ContentType string `json:"contentType"`
+		Size        int64  `json:"size"`
+	}
+	if err := a.box.Call(ctx, app, box, http.MethodGet, path, map[string]string{"$select": "name,contentType,size"}, nil, &at); err != nil {
+		return nil, err
+	}
+	switch at.Type {
+	case "#microsoft.graph.fileAttachment":
+	case "#microsoft.graph.itemAttachment":
+		return nil, fmt.Errorf("%s is an attached email or event, which you cannot read", at.Name)
+	default:
+		return nil, fmt.Errorf("%s is a link to a file stored elsewhere, such as OneDrive, which you cannot read here", at.Name)
+	}
+	if at.Size > connectors.MaxReadBytes {
+		return nil, web.FileTooLarge("outlook", at.Name, connectors.MaxReadBytes)
+	}
+	b, err := a.box.Get(ctx, app, box, path+"/$value", connectors.MaxReadBytes)
+	if errors.Is(err, web.ErrTooLarge) {
+		return nil, web.FileTooLarge("outlook", at.Name, connectors.MaxReadBytes)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return connectors.Download{
+		File:    connectors.File{ID: in.Attachment, Name: at.Name, MimeType: at.ContentType, Size: int64(len(b))},
+		Content: b,
+	}, nil
 }
 
 func (a *Adapter) sendMessage(ctx context.Context, app microsoft.App, box string, in struct {

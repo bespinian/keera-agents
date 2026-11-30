@@ -1,8 +1,11 @@
 // Package slack connects agents to Slack through a Slack app: messages
 // arrive through the Events API and replies go out with chat.postMessage.
+// Files sent with a message are fetched with the bot token, and a thread's
+// earlier messages read with conversations.replies.
 //
 // Endpoints:
 //   - "api": the Web API base, default https://slack.com/api
+//   - "files": where files are downloaded from, default https://files.slack.com
 package slack
 
 import (
@@ -58,9 +61,13 @@ const setup = "1. At [api.slack.com/apps](https://api.slack.com/apps), choose **
 	"       bot:\n" +
 	"         - app_mentions:read\n" +
 	"         - channels:read\n" +
+	"         - channels:history\n" +
 	"         - chat:write\n" +
+	"         - files:read\n" +
+	"         - groups:history\n" +
 	"         - groups:read\n" +
 	"         - im:history\n" +
+	"         - mpim:history\n" +
 	"         - users:read\n" +
 	"         - users:read.email\n" +
 	"   ```\n" +
@@ -68,22 +75,31 @@ const setup = "1. At [api.slack.com/apps](https://api.slack.com/apps), choose **
 	"4. Under **Basic Information**, copy the **Signing Secret** into Signing secret. Save this connector.\n" +
 	"5. Under **Event Subscriptions**, turn events on and set the **Request URL** to {webhook}. " +
 	"Under **Subscribe to bot events**, add `app_mention` and `message.im`. Save, and reinstall the app if Slack asks.\n" +
-	"6. In each channel the bot should answer in, type `/invite @` and the app's name."
+	"6. In each channel the bot should answer in, type `/invite @` and the app's name.\n\n" +
+	"An app made from an older version of this manifest may lack `channels:history`, `groups:history`, `mpim:history` and `files:read`. " +
+	"Add them under **OAuth & Permissions** and reinstall the app, so agents see the files sent to them and what was said in a thread before they were asked."
 
 // Adapter is the Slack chat adapter.
 type Adapter struct {
 	hc     *http.Client
 	api    string
+	files  *url.URL
 	people *web.Cache[connectors.Person]
 	labels *web.Cache[string]
+	names  *web.Cache[string]
+	bots   *web.Cache[identity]
 }
 
 func New(opts connectors.Options) *Adapter {
+	files, _ := url.Parse(web.Endpoint(opts, "files", "https://files.slack.com"))
 	return &Adapter{
 		hc:     web.Client(opts),
 		api:    web.Endpoint(opts, "api", "https://slack.com/api"),
+		files:  files,
 		people: web.NewCache[connectors.Person](lookupTTL, 10000),
 		labels: web.NewCache[string](lookupTTL, 10000),
+		names:  web.NewCache[string](lookupTTL, 10000),
+		bots:   web.NewCache[identity](lookupTTL, 1000),
 	}
 }
 
@@ -236,6 +252,33 @@ type event struct {
 	ChannelType string `json:"channel_type"`
 	TS          string `json:"ts"`
 	ThreadTS    string `json:"thread_ts"`
+	Files       []file `json:"files"`
+}
+
+type file struct {
+	Name     string `json:"name"`
+	Title    string `json:"title"`
+	Mimetype string `json:"mimetype"`
+	Size     int64  `json:"size"`
+	// Mode is "hosted" for a file uploaded to Slack. Others, such as
+	// "external" for a link to Google Drive or "tombstone" for a deleted
+	// one, have nothing to download.
+	Mode               string `json:"mode"`
+	URLPrivateDownload string `json:"url_private_download"`
+	URLPrivate         string `json:"url_private"`
+}
+
+// attachments are the files of a message that can be downloaded.
+func attachments(files []file) []connectors.Attachment {
+	var out []connectors.Attachment
+	for _, f := range files {
+		ref := cmp.Or(f.URLPrivateDownload, f.URLPrivate)
+		if ref == "" || (f.Mode != "" && f.Mode != "hosted" && f.Mode != "snippet" && f.Mode != "post") {
+			continue
+		}
+		out = append(out, connectors.Attachment{Name: cmp.Or(f.Name, f.Title, "file"), MimeType: f.Mimetype, Size: f.Size, Ref: ref})
+	}
+	return out
 }
 
 func (a *Adapter) Receive(ctx context.Context, conn connectors.Connection, r *http.Request, body []byte) (connectors.Receipt, error) {
@@ -321,7 +364,8 @@ func parse(env envelope) (connectors.Inbound, bool) {
 		return m
 	})
 	text = strings.TrimSpace(entities.Replace(text))
-	if text == "" {
+	files := attachments(ev.Files)
+	if text == "" && len(files) == 0 {
 		return connectors.Inbound{}, false
 	}
 	// Replies in a channel go in the thread, starting one if need be. In a
@@ -341,6 +385,7 @@ func parse(env envelope) (connectors.Inbound, bool) {
 		Text:      text,
 		MessageID: id,
 		Direct:    direct,
+		Files:     files,
 	}, true
 }
 

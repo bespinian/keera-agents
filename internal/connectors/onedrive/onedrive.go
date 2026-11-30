@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +27,7 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/internal/microsoft"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/oauth"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
-	"github.com/bespinian/keera-agents/internal/ooxml"
+	"github.com/bespinian/keera-agents/internal/docx"
 )
 
 const (
@@ -279,50 +278,16 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 	return f, b, nil
 }
 
-// docxText extracts the paragraphs of a Word document.
+// docxText is a Word document's text, cut to what a read returns.
 func docxText(b []byte) ([]byte, error) {
-	f, err := ooxml.Open(b)
+	text, err := docx.Text(b)
 	if err != nil {
 		return nil, err
 	}
-	var out bytes.Buffer
-	inText := false
-	err = f.Each(f.Main("word/document.xml"), func(tok xml.Token) {
-		// Each reads the whole part; text past what is returned is dropped.
-		if out.Len() >= connectors.MaxFileBytes {
-			return
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "t":
-				inText = true
-			case "tab":
-				out.WriteByte('\t')
-			case "br", "cr":
-				out.WriteByte('\n')
-			}
-		case xml.EndElement:
-			switch t.Name.Local {
-			case "t":
-				inText = false
-			case "p":
-				out.WriteByte('\n')
-			}
-		case xml.CharData:
-			if inText {
-				out.Write(t)
-			}
-		}
-	})
-	if err != nil {
-		return nil, err
-	}
-	text := out.Bytes()
 	if len(text) > connectors.MaxFileBytes {
 		text = text[:connectors.MaxFileBytes]
 	}
-	return bytes.TrimSpace(text), nil
+	return []byte(text), nil
 }
 
 func (a *Adapter) Write(ctx context.Context, conn connectors.Connection, folder, name, mimeType string, content []byte) (connectors.File, error) {

@@ -350,3 +350,45 @@ func TestASlowChatTaskSaysItIsUnderWay(t *testing.T) {
 		t.Fatalf("a task behind %s said %q", slow.ID, got)
 	}
 }
+
+// Files sent with a message, and what was said before it in its thread,
+// are fetched only once the sender may give the agent work, and go with
+// the task.
+func TestReceiveBringsFilesAndTheThread(t *testing.T) {
+	e := setup(t)
+	a := e.agent(t, "org_a", "Scout", store.AccessOrg)
+	c := e.conn(t, "org_a", chatKind, map[string]string{"token": "x"})
+	e.bind(t, a, c, "ops", store.ModeChat)
+	adapter, conn := e.chatConn(t, c)
+	e.chat.earlier = []connectors.Said{{Author: "Alerts", Text: "disk full on db-1"}}
+
+	e.d.receive(e.ctx, adapter, conn, inbound(hookBody{ID: "1", Channel: "ops", Email: "eve@example.ch", Text: "hi", Files: []string{"a.txt"}}))
+	if e.chat.fetched != nil {
+		t.Fatalf("a stranger's files were fetched: %v", e.chat.fetched)
+	}
+
+	e.d.receive(e.ctx, adapter, conn, inbound(hookBody{
+		ID: "2", Channel: "ops", Email: "ada@example.ch", Text: "what now?", Files: []string{"df.txt", "core.bin"},
+	}))
+	ts := e.tasks(t, a)
+	if len(ts) != 1 {
+		t.Fatalf("%d tasks", len(ts))
+	}
+	p := ts[0].Prompt
+	for _, want := range []string{
+		"[Earlier in this thread, for context]\n<message from=\"Alerts\">\ndisk full on db-1\n</message>",
+		"[The message to you]\nwhat now?",
+		"[core.bin could not be fetched: the service lost it.]",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, p)
+		}
+	}
+	att, err := e.st.TaskAttachments(e.ctx, ts[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(att.Files) != 1 || att.Files[0].Name != "df.txt" || att.Files[0].Text != "contents of df.txt" {
+		t.Errorf("attachments = %+v", att)
+	}
+}

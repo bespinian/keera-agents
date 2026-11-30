@@ -146,7 +146,30 @@ func (d *Dispatcher) toolAPI(ctx context.Context, a store.Agent, t store.Task, n
 	if err != nil {
 		return nil, err
 	}
-	return api.Call(ctx, conn, b.Target, tool, rest)
+	out, err := api.Call(ctx, conn, b.Target, tool, rest)
+	if dl, ok := out.(connectors.Download); ok && err == nil {
+		return readDownload(dl, rest)
+	}
+	return out, err
+}
+
+// readDownload reads a file a tool fetched, as files_read reads one, with
+// the tool's arguments saying which part.
+func readDownload(dl connectors.Download, args json.RawMessage) (any, error) {
+	f := dl.File
+	if isAudio(f) {
+		return fmt.Sprintf("%s (%s) is audio; you cannot read it from here.", f.Name, f.MimeType), nil
+	}
+	// As in files_read: only the kinds whose text is far smaller than the
+	// file are read past MaxFileBytes.
+	if len(dl.Content) > connectors.MaxFileBytes && !isPDF(f, dl.Content) && !isDocx(f) && !isPptx(f) && !isXlsx(f) && !isImage(f) {
+		return nil, fmt.Errorf("%s is larger than %d MiB, too large to read", f.Name, connectors.MaxFileBytes>>20)
+	}
+	in, err := decodeArgs(args)
+	if err != nil {
+		return nil, fmt.Errorf("the arguments do not fit the tool's schema: %v", err)
+	}
+	return readContent(f, dl.Content, in)
 }
 
 // LookupTarget checks an API connection reaches a binding's target, and

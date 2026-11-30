@@ -39,6 +39,13 @@ func newFake(t *testing.T) *fake {
 		}
 		_, _ = w.Write([]byte(`{"access_token":"chat-token","expires_in":3600}`))
 	})
+	mux.HandleFunc("GET /v1/media/spaces/DM1/messages/M1/attachments/A1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer chat-token" || r.URL.Query().Get("alt") != "media" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("receipt"))
+	})
 	mux.HandleFunc("POST /v1/spaces/{space}/messages", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer chat-token" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -142,6 +149,38 @@ func TestReceiveDirect(t *testing.T) {
 	}
 	if string(rc.Response.Body) != "{}" || rc.Response.Status != 200 {
 		t.Errorf("response = %+v", rc.Response)
+	}
+}
+
+// An uploaded file is fetched as the app; one shared from Drive is left
+// out.
+func TestReceiveFiles(t *testing.T) {
+	f := newFake(t)
+	a := f.adapter()
+	ev := dm("")
+	ev["message"].(map[string]any)["attachment"] = []any{
+		map[string]any{
+			"contentName": "receipt.txt", "contentType": "text/plain", "source": "UPLOADED_CONTENT",
+			"attachmentDataRef": map[string]any{"resourceName": "spaces/DM1/messages/M1/attachments/A1"},
+		},
+		map[string]any{"contentName": "Plan", "source": "DRIVE_FILE", "driveDataRef": map[string]any{"driveFileId": "d1"}},
+	}
+	r, body := request(f.chatToken(t, "123456"), ev)
+	rc, err := a.Receive(context.Background(), f.conn("123456"), r, body)
+	if err != nil || len(rc.Messages) != 1 {
+		t.Fatalf("%+v, %v", rc, err)
+	}
+	files := rc.Messages[0].Files
+	if len(files) != 1 || files[0].Name != "receipt.txt" || files[0].MimeType != "text/plain" {
+		t.Fatalf("files = %+v", files)
+	}
+	if b, err := a.Fetch(context.Background(), f.conn("123456"), files[0], 1<<20); err != nil || string(b) != "receipt" {
+		t.Errorf("Fetch = %q, %v", b, err)
+	}
+	for _, ref := range []string{"../token", "spaces/x?y", ""} {
+		if _, err := a.Fetch(context.Background(), f.conn("123456"), connectors.Attachment{Ref: ref}, 1<<20); err == nil {
+			t.Errorf("fetched %q", ref)
+		}
 	}
 }
 

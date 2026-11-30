@@ -2,12 +2,19 @@
 // Bot Framework posts each activity to the webhook, and replies go back
 // through the Bot Connector at the activity's service URL.
 //
+// Files sent in a one-to-one chat come with an address to download them
+// from SharePoint, and pictures pasted into a message one on the Bot
+// Connector. Files in channels and group chats are links into SharePoint,
+// which the bot cannot read.
+//
 // Endpoints:
 //   - "openid": Bot Framework's OpenID configuration, default
 //     https://login.botframework.com/v1/.well-known/openidconfiguration
 //   - "login": Microsoft Entra, default https://login.microsoftonline.com
 //   - "serviceurl": one more service URL base to accept besides
 //     Microsoft's hosts, and where messages no one asked for go, for tests
+//   - "files": one more host to download files from besides SharePoint,
+//     for tests
 package teams
 
 import (
@@ -46,19 +53,23 @@ const (
 
 // Adapter is the Microsoft Teams chat adapter.
 type Adapter struct {
-	keys    *jwtverify.KeySet
-	auth    *microsoft.Auth
-	extra   string
-	senders *web.Cache[connectors.Person]
+	hc         *http.Client
+	keys       *jwtverify.KeySet
+	auth       *microsoft.Auth
+	extra      string
+	extraFiles string
+	senders    *web.Cache[connectors.Person]
 }
 
 func New(opts connectors.Options) *Adapter {
 	hc := web.Client(opts)
 	return &Adapter{
-		keys:    jwtverify.NewOpenID(hc, web.Endpoint(opts, "openid", "https://login.botframework.com/v1/.well-known/openidconfiguration")),
-		auth:    microsoft.NewAuth(opts),
-		extra:   web.Endpoint(opts, "serviceurl", ""),
-		senders: web.NewCache[connectors.Person](lookupTTL, 10000),
+		hc:         hc,
+		keys:       jwtverify.NewOpenID(hc, web.Endpoint(opts, "openid", "https://login.botframework.com/v1/.well-known/openidconfiguration")),
+		auth:       microsoft.NewAuth(opts),
+		extra:      web.Endpoint(opts, "serviceurl", ""),
+		extraFiles: web.Endpoint(opts, "files", ""),
+		senders:    web.NewCache[connectors.Person](lookupTTL, 10000),
 	}
 }
 
@@ -95,7 +106,8 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"3. Next to the App ID, open **Manage Password** and create a client secret. Copy its value here as the App password.\n" +
 			"4. Under **Settings → Channels**, add **Microsoft Teams**.\n" +
 			"5. In the [Teams Developer Portal](https://dev.teams.microsoft.com/apps), create a new app. " +
-			"Under **App features**, add a **Bot**, choose this bot's App ID, and turn on the scopes **Personal**, **Team** and **Group chat**.\n" +
+			"Under **App features**, add a **Bot**, choose this bot's App ID, turn on **Upload and download files**, " +
+			"and turn on the scopes **Personal**, **Team** and **Group chat**.\n" +
 			"6. Choose **Publish → Publish to your org**. A Teams administrator then allows the app in the " +
 			"[Teams admin center](https://admin.teams.microsoft.com) under **Teams apps → Manage apps**.\n" +
 			"7. People can now chat with the bot, and add it to their teams and chats. In a channel, they mention it.",
@@ -133,6 +145,40 @@ type activity struct {
 		Team    struct{ Name string } `json:"team"`
 		Channel struct{ Name string } `json:"channel"`
 	} `json:"channelData"`
+	Attachments []struct {
+		ContentType string `json:"contentType"`
+		ContentURL  string `json:"contentUrl"`
+		Name        string `json:"name"`
+		// Content is the message's HTML for one, a card for another.
+		Content json.RawMessage `json:"content"`
+	} `json:"attachments"`
+}
+
+// fileDownload is a file sent in a one-to-one chat, with an address to
+// download it from.
+const fileDownload = "application/vnd.microsoft.teams.file.download.info"
+
+// files are the attachments of a message the bot can download: files sent
+// in a one-to-one chat, and pasted pictures. The message's own HTML and
+// cards come as attachments too, and are left out.
+func files(act activity) []connectors.Attachment {
+	var out []connectors.Attachment
+	for i, at := range act.Attachments {
+		var download struct {
+			URL string `json:"downloadUrl"`
+		}
+		if at.ContentType == fileDownload {
+			_ = json.Unmarshal(at.Content, &download)
+		}
+		switch {
+		case download.URL != "":
+			out = append(out, connectors.Attachment{Name: cmp.Or(at.Name, "file"), Ref: download.URL})
+		case strings.HasPrefix(at.ContentType, "image/") && at.ContentURL != "":
+			name := cmp.Or(at.Name, fmt.Sprintf("picture %d", i+1))
+			out = append(out, connectors.Attachment{Name: name, MimeType: at.ContentType, Ref: at.ContentURL})
+		}
+	}
+	return out
 }
 
 func (a *Adapter) Receive(ctx context.Context, conn connectors.Connection, r *http.Request, body []byte) (connectors.Receipt, error) {
@@ -207,7 +253,8 @@ func parse(act activity, appID string) (connectors.Inbound, bool) {
 	}
 	// Other people's mentions keep their names.
 	text = strings.TrimSpace(html.UnescapeString(atTag.ReplaceAllString(text, "$1")))
-	if text == "" || act.Conversation.ID == "" {
+	attached := files(act)
+	if (text == "" && len(attached) == 0) || act.Conversation.ID == "" {
 		return connectors.Inbound{}, false
 	}
 	conv, root, _ := strings.Cut(act.Conversation.ID, ";messageid=")
@@ -219,6 +266,7 @@ func parse(act activity, appID string) (connectors.Inbound, bool) {
 		Text:      text,
 		MessageID: conv + "/" + act.ID,
 		Direct:    direct,
+		Files:     attached,
 	}
 	switch {
 	case ct == "channel":
@@ -292,6 +340,63 @@ func (a *Adapter) Send(ctx context.Context, conn connectors.Connection, to conne
 		first = cmp.Or(first, r.ID)
 	}
 	return first, nil
+}
+
+// Fetch downloads a file sent with a message. A file sent in a chat comes
+// from SharePoint at an address that holds its own short-lived key, so it
+// is fetched without the bot's token. A pasted picture is on the Bot
+// Connector, which wants it.
+func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f connectors.Attachment, limit int64) ([]byte, error) {
+	u, err := url.Parse(f.Ref)
+	if err != nil {
+		return nil, errors.New("teams: the file has no address")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	var b []byte
+	switch {
+	case a.sharePoint(u):
+		b, err = web.Do(a.hc, req, "SharePoint", limit, func(status int, _ []byte) error {
+			return fmt.Errorf("SharePoint answered %d %s", status, http.StatusText(status))
+		})
+	case a.allowed(f.Ref) || botFiles(u):
+		app, cerr := credentials(conn)
+		if cerr != nil {
+			return nil, cerr
+		}
+		b, err = a.auth.Do(req, app, "the Bot Connector", limit)
+	default:
+		return nil, errors.New("teams: the file is not on a Microsoft address")
+	}
+	if errors.Is(err, web.ErrTooLarge) {
+		return nil, web.FileTooLarge("teams", f.Name, limit)
+	}
+	return b, err
+}
+
+// sharePoint reports whether u is on SharePoint, where Teams keeps the
+// files people send.
+func (a *Adapter) sharePoint(u *url.URL) bool {
+	if u.User != nil {
+		return false
+	}
+	if a.extraFiles != "" {
+		if e, err := url.Parse(a.extraFiles); err == nil && e.Scheme == u.Scheme && e.Host == u.Host {
+			return true
+		}
+	}
+	host := strings.ToLower(u.Hostname())
+	return u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") &&
+		(strings.HasSuffix(host, ".sharepoint.com") || strings.HasSuffix(host, ".sharepoint.us"))
+}
+
+// botFiles reports whether u is where the Bot Connector keeps pasted
+// pictures, besides the service URL.
+func botFiles(u *url.URL) bool {
+	return u.User == nil && u.Scheme == "https" && (u.Port() == "" || u.Port() == "443") &&
+		strings.HasSuffix(strings.ToLower(u.Hostname()), ".asm.skype.com")
 }
 
 // maxMessage is the most of an answer one message takes. Teams refuses an

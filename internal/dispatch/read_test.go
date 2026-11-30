@@ -1,6 +1,9 @@
 package dispatch
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -220,5 +223,43 @@ func TestTextPart(t *testing.T) {
 	}
 	if _, err := textPart(f, long, 4); err == nil || !strings.Contains(err.Error(), "from 1 to 3") {
 		t.Errorf("part 4: %v", err)
+	}
+}
+
+// A file a tool fetched, such as an email's attachment, is read as
+// files_read reads one.
+func TestReadDownload(t *testing.T) {
+	pdf, err := os.ReadFile("../pdf/testdata/basic.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc bytes.Buffer
+	zw := zip.NewWriter(&doc)
+	w, _ := zw.Create("word/document.xml")
+	_, _ = w.Write([]byte(`<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Offer for Acme</w:t></w:r></w:p></w:body></w:document>`))
+	_ = zw.Close()
+
+	read := func(name, mime string, content []byte, args string) (string, error) {
+		out, err := readDownload(connectors.Download{File: connectors.File{Name: name, MimeType: mime}, Content: content}, json.RawMessage(args))
+		s, _ := out.(string)
+		return s, err
+	}
+	if got, err := read("invoice.pdf", "application/pdf", pdf, `{"id":"m1","pages":"1"}`); err != nil || !strings.Contains(got, "--- Page 1 ---") {
+		t.Errorf("a PDF = %q, %v", got, err)
+	}
+	if got, err := read("offer.docx", "", doc.Bytes(), `{}`); err != nil || !strings.Contains(got, "Offer for Acme") {
+		t.Errorf("a Word document = %q, %v", got, err)
+	}
+	if got, err := read("note.txt", "text/plain", []byte("hello"), `{}`); err != nil || !strings.HasSuffix(got, "hello") {
+		t.Errorf("text = %q, %v", got, err)
+	}
+	if _, err := read("archive.zip", "application/zip", []byte("PK\x03\x04\x00\x00"), `{}`); err == nil || !strings.Contains(err.Error(), "not text") {
+		t.Errorf("a zip: %v", err)
+	}
+	if _, err := read("log.txt", "text/plain", bytes.Repeat([]byte("x"), connectors.MaxFileBytes+1), `{}`); err == nil {
+		t.Error("a text over MaxFileBytes was read")
+	}
+	if got, err := read("call.m4a", "audio/mp4", []byte("x"), `{}`); err != nil || !strings.Contains(got, "is audio") {
+		t.Errorf("audio = %q, %v", got, err)
 	}
 }

@@ -47,7 +47,9 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 					{"mimeType": "text/plain", "body": map[string]any{"data": b64("Hello\r\n\r\n\r\n\r\nPlease pay.")}},
 					{"mimeType": "text/html", "body": map[string]any{"data": b64("<p>Hello</p>")}},
 				}},
-				{"mimeType": "application/pdf", "filename": "invoice.pdf", "body": map[string]any{"size": 1234, "attachmentId": "a1"}},
+				{"partId": "1", "mimeType": "application/pdf", "filename": "invoice.pdf", "body": map[string]any{"size": 9, "attachmentId": "a1"}},
+				{"partId": "2", "mimeType": "text/plain", "filename": "note.txt", "body": map[string]any{"size": 2, "data": b64("hi")}},
+				{"partId": "3", "mimeType": "video/mp4", "filename": "big.mp4", "body": map[string]any{"size": 99 << 20, "attachmentId": "a3"}},
 			},
 		},
 	}
@@ -67,6 +69,9 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 		default:
 			workspacetest.Error(w, http.StatusNotFound, "Requested entity was not found.")
 		}
+	})
+	f.Handle("GET "+users+"/messages/m1/attachments/a1", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": 9, "data": b64("%PDF-1.4\n")})
 	})
 	f.Handle("GET "+users+"/threads/t1", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"messages": []any{m1}})
@@ -161,6 +166,35 @@ func TestRead(t *testing.T) {
 	out, err = call(t, a, shared(f), "ada@acme.com", "read_thread", `{"thread_id":"t1"}`)
 	if err != nil || !strings.Contains(out, `"subject":"Invoice"`) {
 		t.Errorf("read_thread = %s, %v", out, err)
+	}
+}
+
+func TestReadAttachment(t *testing.T) {
+	f, a, _ := setup(t)
+	ctx := context.Background()
+	read := func(args string) (connectors.Download, error) {
+		out, err := a.Call(ctx, shared(f), "ada@acme.com", "read_attachment", json.RawMessage(args))
+		dl, _ := out.(connectors.Download)
+		return dl, err
+	}
+	// Fetched by Gmail's attachment id, which read_message does not show.
+	dl, err := read(`{"id":"m1","attachment":"1"}`)
+	if err != nil || dl.File.Name != "invoice.pdf" || dl.File.MimeType != "application/pdf" || string(dl.Content) != "%PDF-1.4\n" {
+		t.Errorf("a PDF = %+v, %v", dl, err)
+	}
+	// Small ones come inline, and a name finds one too.
+	if dl, err := read(`{"id":"m1","attachment":"NOTE.txt"}`); err != nil || string(dl.Content) != "hi" {
+		t.Errorf("an inline one = %+v, %v", dl, err)
+	}
+	if _, err := read(`{"id":"m1","attachment":"3"}`); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("a large one: %v", err)
+	}
+	if _, err := read(`{"id":"m1","attachment":"9"}`); err == nil || !strings.Contains(err.Error(), "no attachment") {
+		t.Errorf("a missing one: %v", err)
+	}
+	out, _ := call(t, a, shared(f), "ada@acme.com", "read_message", `{"id":"m1"}`)
+	if !strings.Contains(out, `{"id":"1","name":"invoice.pdf"`) {
+		t.Errorf("read_message lists no attachment ids: %s", out)
 	}
 }
 

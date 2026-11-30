@@ -569,7 +569,8 @@ func TestFilesReadLargeWordDocuments(t *testing.T) {
 	if got := read("big", "ok"); !strings.HasSuffix(got, "Die Kündigungsfrist beträgt drei Monate.") {
 		t.Fatalf("big = %q", got)
 	}
-	read("zip", "cannot turn into text")
+	// A store that hands the zip over has it read here; this one is damaged.
+	read("zip", "may be damaged")
 	read("huge", "too large")
 	// Other files keep the smaller limit.
 	read("txt", "too large")

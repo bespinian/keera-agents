@@ -99,6 +99,13 @@ func newFake(t *testing.T) *fake {
 		}
 		_, _ = w.Write([]byte(`{"id":"1700000000001"}`))
 	}
+	mux.HandleFunc("GET /v3/attachments/{id}/views/original", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer bot-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("picture"))
+	})
 	mux.HandleFunc("POST /v3/conversations/{conv}/activities", activities)
 	mux.HandleFunc("POST /v3/conversations/{conv}/activities/{reply}", activities)
 	f.srv = httptest.NewServer(mux)
@@ -188,6 +195,47 @@ func TestReceivePersonal(t *testing.T) {
 	_, _ = a.Receive(context.Background(), conn, r, body)
 	if f.tokenCalls.Load() != 1 {
 		t.Errorf("token fetched %d times", f.tokenCalls.Load())
+	}
+}
+
+// A file sent in a chat is fetched from SharePoint without the bot's token,
+// and a pasted picture from the Bot Connector with it.
+func TestReceiveFiles(t *testing.T) {
+	f := newFake(t)
+	sharePoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("the bot's token went to SharePoint")
+		}
+		_, _ = w.Write([]byte("offer"))
+	}))
+	t.Cleanup(sharePoint.Close)
+	a := New(connectors.Options{HTTP: f.srv.Client(), Endpoints: map[string]string{
+		"openid": f.srv.URL + "/openid", "login": f.srv.URL + "/login", "serviceurl": f.srv.URL, "files": sharePoint.URL,
+	}})
+	act := personal("")
+	act["attachments"] = []any{
+		map[string]any{"contentType": "text/html", "content": "<p></p>"},
+		map[string]any{"contentType": fileDownload, "name": "offer.docx", "content": map[string]any{"downloadUrl": sharePoint.URL + "/offer.docx"}},
+		map[string]any{"contentType": "image/png", "contentUrl": f.srv.URL + "/v3/attachments/a1/views/original"},
+	}
+	r, body := f.request(f.token(t, nil), act)
+	rc, err := a.Receive(context.Background(), conn, r, body)
+	if err != nil || len(rc.Messages) != 1 {
+		t.Fatalf("%+v, %v", rc, err)
+	}
+	files := rc.Messages[0].Files
+	if len(files) != 2 || files[0].Name != "offer.docx" || files[1].Name != "picture 3" || files[1].MimeType != "image/png" {
+		t.Fatalf("files = %+v", files)
+	}
+	for i, want := range []string{"offer", "picture"} {
+		if b, err := a.Fetch(context.Background(), conn, files[i], 1<<20); err != nil || string(b) != want {
+			t.Errorf("Fetch(%s) = %q, %v", files[i].Name, b, err)
+		}
+	}
+	for _, ref := range []string{"https://evil.example/f", "http://acme.sharepoint.com/f", "https://x@acme.sharepoint.com/f"} {
+		if _, err := a.Fetch(context.Background(), conn, connectors.Attachment{Ref: ref}, 1<<20); err == nil {
+			t.Errorf("fetched %s", ref)
+		}
 	}
 }
 

@@ -1,7 +1,6 @@
 package dispatch
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -15,7 +14,6 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/gateway"
 	"github.com/bespinian/keera-agents/internal/id"
-	"github.com/bespinian/keera-agents/internal/picture"
 	"github.com/bespinian/keera-agents/internal/protocol"
 	"github.com/bespinian/keera-agents/internal/store"
 )
@@ -1014,28 +1012,7 @@ func (d *Dispatcher) toolFilesRead(ctx context.Context, a store.Agent, t store.T
 	if err != nil {
 		return nil, err
 	}
-	if isPDF(f, content) {
-		return pdfText(f, content, in.Pages)
-	}
-	if picture.Type(content) != "" {
-		return imageResult(f, content)
-	}
-	if isImage(f) {
-		return nil, fmt.Errorf("%s is an image in a format you cannot see; PNG, JPEG, GIF and WebP work", f.Name)
-	}
-	// A store may hand a workbook over as text already, such as CSV.
-	if isXlsx(f) && !strings.HasPrefix(f.MimeType, "text/") {
-		return xlsxText(f, content, in.Sheet, in.Part)
-	}
-	if isPptx(f) && !strings.HasPrefix(f.MimeType, "text/") {
-		return pptxText(f, content, in.Slides)
-	}
-	// A file store that does not turn Word documents into text returns the
-	// zip they are, which is no use to a model.
-	if isDocx(f) && bytes.HasPrefix(content, []byte("PK\x03\x04")) {
-		return nil, fmt.Errorf("%s is a Word document this file store cannot turn into text", f.Name)
-	}
-	return textPart(f, content, in.Part)
+	return readContent(f, content, in)
 }
 
 // toolFilesSearch searches a folder. What it finds may be read, as if the

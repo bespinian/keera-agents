@@ -60,6 +60,11 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		"ccRecipients":[{"emailAddress":{"name":"Cy","address":"cy@example.com"}}],
 		"body":{"contentType":"text","content":"Hello\r\n\r\n\r\n\r\nPlease pay."},
 		"attachments":[{"name":"invoice.pdf","size":1234,"contentType":"application/pdf"}]}`))
+	mux.HandleFunc("GET "+u+"/messages/m1/attachments/a1", reply(200,
+		`{"@odata.type":"#microsoft.graph.fileAttachment","name":"invoice.pdf","contentType":"application/pdf","size":1234}`))
+	mux.HandleFunc("GET "+u+"/messages/m1/attachments/a1/$value", reply(200, "%PDF-1.4\n"))
+	mux.HandleFunc("GET "+u+"/messages/m1/attachments/a2", reply(200,
+		`{"@odata.type":"#microsoft.graph.itemAttachment","name":"Fwd: Offer","size":5000}`))
 	mux.HandleFunc("GET "+u+"/messages/gone", reply(404,
 		`{"error":{"code":"ErrorItemNotFound","message":"The specified object was not found in the store."}}`))
 	mux.HandleFunc("POST "+u+"/sendMail", reply(202, ``))
@@ -163,6 +168,19 @@ func TestReadMessage(t *testing.T) {
 	_, err := a.Call(context.Background(), conn("pw"), box, "read_message", json.RawMessage(`{"id":"gone"}`))
 	if err == nil || !strings.Contains(err.Error(), "Microsoft Graph answered 404 Not Found ErrorItemNotFound") {
 		t.Errorf("missing message: %v", err)
+	}
+}
+
+func TestReadAttachment(t *testing.T) {
+	_, a := newFake(t)
+	dl := call[connectors.Download](t, a, box, "read_attachment", `{"id":"m1","attachment":"a1"}`)
+	if dl.File.Name != "invoice.pdf" || dl.File.MimeType != "application/pdf" || string(dl.Content) != "%PDF-1.4\n" {
+		t.Errorf("download = %+v", dl)
+	}
+	// An attached email is not a file.
+	_, err := a.Call(context.Background(), conn("pw"), box, "read_attachment", json.RawMessage(`{"id":"m1","attachment":"a2"}`))
+	if err == nil || !strings.Contains(err.Error(), "attached email") {
+		t.Errorf("an attached email: %v", err)
 	}
 }
 

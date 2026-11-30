@@ -18,8 +18,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/mailtext"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/workspace"
 )
 
@@ -29,6 +31,9 @@ const (
 	// model's context.
 	maxBody       = 20000
 	maxThreadBody = 4000
+	// maxAttachment bounds an attachment read. Gmail sends it in JSON as
+	// base64, a third larger, which must fit in what the client reads.
+	maxAttachment = 23 << 20
 )
 
 func (a *Adapter) toolSet() apitool.Set {
@@ -47,10 +52,20 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "read_message",
-			Description: "Read one message: its addresses, its body as text and its attachments' names.",
+			Description: "Read one message: its addresses, its body as text and its attachments, which read_attachment reads.",
 			Parameters: apitool.Schema(`{"type":"object","required":["id"],"properties":{
 				"id":{"type":"string","description":"The message's id, from search_messages."}}}`),
 			Run: run(a.readMessage),
+		},
+		{
+			Name: "read_attachment",
+			Description: "Read an attachment of a message: a PDF, Word document, Excel workbook, PowerPoint presentation " +
+				"or text file as its text, an image as a picture you see. Long files are read in parts.",
+			Parameters: apitool.Schema(`{"type":"object","required":["id","attachment"],"properties":{
+				"id":{"type":"string","description":"The message's id."},
+				"attachment":{"type":"string","description":"The attachment's id, from read_message or read_thread."},
+				` + connectors.ReadParams + `}}`),
+			Run: run(a.readAttachment),
 		},
 		{
 			Name:        "read_thread",
@@ -119,6 +134,7 @@ type message struct {
 }
 
 type part struct {
+	PartID   string `json:"partId"`
 	MimeType string `json:"mimeType"`
 	Filename string `json:"filename"`
 	Headers  []struct {
@@ -126,8 +142,9 @@ type part struct {
 		Value string `json:"value"`
 	} `json:"headers"`
 	Body struct {
-		Size int64  `json:"size"`
-		Data string `json:"data"`
+		Size         int64  `json:"size"`
+		Data         string `json:"data"`
+		AttachmentID string `json:"attachmentId"`
 	} `json:"body"`
 	Parts []part `json:"parts"`
 }
@@ -172,6 +189,9 @@ type Message struct {
 }
 
 type Attachment struct {
+	// ID is the part's id, which unlike Gmail's attachment id stays the
+	// same from one read to the next.
+	ID   string `json:"id"`
 	Name string `json:"name"`
 	Type string `json:"type,omitempty"`
 	Size int64  `json:"size"`
@@ -183,7 +203,7 @@ func (m message) full(n int) Message {
 	out.Preview, out.Labels = "", nil
 	walk(m.Payload, func(p part) {
 		if p.Filename != "" {
-			out.Attachments = append(out.Attachments, Attachment{Name: p.Filename, Type: p.MimeType, Size: p.Body.Size})
+			out.Attachments = append(out.Attachments, Attachment{ID: p.PartID, Name: p.Filename, Type: p.MimeType, Size: p.Body.Size})
 		}
 	})
 	return out
@@ -224,6 +244,52 @@ func decode(data string) string {
 		return ""
 	}
 	return string(b)
+}
+
+func (a *Adapter) readAttachment(ctx context.Context, s workspace.Settings, in struct {
+	ID         string `json:"id"`
+	Attachment string `json:"attachment"`
+},
+) (any, error) {
+	if err := apitool.Need("attachment", in.Attachment); err != nil {
+		return nil, err
+	}
+	m, err := a.get(ctx, s, in.ID, "full")
+	if err != nil {
+		return nil, err
+	}
+	want := strings.TrimSpace(in.Attachment)
+	var at part
+	walk(m.Payload, func(p part) {
+		if at.Filename == "" && p.Filename != "" && (p.PartID == want || strings.EqualFold(p.Filename, want)) {
+			at = p
+		}
+	})
+	if at.Filename == "" {
+		return nil, fmt.Errorf("the message has no attachment %q; read_message lists its attachments", web.Short(want, 80))
+	}
+	if at.Body.Size > maxAttachment {
+		return nil, web.FileTooLarge("gmail", at.Filename, maxAttachment)
+	}
+	data := at.Body.Data
+	if at.Body.AttachmentID != "" {
+		var r struct {
+			Data string `json:"data"`
+		}
+		path := "/messages/" + m.ID + "/attachments/" + url.PathEscape(at.Body.AttachmentID)
+		if err := a.call(ctx, s, http.MethodGet, path, nil, nil, &r); err != nil {
+			return nil, err
+		}
+		data = r.Data
+	}
+	content, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(data, "="))
+	if err != nil {
+		return nil, fmt.Errorf("could not read %s: Gmail sent it damaged", at.Filename)
+	}
+	return connectors.Download{
+		File:    connectors.File{ID: at.PartID, Name: at.Filename, MimeType: at.MimeType, Size: int64(len(content))},
+		Content: content,
+	}, nil
 }
 
 var (

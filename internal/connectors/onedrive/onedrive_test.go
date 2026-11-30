@@ -32,7 +32,7 @@ type put struct {
 	path, contentType, body string
 }
 
-func docx(t *testing.T) []byte {
+func docxFile(t *testing.T) []byte {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	w, _ := zw.Create("word/document.xml")
@@ -58,7 +58,7 @@ func newFake(t *testing.T) *fake {
 			"NESTED": `{"id":"NESTED","name":"2025","folder":{},"parentReference":{"id":"SUB"}}`,
 			"OTHER":  `{"id":"OTHER","name":"Private","folder":{},"parentReference":{"id":"ROOTID"}}`,
 		},
-		content: map[string][]byte{"TXT": []byte("hello"), "DOCX": docx(t), "XLSX": []byte("PK\x03\x04")},
+		content: map[string][]byte{"TXT": []byte("hello"), "DOCX": docxFile(t), "XLSX": []byte("PK\x03\x04")},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /login/{tenant}/oauth2/v2.0/token", func(w http.ResponseWriter, r *http.Request) {

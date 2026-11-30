@@ -6,6 +6,9 @@
 // Both event shapes are understood: the classic Chat app event ("type":
 // "MESSAGE") and the Google Workspace add-on event ("chat.messagePayload").
 //
+// Files uploaded with a message are downloaded as the app. Files shared
+// from Google Drive are not: the app has no access to people's Drive.
+//
 // Endpoints:
 //   - "token": Google's token endpoint, default https://oauth2.googleapis.com/token
 //   - "chat": the Chat API base, default https://chat.googleapis.com
@@ -47,6 +50,9 @@ var (
 	// events with, one per project.
 	addOnSender = regexp.MustCompile(`^service-[0-9]+@gcp-sa-gsuiteaddons\.iam\.gserviceaccount\.com$`)
 	spaceName   = regexp.MustCompile(`^spaces/[A-Za-z0-9_-]+$`)
+	// mediaName is an uploaded attachment's resource name. It goes into a
+	// path.
+	mediaName = regexp.MustCompile(`^[A-Za-z0-9_./+=-]{1,1000}$`)
 )
 
 // Adapter is the Google Chat adapter.
@@ -145,6 +151,28 @@ type message struct {
 		} `json:"userMention"`
 	} `json:"annotations"`
 	SlashCommand json.RawMessage `json:"slashCommand"`
+	Attachment   []struct {
+		ContentName       string `json:"contentName"`
+		ContentType       string `json:"contentType"`
+		Source            string `json:"source"`
+		AttachmentDataRef struct {
+			ResourceName string `json:"resourceName"`
+		} `json:"attachmentDataRef"`
+	} `json:"attachment"`
+}
+
+// files are the files uploaded with a message.
+func files(m message) []connectors.Attachment {
+	var out []connectors.Attachment
+	for _, at := range m.Attachment {
+		if at.Source != "UPLOADED_CONTENT" || at.AttachmentDataRef.ResourceName == "" {
+			continue
+		}
+		out = append(out, connectors.Attachment{
+			Name: cmp.Or(at.ContentName, "file"), MimeType: at.ContentType, Ref: at.AttachmentDataRef.ResourceName,
+		})
+	}
+	return out
 }
 
 type event struct {
@@ -246,7 +274,8 @@ func parse(ev event) (connectors.Inbound, bool) {
 	if text == "" {
 		text = strings.TrimSpace(m.Text)
 	}
-	if text == "" || ev.Space.Name == "" {
+	attached := files(m)
+	if (text == "" && len(attached) == 0) || ev.Space.Name == "" {
 		return connectors.Inbound{}, false
 	}
 	in := connectors.Inbound{
@@ -255,6 +284,7 @@ func parse(ev event) (connectors.Inbound, bool) {
 		Text:      text,
 		MessageID: cmp.Or(m.Name, ev.Space.Name+"/"+m.Thread.Name+"/"+text),
 		Direct:    direct,
+		Files:     attached,
 	}
 	if !direct {
 		in.ConversationLabel = ev.Space.DisplayName
@@ -308,6 +338,23 @@ func (a *Adapter) Send(ctx context.Context, conn connectors.Connection, to conne
 		first = cmp.Or(first, r.Name)
 	}
 	return first, nil
+}
+
+// Fetch downloads a file uploaded with a message, through the Chat API's
+// media download, as the app.
+func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f connectors.Attachment, limit int64) ([]byte, error) {
+	if !mediaName.MatchString(f.Ref) || strings.Contains(f.Ref, "..") {
+		return nil, errors.New("googlechat: the file has no valid resource name")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.chat+"/v1/media/"+f.Ref+"?alt=media", nil)
+	if err != nil {
+		return nil, err
+	}
+	b, err := a.auth.Do(req, google.Creds{Key: web.Value(conn, "service_account_json")}, scope, limit)
+	if errors.Is(err, web.ErrTooLarge) {
+		return nil, web.FileTooLarge("googlechat", f.Name, limit)
+	}
+	return b, err
 }
 
 // maxMessage is the most of an answer one message takes. Chat refuses a

@@ -90,6 +90,9 @@ type fakeChat struct {
 	mu   sync.Mutex
 	sent []string
 	fail error
+	// fetched are the files fetched, and earlier what Thread returns.
+	fetched []string
+	earlier []connectors.Said
 }
 
 const chatKind = "dispatchchat"
@@ -104,6 +107,8 @@ func (c *fakeChat) Check(context.Context, connectors.Connection) error { return 
 type hookBody struct {
 	ID, Text, Email, Channel string
 	Outside, Direct          bool
+	// Files are the names of files sent with the message.
+	Files []string
 	// Challenge is answered in the response, as Slack's URL check is.
 	Challenge string
 }
@@ -125,12 +130,33 @@ func (c *fakeChat) Receive(_ context.Context, conn connectors.Connection, r *htt
 }
 
 func inbound(in hookBody) connectors.Inbound {
-	return connectors.Inbound{
+	msg := connectors.Inbound{
 		Target:    connectors.Target{Conversation: in.Channel, Thread: in.ID},
 		Sender:    connectors.Person{Email: in.Email, Outside: in.Outside},
 		Text:      in.Text,
 		MessageID: in.ID, Direct: in.Direct, ConversationLabel: "#" + in.Channel,
 	}
+	for _, f := range in.Files {
+		msg.Files = append(msg.Files, connectors.Attachment{Name: f, Ref: f})
+	}
+	return msg
+}
+
+// Fetch hands over a file whose content is its name, but fails on a .bin.
+func (c *fakeChat) Fetch(_ context.Context, _ connectors.Connection, f connectors.Attachment, _ int64) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fetched = append(c.fetched, f.Ref)
+	if strings.HasSuffix(f.Ref, ".bin") {
+		return nil, errors.New("the service lost it")
+	}
+	return []byte("contents of " + f.Ref), nil
+}
+
+func (c *fakeChat) Thread(context.Context, connectors.Connection, connectors.Inbound) ([]connectors.Said, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.earlier, nil
 }
 
 func (c *fakeChat) Send(_ context.Context, _ connectors.Connection, to connectors.Target, text string) (string, error) {
