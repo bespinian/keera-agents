@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"slices"
 
 	"github.com/bespinian/keera-agents/internal/gateway"
 	"github.com/bespinian/keera-agents/internal/protocol"
@@ -30,21 +31,41 @@ type chatAgent struct {
 // chatAgents lists the running or resumable agents the caller may give work
 // to.
 func (s *Server) chatAgents(w http.ResponseWriter, r *http.Request, p Principal) error {
-	agents, err := s.st.Agents(r.Context(), p.OrgID)
+	agents, err := s.givableAgents(r.Context(), p)
 	if err != nil {
 		return err
 	}
 	out := []chatAgent{}
 	vision := s.visionOf(r.Context(), p.OrgID)
 	for _, a := range agents {
-		if canGive(p, a) && a.Enabled {
-			out = append(out, chatAgent{
-				ID: a.ID, Name: a.Name, Icon: a.Icon, Description: a.Description, State: a.State,
-				Vision: vision(a),
-			})
-		}
+		out = append(out, chatAgent{
+			ID: a.ID, Name: a.Name, Icon: a.Icon, Description: a.Description, State: a.State,
+			Vision: vision(a),
+		})
 	}
 	return writeJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
+// givableAgents are the enabled agents the caller may give work to.
+func (s *Server) givableAgents(ctx context.Context, p Principal) ([]store.Agent, error) {
+	agents, err := s.st.Agents(ctx, p.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(agents, func(a store.Agent) bool { return !canGive(p, a) || !a.Enabled }), nil
+}
+
+// checkAttachments refuses what the agent cannot take. A model that reads
+// text only would refuse images, and the task fail with the provider's
+// words.
+func (s *Server) checkAttachments(ctx context.Context, p Principal, a store.Agent, att protocol.Attachments) error {
+	if msg := att.Check(); msg != "" {
+		return badRequest(msg)
+	}
+	if len(att.Images) > 0 && !s.visionOf(ctx, p.OrgID)(a) {
+		return badRequest(a.Name + " reads text only, so it cannot see images")
+	}
+	return nil
 }
 
 // visionOf returns whether an agent's model reads images, reading each
@@ -89,13 +110,8 @@ func (s *Server) chatMessage(w http.ResponseWriter, r *http.Request, p Principal
 	if !chatID.MatchString(in.Conversation) {
 		return badRequest("conversation must be 1 to 64 letters, digits, - or _")
 	}
-	if msg := in.Check(); msg != "" {
-		return badRequest(msg)
-	}
-	// The model would refuse them, and the task fail with the provider's
-	// words.
-	if len(in.Images) > 0 && !s.visionOf(r.Context(), p.OrgID)(a) {
-		return badRequest(a.Name + " reads text only, so it cannot see images")
+	if err := s.checkAttachments(r.Context(), p, a, in.Attachments); err != nil {
+		return err
 	}
 	t, err := s.disp.Submit(r.Context(), store.Task{
 		OrgID: p.OrgID, AgentID: a.ID, Source: protocol.SourceChat,

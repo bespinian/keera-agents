@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/bespinian/keera-agents/internal/protocol"
 )
 
 // Card statuses, in the board's order.
@@ -34,10 +36,7 @@ const (
 func CleanLabels(in []string) []string {
 	var out []string
 	for _, l := range in {
-		l = strings.TrimSpace(l)
-		if len(l) > MaxLabel {
-			l = strings.ToValidUTF8(l[:MaxLabel], "")
-		}
+		l = protocol.Cut(strings.TrimSpace(l), MaxLabel, "")
 		if l != "" && !slices.Contains(out, l) {
 			out = append(out, l)
 		}

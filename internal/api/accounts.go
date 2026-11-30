@@ -126,6 +126,5 @@ func (s *Server) disconnectAccount(w http.ResponseWriter, r *http.Request, p Pri
 		return err
 	}
 	s.record(r.Context(), p, "account.disconnect", c.ID, map[string]string{"connection": c.Name})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }

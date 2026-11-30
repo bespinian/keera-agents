@@ -105,7 +105,7 @@ func (s *Server) withConnector(next handler) http.Handler {
 
 // openAIModels lists the agents the caller may give work to, as models.
 func (s *Server) openAIModels(w http.ResponseWriter, r *http.Request, p Principal) error {
-	agents, err := s.st.Agents(r.Context(), p.OrgID)
+	agents, err := s.givableAgents(r.Context(), p)
 	if err != nil {
 		return err
 	}
@@ -119,12 +119,10 @@ func (s *Server) openAIModels(w http.ResponseWriter, r *http.Request, p Principa
 	}
 	out := []model{}
 	for _, a := range agents {
-		if canGive(p, a) && a.Enabled {
-			out = append(out, model{
-				ID: a.Name, Object: "model", Created: a.CreatedAt.Unix(), OwnedBy: "keera-agents",
-				Name: a.Name, Description: a.Description,
-			})
-		}
+		out = append(out, model{
+			ID: a.Name, Object: "model", Created: a.CreatedAt.Unix(), OwnedBy: "keera-agents",
+			Name: a.Name, Description: a.Description,
+		})
 	}
 	return writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
 }
@@ -202,11 +200,8 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request, p Principal)
 		return err
 	}
 	att := protocol.Attachments{Images: images}
-	if msg := att.Check(); msg != "" {
-		return badRequest(msg)
-	}
-	if len(images) > 0 && !s.visionOf(r.Context(), p.OrgID)(a) {
-		return badRequest(a.Name + " reads text only, so it cannot see images")
+	if err := s.checkAttachments(r.Context(), p, a, att); err != nil {
+		return err
 	}
 	history, err := chatHistory(in.Messages[:len(in.Messages)-1])
 	if err != nil {

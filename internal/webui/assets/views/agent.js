@@ -21,7 +21,6 @@ import {
   gone,
   banner,
   confirm,
-  toast,
   link,
   card,
   actionCard,
@@ -57,6 +56,7 @@ import {
   gatewayKeyLink,
   ownerLink,
   machineButtons,
+  deleteMachineCard,
   loadMachine,
 } from "../common.js";
 import { agentForm, noRuntime } from "./agents.js";
@@ -102,11 +102,6 @@ export async function agentView(ctx) {
 }
 
 function head(ctx, agent) {
-  const act = (action, done) => async () => {
-    await api.agentAction(agent.id, action);
-    toast(`${agent.name} ${done}`, "good");
-    ctx.reload();
-  };
   const controls = [
     agent.running_task_id
       ? link(ctx, taskPath(agent.running_task_id), [h("span", { class: "blip" }), "Working on a task"], {
@@ -115,7 +110,7 @@ function head(ctx, agent) {
       : null,
     agent.queued ? pill(`${num(agent.queued)} queued`) : null,
   ];
-  if (agent.can_edit) controls.push(...machineButtons(isUp(agent.state), act, "Its files and memory are kept."));
+  if (agent.can_edit) controls.push(...machineButtons(ctx, agent, isUp(agent.state), "Its files and memory are kept."));
   // Keera Chat lists only agents that take work from the person.
   const chatURL = ctx.state.me.chat_url;
   if (chatURL && agent.enabled !== false && agent.can_give) {
@@ -158,7 +153,7 @@ async function overviewTab(ctx, agent) {
   const [recentRes, act, cost, squadsRes] = await Promise.all([
     api.tasks({ agent_id: agent.id, limit: 8 }).catch(() => ({ data: [] })),
     api.agentActivity(agent.id, since),
-    showCost ? api.agentCost(agent.id).catch(() => null) : null,
+    showCost ? api.machineCost(agent).catch(() => null) : null,
     api.squads().catch(() => ({ data: [] })),
   ]);
   const squads = (squadsRes.data || []).filter((q) => q.members.some((m) => m.id === agent.id));
@@ -331,28 +326,11 @@ async function settingsTab(ctx, agent) {
     { class: "grid", style: { maxWidth: "820px" } },
     settings,
     takeOverCard(ctx, agent),
-    actionCard(
-      "Delete this agent",
+    deleteMachineCard(
+      ctx,
+      agent,
       "Stops its machine, deletes its files and memory, and revokes its key. Its tasks stay in Tasks.",
-      h(
-        "button",
-        {
-          class: "btn btn-danger",
-          onClick: () =>
-            confirm({
-              title: `Delete ${agent.name}?`,
-              body: "Its machine, files, memory, connectors and schedules go with it. This cannot be undone.",
-              confirmLabel: "Delete agent",
-              danger: true,
-              onConfirm: () => api.deleteAgent(agent.id),
-              done: () => {
-                ctx.navigate("/agents");
-                return `${agent.name} deleted`;
-              },
-            }),
-        },
-        "Delete agent",
-      ),
+      "Its machine, files, memory, connectors and schedules go with it.",
     ),
   );
 }

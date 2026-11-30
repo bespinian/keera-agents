@@ -326,14 +326,6 @@ func decodeArgs(raw json.RawMessage) (toolArgs, error) {
 	return in, nil
 }
 
-// cut shortens s to n bytes, on a character boundary, and ends it with more.
-func cut(s string, n int, more string) string {
-	if len(s) <= n {
-		return s
-	}
-	return strings.ToValidUTF8(s[:n], "") + more
-}
-
 // value is s, or "" when it was not given.
 func value(s *string) string {
 	if s == nil {
@@ -486,7 +478,7 @@ type cardView struct {
 func viewCard(c store.Card, whole bool) cardView {
 	body := c.Body
 	if !whole {
-		body = cut(body, 500, "…")
+		body = protocol.Cut(body, 500, "…")
 	}
 	return cardView{
 		ID: c.ID, Squad: c.SquadName, Title: c.Title, Body: body, Status: c.Status,

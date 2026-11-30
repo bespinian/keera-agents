@@ -589,7 +589,7 @@ func TestEndToEnd(t *testing.T) {
 	}, &withFiles); code != http.StatusCreated || withFiles.Prompt != "" {
 		t.Fatalf("a message of only attachments: %d %+v", code, withFiles)
 	}
-	att, err := st.TaskAttachments(ctx, withFiles.ID)
+	att, _, err := st.TaskInput(ctx, withFiles.ID)
 	if err != nil || len(att.Images) != 1 || att.Images[0] != png || len(att.Files) != 1 || att.Files[0].Name != "notes.txt" {
 		t.Fatalf("stored attachments = %+v, %v", att, err)
 	}
@@ -805,7 +805,7 @@ func testOpenWebUI(t *testing.T, ta *testApp, agent string) {
 		task.RequestedBy != "ada@example.ch" || !strings.Contains(task.Context, "in Open WebUI") {
 		t.Fatalf("the task: %+v, %v", task, err)
 	}
-	history, err := ta.st.TaskHistory(ctx, task.ID)
+	_, history, err := ta.st.TaskInput(ctx, task.ID)
 	if err != nil || !slices.Equal(history, []protocol.Turn{
 		{Role: "user", Content: "Which order is mine?"}, {Role: "assistant", Content: "Order 42."},
 	}) {

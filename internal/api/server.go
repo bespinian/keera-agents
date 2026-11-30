@@ -615,6 +615,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) error {
 	return nil
 }
 
+// noContent answers 204, for a change that has nothing to show.
+func noContent(w http.ResponseWriter) error {
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func writeError(w http.ResponseWriter, status int, code, msg string) {
 	typ := "invalid_request_error"
 	switch {
@@ -742,9 +748,5 @@ func (s *Server) answer(w http.ResponseWriter, err error) {
 // trim cuts s to at most n bytes without splitting a character, which
 // Postgres would refuse.
 func trim(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if len(s) > n {
-		return strings.ToValidUTF8(s[:n], "")
-	}
-	return s
+	return protocol.Cut(strings.TrimSpace(s), n, "")
 }

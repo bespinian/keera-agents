@@ -113,14 +113,8 @@ func (s *Server) getConnection(w http.ResponseWriter, r *http.Request, p Princip
 		}
 	}
 	v := s.view(c, len(all))
-	if c.PerUser {
-		acc, err := s.st.Account(ctx, c.ID, p.UserID)
-		switch {
-		case err == nil:
-			v.Account = &acc
-		case !errors.Is(err, store.ErrNotFound):
-			return err
-		}
+	if v.Account, err = s.ownAccount(ctx, p, c); err != nil {
+		return err
 	}
 	return writeJSON(w, http.StatusOK, struct {
 		connectionView
@@ -312,10 +306,25 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, p Prin
 	s.record(r.Context(), p, "connection.update", out.ID, map[string]string{"name": out.Name})
 	bindings, _ := s.st.ConnectionBindingCount(r.Context(), out.ID)
 	v := s.view(out, bindings)
-	if a, err := s.st.Account(r.Context(), out.ID, p.UserID); err == nil && out.PerUser {
-		v.Account = &a
-	}
+	// The change is saved: an account that cannot be read is left out.
+	v.Account, _ = s.ownAccount(r.Context(), p, out)
 	return writeJSON(w, http.StatusOK, v)
+}
+
+// ownAccount is the caller's own sign-in to a connector people sign in to,
+// or nil.
+func (s *Server) ownAccount(ctx context.Context, p Principal, c store.Connection) (*store.Account, error) {
+	if !c.PerUser {
+		return nil, nil
+	}
+	a, err := s.st.Account(ctx, c.ID, p.UserID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
 }
 
 func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request, p Principal) error {
@@ -327,8 +336,7 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request, p Prin
 		return err
 	}
 	s.record(r.Context(), p, "connection.delete", c.ID, map[string]string{"kind": c.Kind, "name": c.Name})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
 
 func (s *Server) checkConnection(w http.ResponseWriter, r *http.Request, p Principal) error {

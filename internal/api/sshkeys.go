@@ -55,8 +55,7 @@ func (s *Server) deleteSSHKey(w http.ResponseWriter, r *http.Request, p Principa
 		return err
 	}
 	s.record(r.Context(), p, "ssh_key.delete", r.PathValue("id"), nil)
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
 
 // sshKeyTypes are the key types OpenSSH takes today. DSA is gone from it.

@@ -384,7 +384,7 @@ func TestReceiveBringsFilesAndTheThread(t *testing.T) {
 			t.Errorf("the prompt lacks %q:\n%s", want, p)
 		}
 	}
-	att, err := e.st.TaskAttachments(e.ctx, ts[0].ID)
+	att, _, err := e.st.TaskInput(e.ctx, ts[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}

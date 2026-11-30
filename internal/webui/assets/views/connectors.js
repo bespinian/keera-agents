@@ -40,7 +40,7 @@ import {
   fold,
 } from "../ui.js";
 import { render } from "../markdown.js";
-import { kindLabel, gives, MODES, agentPath, workspacePath, connectorPath } from "../common.js";
+import { kindLabel, gives, MODES, machinePath, connectorPath } from "../common.js";
 import { targetText } from "./bindings.js";
 
 const catalogue = "/connectors/catalogue";
@@ -338,7 +338,7 @@ export async function connectorView(ctx) {
 
 /** usePath is the Connectors tab of the agent or workspace using it. */
 function usePath(b) {
-  return b.agent_kind === "workspace" ? workspacePath(b.agent_id, "connectors") : agentPath(b.agent_id, "connectors");
+  return machinePath(b.agent_kind, b.agent_id, "connectors");
 }
 
 /** catalogueView lists every kind of connector, and the organisation's

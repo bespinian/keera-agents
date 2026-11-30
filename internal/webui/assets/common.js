@@ -18,6 +18,8 @@ import {
   fold,
   busyButton,
   toast,
+  confirm,
+  actionCard,
   money,
   every,
 } from "./ui.js";
@@ -69,8 +71,13 @@ export function ownerLink(ctx, a) {
 }
 
 /** machineButtons start, stop and restart an agent's or a workspace's
- *  machine. act(action, done) runs one; kept says what a stop keeps. */
-export function machineButtons(up, act, kept) {
+ *  machine; kept says what a stop keeps. */
+export function machineButtons(ctx, m, up, kept) {
+  const act = (action, done) => async () => {
+    await api.machineAction(m, action);
+    toast(`${m.name} ${done}`, "good");
+    ctx.reload();
+  };
   if (!up)
     return [busyButton({ title: "Start its machine" }, [icon(icons.play), "Start"], act("start", "is starting"))];
   return [
@@ -81,6 +88,41 @@ export function machineButtons(up, act, kept) {
       act("restart", "is restarting"),
     ),
   ];
+}
+
+/** deleteMachineCard deletes an agent or a workspace, after asking: note
+ *  says what goes, and body asks again. */
+export function deleteMachineCard(ctx, m, note, body) {
+  const noun = m.kind === "workspace" ? "workspace" : "agent";
+  return actionCard(
+    `Delete this ${noun}`,
+    note,
+    h(
+      "button",
+      {
+        class: "btn btn-danger",
+        onClick: () =>
+          confirm({
+            title: `Delete ${m.name}?`,
+            body: `${body} This cannot be undone.`,
+            confirmLabel: `Delete ${noun}`,
+            danger: true,
+            onConfirm: () => api.deleteMachine(m),
+            done: () => {
+              ctx.navigate(`/${noun}s`);
+              return `${m.name} deleted`;
+            },
+          }),
+      },
+      `Delete ${noun}`,
+    ),
+  );
+}
+
+/** machinePath is an agent's or a workspace's screen, by its kind, or one of
+ *  its tabs. */
+export function machinePath(kind, id, tab) {
+  return kind === "workspace" ? workspacePath(id, tab) : agentPath(id, tab);
 }
 
 /** agentPath is an agent's screen, or one of its tabs. */

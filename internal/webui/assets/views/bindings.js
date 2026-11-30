@@ -431,8 +431,7 @@ function addBinding(ctx, agent, connections, kinds) {
       if (mode.value === "watch" && !prompt.value.trim()) {
         fail(prompt, "Say what the agent should do with each new file.");
       }
-      const add = agent.kind === "workspace" ? api.addWorkspaceBinding : api.addBinding;
-      return add(agent.id, {
+      return api.addBinding(agent, {
         connection_id: connection.value,
         target: target.value.trim(),
         label: label.value.trim(),

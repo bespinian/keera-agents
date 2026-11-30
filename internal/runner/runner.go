@@ -291,10 +291,7 @@ func (rn *Runner) taskFor(ctx context.Context, a store.Agent, t store.Task) (pro
 	}
 	if t.Source == protocol.SourceChat {
 		var err error
-		if pt.Attachments, err = rn.st.TaskAttachments(ctx, t.ID); err != nil {
-			return pt, err
-		}
-		if pt.History, err = rn.st.TaskHistory(ctx, t.ID); err != nil {
+		if pt.Attachments, pt.History, err = rn.st.TaskInput(ctx, t.ID); err != nil {
 			return pt, err
 		}
 	}
@@ -423,11 +420,7 @@ func (rn *Runner) finish(w http.ResponseWriter, r *http.Request, a store.Agent) 
 // one NUL byte, and commands print them, as find -print0 does; the batch
 // would then be sent again and again, and every later event lost.
 func storable(e protocol.Event) store.Event {
-	text := noNUL(e.Text)
-	if len(text) > protocol.MaxEventText {
-		// A cut can split a character, which Postgres refuses too.
-		text = strings.ToValidUTF8(text[:protocol.MaxEventText], "") + "…"
-	}
+	text := protocol.Cut(noNUL(e.Text), protocol.MaxEventText, "…")
 	var data json.RawMessage
 	// jsonb refuses \u0000. The data only adds detail to the text, so it is
 	// left out rather than rewritten.

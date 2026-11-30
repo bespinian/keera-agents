@@ -21,7 +21,7 @@ import {
   dash,
 } from "../ui.js";
 import { lineChart, axisMoney } from "../chart.js";
-import { agentPath, workspacePath, gatewayLink } from "../common.js";
+import { machinePath, gatewayLink } from "../common.js";
 
 // The table's columns that the chart's views sort by, and the name the first
 // column's sort is kept under.
@@ -191,7 +191,7 @@ export async function usageView(ctx) {
   // A live agent or workspace opens; a deleted one has no page.
   const open = (r) => {
     if (groupBy !== "agent" || r.deleted) return null;
-    return r.kind === "workspace" ? workspacePath(r.group) : agentPath(r.group);
+    return machinePath(r.kind, r.group);
   };
   const body = table(columns, rows, {
     ctx,

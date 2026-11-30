@@ -178,8 +178,7 @@ func (s *Server) deleteSchedule(w http.ResponseWriter, r *http.Request, p Princi
 		return err
 	}
 	s.record(r.Context(), p, "schedule.delete", sc.ID, map[string]string{"name": sc.Name})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
 
 func (s *Server) runSchedule(w http.ResponseWriter, r *http.Request, p Principal) error {

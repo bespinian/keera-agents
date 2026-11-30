@@ -47,8 +47,7 @@ export function logPane(ctx, agent) {
     paint();
     setState("connecting", "Connecting", "Connecting to the agent's output");
     try {
-      const logs = agent.kind === "workspace" ? api.workspaceLogs : api.agentLogs;
-      const res = await logs(agent.id, ac.signal);
+      const res = await api.machineLogs(agent, ac.signal);
       setState("live", "Live", "Following its output. Click to stop.");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();

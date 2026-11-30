@@ -74,10 +74,10 @@ type Task struct {
 	FinishedAt    *time.Time `json:"finished_at"`
 	Deadline      *time.Time `json:"-"`
 	// Attachments are stored with a new task. Reading a task leaves them
-	// out: they can be megabytes. See TaskAttachments.
+	// out: they can be megabytes. See TaskInput.
 	Attachments protocol.Attachments `json:"-"`
 	// History is the chat so far, when the app that sent the message keeps
-	// it. Left out like Attachments; see TaskHistory.
+	// it. Left out like Attachments; see TaskInput.
 	History []protocol.Turn `json:"-"`
 }
 
@@ -139,34 +139,25 @@ func taskArgs(t Task) []any {
 	}
 }
 
-// TaskAttachments are what was attached to a task's message, for the
-// runtime.
-func (s *Store) TaskAttachments(ctx context.Context, id string) (protocol.Attachments, error) {
-	var raw []byte
-	var out protocol.Attachments
-	err := s.pool.QueryRow(ctx, `SELECT attachments FROM tasks WHERE id = $1`, id).Scan(&raw)
+// TaskInput is what was attached to a task's message, and the chat before
+// it when the app that sent it keeps the chat, for the runtime.
+func (s *Store) TaskInput(ctx context.Context, id string) (protocol.Attachments, []protocol.Turn, error) {
+	var rawAtt, rawHist []byte
+	var att protocol.Attachments
+	var history []protocol.Turn
+	err := s.pool.QueryRow(ctx, `SELECT attachments, history FROM tasks WHERE id = $1`, id).Scan(&rawAtt, &rawHist)
 	if err != nil {
-		return out, notFound(err)
+		return att, nil, notFound(err)
 	}
-	if raw != nil {
-		err = json.Unmarshal(raw, &out)
+	if rawAtt != nil {
+		if err := json.Unmarshal(rawAtt, &att); err != nil {
+			return att, nil, err
+		}
 	}
-	return out, err
-}
-
-// TaskHistory is the chat before a task's message, for the runtime, when
-// the app that sent it keeps the chat.
-func (s *Store) TaskHistory(ctx context.Context, id string) ([]protocol.Turn, error) {
-	var raw []byte
-	var out []protocol.Turn
-	err := s.pool.QueryRow(ctx, `SELECT history FROM tasks WHERE id = $1`, id).Scan(&raw)
-	if err != nil {
-		return out, notFound(err)
+	if rawHist != nil {
+		err = json.Unmarshal(rawHist, &history)
 	}
-	if raw != nil {
-		err = json.Unmarshal(raw, &out)
-	}
-	return out, err
+	return att, history, err
 }
 
 // Attached names what was attached to a task's message, for the panel.

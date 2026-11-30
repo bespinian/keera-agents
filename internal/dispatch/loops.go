@@ -258,7 +258,7 @@ func cardPrompt(c store.Card, q store.Squad, comments []store.Comment, children 
 			}
 			prompt.WriteString("\n")
 			if r := ch.Result; r != "" {
-				r = cut(r, maxHandedOutResult, "… (board_read_card shows all of it)")
+				r = protocol.Cut(r, maxHandedOutResult, "… (board_read_card shows all of it)")
 				prompt.WriteString("  " + strings.ReplaceAll(r, "\n", "\n  ") + "\n")
 			}
 		}
@@ -510,7 +510,7 @@ func (d *Dispatcher) deliver(ctx context.Context, t store.Task) error {
 	switch t.Source {
 	case protocol.SourceChat:
 		if t.Origin.ConnectionID == "" {
-			return nil // Keera Chat reads the result itself
+			return nil // Keera Chat and Open WebUI read the result themselves
 		}
 		return d.send(ctx, t.Origin.ConnectionID, replyTarget(t.Origin), ResultText(t))
 	case protocol.SourceSchedule:

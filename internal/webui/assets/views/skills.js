@@ -29,7 +29,7 @@ import {
   banner,
   plural,
 } from "../ui.js";
-import { skillPath, agentPath, workspacePath, firstLine } from "../common.js";
+import { skillPath, machinePath, firstLine } from "../common.js";
 import { render } from "../markdown.js";
 
 const DOCS = "https://docs.keera.ch/use/skills";
@@ -293,7 +293,7 @@ function usersCard(ctx, skill) {
   const rows = users.map((u) =>
     miniRow(
       ctx,
-      u.kind === "workspace" ? workspacePath(u.id, "skills") : agentPath(u.id, "skills"),
+      machinePath(u.kind, u.id, "skills"),
       u.name,
       u.kind === "workspace" ? "Workspace" : "Agent",
     ),
@@ -485,9 +485,7 @@ async function chooseSkills(ctx, subject) {
     ctx,
     submit: () => {
       const ids = all.filter((k) => chosen.has(k.id)).map((k) => k.id);
-      return subject.kind === "workspace"
-        ? api.setWorkspaceSkills(subject.id, ids)
-        : api.setAgentSkills(subject.id, ids);
+      return api.setSkills(subject, ids);
     },
   });
 }

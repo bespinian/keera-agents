@@ -200,8 +200,7 @@ func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request, p Principal
 		return err
 	}
 	s.record(r.Context(), p, "skill.delete", k.ID, map[string]string{"name": k.Name})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
 
 // maxAgentSkills bounds the skills of one agent: each adds a line to every

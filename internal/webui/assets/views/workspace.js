@@ -9,10 +9,7 @@ import {
   icons,
   listHead,
   gone,
-  confirm,
-  toast,
   card,
-  actionCard,
   date,
   money,
   avatarOf,
@@ -42,6 +39,7 @@ import {
   gatewayKeyLink,
   ownerLink,
   machineButtons,
+  deleteMachineCard,
   loadMachine,
 } from "../common.js";
 import { noRuntime } from "./agents.js";
@@ -85,14 +83,9 @@ export async function workspaceView(ctx) {
 }
 
 function head(ctx, w, state) {
-  const act = (action, done) => async () => {
-    await api.workspaceAction(w.id, action);
-    toast(`${w.name} ${done}`, "good");
-    ctx.reload();
-  };
   // Only its owner and administrators can load a workspace, so whoever sees
   // it may change it.
-  const control = machineButtons(w.enabled !== false && isUp(w.state), act, "Your files are kept.");
+  const control = machineButtons(ctx, w, w.enabled !== false && isUp(w.state), "Your files are kept.");
   // Connecting wakes a suspended workspace, but not a stopped one. Only its
   // owner gets in.
   const awake = w.enabled !== false && (isUp(w.state) || w.state === "suspended");
@@ -126,7 +119,7 @@ async function overviewTab(ctx, w) {
   // Whoever sees a workspace may see what its machine costs.
   const [act, cost] = await Promise.all([
     api.workspaceActivity(w.id, since),
-    ctx.state.me.billing ? api.workspaceCost(w.id).catch(() => null) : null,
+    ctx.state.me.billing ? api.machineCost(w).catch(() => null) : null,
   ]);
   const keyLink = gatewayKeyLink(ctx, w);
   // Machine time is only metered while billing is on.
@@ -204,28 +197,11 @@ async function settingsTab(ctx, w) {
     "div",
     { class: "grid", style: { maxWidth: "820px" } },
     settings,
-    actionCard(
-      "Delete this workspace",
+    deleteMachineCard(
+      ctx,
+      w,
       "Stops its machine, deletes its files, and revokes its key.",
-      h(
-        "button",
-        {
-          class: "btn btn-danger",
-          onClick: () =>
-            confirm({
-              title: `Delete ${w.name}?`,
-              body: "Its machine and every file in it are deleted, and its key is revoked. This cannot be undone.",
-              confirmLabel: "Delete workspace",
-              danger: true,
-              onConfirm: () => api.deleteWorkspace(w.id),
-              done: () => {
-                ctx.navigate("/workspaces");
-                return `${w.name} deleted`;
-              },
-            }),
-        },
-        "Delete workspace",
-      ),
+      "Its machine and every file in it are deleted, and its key is revoked.",
     ),
   );
 }

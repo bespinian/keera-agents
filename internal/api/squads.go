@@ -164,8 +164,7 @@ func (s *Server) deleteSquad(w http.ResponseWriter, r *http.Request, p Principal
 		return err
 	}
 	s.record(r.Context(), p, "squad.delete", q.ID, map[string]string{"name": q.Name})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
 
 // cardInput uses raw messages so a PATCH can tell "set to null" from "left
@@ -326,8 +325,7 @@ func (s *Server) deleteCard(w http.ResponseWriter, r *http.Request, p Principal)
 	if err := s.st.DeleteCard(r.Context(), c.ID); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
 
 func (s *Server) addComment(w http.ResponseWriter, r *http.Request, p Principal) error {

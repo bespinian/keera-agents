@@ -413,6 +413,15 @@ func ToolImage(url string) bool {
 // model's context.
 const MaxToolResult = 64 << 10
 
+// Cut shortens s to n bytes, ending it with more. It drops a character the
+// cut would split, which Postgres and models refuse.
+func Cut(s string, n int, more string) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + more
+}
+
 // CutResult keeps a tool's result within MaxToolResult and says when it was
 // cut, so the model asks for less instead of trusting a partial answer. The
 // note fits within the bound too.

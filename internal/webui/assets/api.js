@@ -95,6 +95,9 @@ const path = (strings, ...values) => strings.reduce((s, part, i) => s + encodeUR
 
 const V1 = "/api/v1";
 
+// machine is the path of an agent or a workspace, by its kind.
+const machine = (m) => V1 + (m.kind === "workspace" ? path`/workspaces/${m.id}` : path`/agents/${m.id}`);
+
 /** found is what p gives, or null when the API answers 404. */
 export function found(p) {
   return p.catch((err) => {
@@ -125,24 +128,22 @@ export const api = {
   agents: () => get(V1 + "/agents"),
   agent: (id) => get(V1 + path`/agents/${id}`),
   agentActivity: (id, since) => get(V1 + path`/agents/${id}/activity` + query({ since })),
-  agentCost: (id) => get(V1 + path`/agents/${id}/cost`),
   workspaceActivity: (id, since) => get(V1 + path`/workspaces/${id}/activity` + query({ since })),
-  workspaceCost: (id) => get(V1 + path`/workspaces/${id}/cost`),
   createAgent: (body) => post(V1 + "/agents", body),
   updateAgent: (id, body) => patch(V1 + path`/agents/${id}`, body),
-  deleteAgent: (id) => del(V1 + path`/agents/${id}`),
-  // action is start, stop or restart.
-  agentAction: (id, action) => post(V1 + path`/agents/${id}/${action}`),
   // An administrator becomes the owner, as when the owner left.
   takeOverAgent: (id) => post(V1 + path`/agents/${id}/take-over`),
-  agentLogs: (id, signal) => get(V1 + path`/agents/${id}/logs` + "?follow=1", { raw: true, signal }),
   giveTask: (id, prompt) => post(V1 + path`/agents/${id}/tasks`, { prompt }),
 
-  addBinding: (agentID, body) => post(V1 + path`/agents/${agentID}/bindings`, body),
-  // Gives an agent or a workspace exactly these skills, by id.
-  setAgentSkills: (id, skills) => put(V1 + path`/agents/${id}/skills`, { skills }),
-  setWorkspaceSkills: (id, skills) => put(V1 + path`/workspaces/${id}/skills`, { skills }),
-  addWorkspaceBinding: (id, body) => post(V1 + path`/workspaces/${id}/bindings`, body),
+  // These take an agent or a workspace, m, with its id and kind.
+  deleteMachine: (m) => del(machine(m)),
+  // action is start, stop or restart.
+  machineAction: (m, action) => post(machine(m) + path`/${action}`),
+  machineCost: (m) => get(machine(m) + "/cost"),
+  machineLogs: (m, signal) => get(machine(m) + "/logs?follow=1", { raw: true, signal }),
+  addBinding: (m, body) => post(machine(m) + "/bindings", body),
+  // Gives exactly these skills, by id.
+  setSkills: (m, skills) => put(machine(m) + "/skills", { skills }),
   deleteBinding: (id) => del(V1 + path`/bindings/${id}`),
 
   schedules: (agentID) => get(V1 + "/schedules" + query({ agent_id: agentID })),
@@ -205,10 +206,6 @@ export const api = {
   workspace: (id) => get(V1 + path`/workspaces/${id}`),
   createWorkspace: (body) => post(V1 + "/workspaces", body),
   updateWorkspace: (id, body) => patch(V1 + path`/workspaces/${id}`, body),
-  deleteWorkspace: (id) => del(V1 + path`/workspaces/${id}`),
-  // action is start or stop.
-  workspaceAction: (id, action) => post(V1 + path`/workspaces/${id}/${action}`),
-  workspaceLogs: (id, signal) => get(V1 + path`/workspaces/${id}/logs` + "?follow=1", { raw: true, signal }),
 
   sshKeys: () => get(V1 + "/me/ssh-keys"),
   addSSHKey: (body) => post(V1 + "/me/ssh-keys", body),

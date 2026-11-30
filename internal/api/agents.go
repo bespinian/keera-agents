@@ -597,8 +597,7 @@ func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, p Princip
 		return runtimeErr(err)
 	}
 	s.record(r.Context(), p, a.Kind+".delete", a.ID, map[string]any{"name": a.Name})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
 
 // setEnabled starts, stops or restarts an agent or a workspace. A restart
@@ -877,6 +876,5 @@ func (s *Server) deleteBinding(w http.ResponseWriter, r *http.Request, p Princip
 		return err
 	}
 	s.record(r.Context(), p, "binding.delete", b.ID, map[string]string{"target": b.Target})
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return noContent(w)
 }
