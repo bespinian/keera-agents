@@ -153,10 +153,18 @@ const (
 	maxWait  = 30 * time.Second
 )
 
-// Call sends req, and sends it again when the service answers 429 or 503.
+// WithQuery is u with the query q, when it has one.
+func WithQuery(u string, q url.Values) string {
+	if len(q) == 0 {
+		return u
+	}
+	return u + "?" + q.Encode()
+}
+
+// call sends req, and sends it again when the service answers 429 or 503.
 // Both say the request was not handled, so a message is not posted twice.
 // It waits as Retry-After asks, or a second and then two.
-func Call(hc *http.Client, req *http.Request) (*http.Response, error) {
+func call(hc *http.Client, req *http.Request) (*http.Response, error) {
 	for try := 1; ; try++ {
 		resp, err := hc.Do(req)
 		if err != nil || try == attempts ||
@@ -195,12 +203,12 @@ func retryAfter(h string, def time.Duration) (time.Duration, bool) {
 	return wait, wait <= maxWait
 }
 
-// Send sends req with Call and returns a 2xx answer, for callers that need
+// Send sends req with call and returns a 2xx answer, for callers that need
 // its headers; they close its body. Another status is fail's error, made
 // from the first MiB of the body, or with fail nil, the answer as it is.
 // service names who is called, for when it cannot be reached.
 func Send(hc *http.Client, req *http.Request, service string, fail func(status int, body []byte) error) (*http.Response, error) {
-	resp, err := Call(hc, req)
+	resp, err := call(hc, req)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach %s: %w", service, err)
 	}

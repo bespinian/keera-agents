@@ -180,11 +180,7 @@ func (a *Adapter) getJSON(ctx context.Context, s settings, u string, v any) erro
 }
 
 func (a *Adapter) driveURL(s settings, path string, q url.Values) string {
-	u := a.graph + "/drives/" + url.PathEscape(s.drive) + path
-	if len(q) > 0 {
-		u += "?" + q.Encode()
-	}
-	return u
+	return web.WithQuery(a.graph+"/drives/"+url.PathEscape(s.drive)+path, q)
 }
 
 func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {

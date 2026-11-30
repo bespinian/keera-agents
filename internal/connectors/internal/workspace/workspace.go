@@ -272,20 +272,40 @@ func (f Files) Open(conn connectors.Connection, target, id string) (Settings, st
 	return s, id, err
 }
 
-// BatchReply is what tools read of a Docs or Slides batchUpdate's answer.
-type BatchReply struct {
-	Replies []struct {
-		ReplaceAllText struct {
-			OccurrencesChanged int `json:"occurrencesChanged"`
-		} `json:"replaceAllText"`
-	} `json:"replies"`
+// BatchUpdate changes a Docs or Slides file with requests, in one go.
+func (f Files) BatchUpdate(ctx context.Context, s Settings, id string, requests ...any) error {
+	return f.batch(ctx, s, id, nil, requests...)
 }
 
-// BatchUpdate changes a Docs or Slides file with requests, in one go.
-func (f Files) BatchUpdate(ctx context.Context, s Settings, id string, requests ...any) (BatchReply, error) {
-	var r BatchReply
-	err := f.Do(ctx, s, http.MethodPost, f.API+"/"+id+":batchUpdate", map[string]any{"requests": requests}, &r)
-	return r, err
+func (f Files) batch(ctx context.Context, s Settings, id string, out any, requests ...any) error {
+	return f.Do(ctx, s, http.MethodPost, f.API+"/"+id+":batchUpdate", map[string]any{"requests": requests}, out)
+}
+
+// ReplaceAll replaces every find with replace in a Docs or Slides file, on
+// only pages when it names some, and says how many it changed. Case matters
+// unless matchCase says otherwise.
+func (f Files) ReplaceAll(ctx context.Context, s Settings, id, find, replace string, matchCase *bool, pages []string) (int, error) {
+	req := map[string]any{
+		"containsText": map[string]any{"text": find, "matchCase": matchCase == nil || *matchCase},
+		"replaceText":  replace,
+	}
+	if len(pages) > 0 {
+		req["pageObjectIds"] = pages
+	}
+	var r struct {
+		Replies []struct {
+			ReplaceAllText struct {
+				OccurrencesChanged int `json:"occurrencesChanged"`
+			} `json:"replaceAllText"`
+		} `json:"replies"`
+	}
+	if err := f.batch(ctx, s, id, &r, map[string]any{"replaceAllText": req}); err != nil {
+		return 0, fmt.Errorf("replacing the text: %w", err)
+	}
+	if len(r.Replies) == 0 {
+		return 0, nil
+	}
+	return r.Replies[0].ReplaceAllText.OccurrencesChanged, nil
 }
 
 // Get reads a file's details and checks it is of the kind.

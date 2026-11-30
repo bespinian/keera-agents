@@ -3,9 +3,12 @@
 package sigv4
 
 import (
+	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -24,6 +27,22 @@ const (
 	// DateFormat is how X-Amz-Date writes the time.
 	DateFormat = "20060102T150405Z"
 )
+
+// NewRequest makes a request of body with exactly header, signed with c.
+// Without an access key it is left unsigned, as AWS takes a few calls.
+func NewRequest(ctx context.Context, method, u string, body []byte, header http.Header,
+	c Creds, region, service string, now time.Time,
+) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(req.Header, header)
+	if c.ID != "" {
+		Sign(req, body, c, region, service, now)
+	}
+	return req, nil
+}
 
 // Sign adds the signature to req, whose body is body. It signs host and
 // every header req has, so set them all first.

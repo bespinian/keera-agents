@@ -143,11 +143,7 @@ func (f driveFile) file() connectors.File {
 
 // call makes one API request and returns the body, up to limit bytes.
 func (a *Adapter) call(ctx context.Context, s settings, method, path string, q url.Values, body io.Reader, contentType string, limit int64) ([]byte, error) {
-	u := a.base + path
-	if len(q) > 0 {
-		u += "?" + q.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	req, err := http.NewRequestWithContext(ctx, method, web.WithQuery(a.base+path, q), body)
 	if err != nil {
 		return nil, err
 	}

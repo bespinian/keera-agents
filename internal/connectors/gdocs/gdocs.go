@@ -203,16 +203,9 @@ func (a *Adapter) replaceText(ctx context.Context, conn connectors.Connection, t
 	if err != nil {
 		return nil, err
 	}
-	r, err := a.BatchUpdate(ctx, s, id, map[string]any{"replaceAllText": map[string]any{
-		"containsText": map[string]any{"text": in.Find, "matchCase": in.MatchCase == nil || *in.MatchCase},
-		"replaceText":  in.Replace,
-	}})
+	n, err := a.ReplaceAll(ctx, s, id, in.Find, in.Replace, in.MatchCase, nil)
 	if err != nil {
-		return nil, fmt.Errorf("replacing the text: %w", err)
-	}
-	n := 0
-	if len(r.Replies) > 0 {
-		n = r.Replies[0].ReplaceAllText.OccurrencesChanged
+		return nil, err
 	}
 	return map[string]any{"id": id, "occurrences_changed": n}, nil
 }

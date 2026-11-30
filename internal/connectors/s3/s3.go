@@ -12,13 +12,11 @@
 package s3
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -193,13 +191,7 @@ func (s settings) url(p place, q url.Values) string {
 
 // request makes a signed request. header must hold every header to send.
 func (a *Adapter) request(ctx context.Context, s settings, method, u string, body []byte, header http.Header) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(req.Header, header)
-	sigv4.Sign(req, body, s.creds, s.region, "s3", a.now())
-	return req, nil
+	return sigv4.NewRequest(ctx, method, u, body, header, s.creds, s.region, "s3", a.now())
 }
 
 // send makes a signed request and returns a 2xx answer, as web.Send does.

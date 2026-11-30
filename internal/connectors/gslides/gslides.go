@@ -294,20 +294,9 @@ func (a *Adapter) replaceText(ctx context.Context, conn connectors.Connection, t
 	if err != nil {
 		return nil, err
 	}
-	req := map[string]any{
-		"containsText": map[string]any{"text": in.Find, "matchCase": in.MatchCase == nil || *in.MatchCase},
-		"replaceText":  in.Replace,
-	}
-	if len(in.SlideIDs) > 0 {
-		req["pageObjectIds"] = in.SlideIDs
-	}
-	r, err := a.BatchUpdate(ctx, s, id, map[string]any{"replaceAllText": req})
+	n, err := a.ReplaceAll(ctx, s, id, in.Find, in.Replace, in.MatchCase, in.SlideIDs)
 	if err != nil {
-		return nil, fmt.Errorf("replacing the text: %w", err)
-	}
-	n := 0
-	if len(r.Replies) > 0 {
-		n = r.Replies[0].ReplaceAllText.OccurrencesChanged
+		return nil, err
 	}
 	return map[string]any{"id": id, "occurrences_changed": n}, nil
 }
@@ -343,7 +332,7 @@ func (a *Adapter) addSlide(ctx context.Context, conn connectors.Connection, targ
 			requests = append(requests, map[string]any{"insertText": map[string]any{"objectId": f[0], "text": t, "insertionIndex": 0}})
 		}
 	}
-	if _, err := a.BatchUpdate(ctx, s, id, requests...); err != nil {
+	if err := a.BatchUpdate(ctx, s, id, requests...); err != nil {
 		return nil, fmt.Errorf("adding the slide: %w", err)
 	}
 	return map[string]any{"id": id, "slide_id": slide, "url": slidesURL(id) + "#slide=id." + slide}, nil
@@ -375,7 +364,7 @@ func (a *Adapter) deleteSlide(ctx context.Context, conn connectors.Connection, t
 	if !slices.ContainsFunc(p.Slides, func(sl page) bool { return sl.ObjectID == in.SlideID }) {
 		return nil, fmt.Errorf("there is no slide %q; read the presentation for its slides' ids", web.Short(in.SlideID, 60))
 	}
-	if _, err := a.BatchUpdate(ctx, s, id, map[string]any{"deleteObject": map[string]any{"objectId": in.SlideID}}); err != nil {
+	if err := a.BatchUpdate(ctx, s, id, map[string]any{"deleteObject": map[string]any{"objectId": in.SlideID}}); err != nil {
 		return nil, fmt.Errorf("deleting the slide: %w", err)
 	}
 	return map[string]any{"id": id, "deleted": in.SlideID}, nil
@@ -422,7 +411,7 @@ func (a *Adapter) create(ctx context.Context, conn connectors.Connection, target
 		}
 	}
 	if len(requests) > 0 {
-		if _, err := a.BatchUpdate(ctx, s, f.ID, requests...); err != nil {
+		if err := a.BatchUpdate(ctx, s, f.ID, requests...); err != nil {
 			return nil, fmt.Errorf("created %s, but filling its title slide failed: %w", f.ID, err)
 		}
 	}

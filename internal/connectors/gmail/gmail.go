@@ -70,11 +70,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 
 // call makes one request under the mailbox, at path with query q.
 func (a *Adapter) call(ctx context.Context, s workspace.Settings, method, path string, q url.Values, in, out any) error {
-	u := a.api + path
-	if len(q) > 0 {
-		u += "?" + q.Encode()
-	}
-	return a.client.Do(ctx, s, method, u, in, out)
+	return a.client.Do(ctx, s, method, web.WithQuery(a.api+path, q), in, out)
 }
 
 func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {

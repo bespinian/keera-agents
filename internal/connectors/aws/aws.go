@@ -22,7 +22,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -352,17 +351,9 @@ func (c client) endpoint(service string) string {
 }
 
 // request makes a signed request. header must hold every header to send.
+// Only AssumeRoleWithWebIdentity goes without credentials, so unsigned.
 func (c client) request(ctx context.Context, service, method, u string, body []byte, header http.Header) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(req.Header, header)
-	// Only AssumeRoleWithWebIdentity goes without credentials.
-	if c.creds.ID != "" {
-		sigv4.Sign(req, body, c.creds, c.region, service, c.a.now())
-	}
-	return req, nil
+	return sigv4.NewRequest(ctx, method, u, body, header, c.creds, c.region, service, c.a.now())
 }
 
 // send makes a signed request and returns the answer, as web.Send does.

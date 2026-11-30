@@ -94,9 +94,9 @@ func TestCallRetriesAThrottledRequest(t *testing.T) {
 	defer srv.Close()
 
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/busy", strings.NewReader("hello"))
-	resp, err := Call(srv.Client(), req)
+	resp, err := call(srv.Client(), req)
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("Call = %v, %v", resp, err)
+		t.Fatalf("call = %v, %v", resp, err)
 	}
 	_ = resp.Body.Close()
 	if calls != 2 || bodies[1] != "hello" {
@@ -105,13 +105,13 @@ func TestCallRetriesAThrottledRequest(t *testing.T) {
 
 	calls = 0
 	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/later", nil)
-	if resp, _ := Call(srv.Client(), req); resp.StatusCode != http.StatusServiceUnavailable || calls != 1 {
+	if resp, _ := call(srv.Client(), req); resp.StatusCode != http.StatusServiceUnavailable || calls != 1 {
 		t.Fatalf("an hour's wait was retried: %d calls", calls)
 	}
 
 	calls = 0
 	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/down", nil)
-	if resp, _ := Call(srv.Client(), req); resp.StatusCode != http.StatusServiceUnavailable || calls != attempts {
+	if resp, _ := call(srv.Client(), req); resp.StatusCode != http.StatusServiceUnavailable || calls != attempts {
 		t.Fatalf("calls = %d, want %d", calls, attempts)
 	}
 }

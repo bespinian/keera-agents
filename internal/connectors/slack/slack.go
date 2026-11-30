@@ -134,10 +134,7 @@ type result struct {
 // call calls a Web API method: a GET with query when body is nil, a JSON
 // POST otherwise. A Slack error comes back as *apiError.
 func (a *Adapter) call(ctx context.Context, token, method string, query url.Values, body, out any) error {
-	u := a.api + "/" + method
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
+	u := web.WithQuery(a.api+"/"+method, query)
 	verb := http.MethodGet
 	if body != nil {
 		verb = http.MethodPost

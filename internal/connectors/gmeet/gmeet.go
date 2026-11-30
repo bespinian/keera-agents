@@ -120,11 +120,7 @@ func run[T any](f func(ctx context.Context, s workspace.Settings, in T) (any, er
 
 // get reads path, with query q, as the person.
 func (a *Adapter) get(ctx context.Context, s workspace.Settings, path string, q url.Values, out any) error {
-	u := a.api + path
-	if len(q) > 0 {
-		u += "?" + q.Encode()
-	}
-	return a.client.Do(ctx, s, http.MethodGet, u, nil, out)
+	return a.client.Do(ctx, s, http.MethodGet, web.WithQuery(a.api+path, q), nil, out)
 }
 
 func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
