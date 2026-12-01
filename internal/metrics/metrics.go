@@ -36,48 +36,46 @@ type Registry struct {
 	taskWait     *family
 	deliveries   *family
 	toolCalls    *family
-	toolDuration *family
 	webhooks     *family
 	starts       *family
 	folderChecks *family
 	gatewayCalls *family
-	gatewayTime  *family
 	rounds       *family
+	// families is all of the above, in the order Write renders them.
+	families []*family
 	// lastRound is when this replica last finished a round of the periodic
 	// work, in Unix seconds; 0 if it never has.
 	lastRound atomic.Int64
 }
 
-// New makes a registry for the given build version.
+// New makes a registry for the given build version. A histogram's _count
+// counts its events, so none has a counter beside it.
 func New(version string) *Registry {
-	return &Registry{
-		version: version,
-		tasks: counter("keera_agents_tasks_total",
-			"Finished tasks, by where they came from and how they ended.", "source", "state"),
-		taskDuration: histogram("keera_agents_task_duration_seconds",
-			"How long a task ran, from its start to its end.", taskBuckets, "source", "state"),
-		taskWait: histogram("keera_agents_task_wait_seconds",
-			"How long a task waited in the queue before it started.", waitBuckets, "source"),
-		deliveries: counter("keera_agents_deliveries_total",
-			"Results handed back to where their task came from. retry means nothing was sent and it is tried again.",
-			"source", "outcome"),
-		toolCalls: counter("keera_agents_tool_calls_total",
-			"Platform and connector tool calls agents made, by connector kind or tool group.", "kind", "outcome"),
-		toolDuration: histogram("keera_agents_tool_call_duration_seconds",
-			"Wall time of a platform or connector tool call.", callBuckets, "kind", "outcome"),
-		webhooks: counter("keera_agents_webhooks_total",
-			"Webhooks from chat services, by what became of them.", "kind", "outcome"),
-		starts: counter("keera_agents_machine_starts_total",
-			"Containers created for agents and workspaces.", "kind", "outcome"),
-		folderChecks: counter("keera_agents_folder_checks_total",
-			"Checks of watched folders for new files.", "kind", "outcome"),
-		gatewayCalls: counter("keera_agents_gateway_calls_total",
-			"Calls to Keera Gateway: ok, 4xx, 5xx, unreachable, or error for an answer it could not read.", "op", "outcome"),
-		gatewayTime: histogram("keera_agents_gateway_call_duration_seconds",
-			"How long a call to Keera Gateway took.", callBuckets, "op", "outcome"),
-		rounds: histogram("keera_agents_background_round_duration_seconds",
-			"How long one round of the periodic work took, on the replica that ran it.", callBuckets),
-	}
+	r := &Registry{version: version}
+	r.tasks = r.counter("keera_agents_tasks_total",
+		"Finished tasks, by where they came from and how they ended.", "source", "state")
+	r.taskDuration = r.histogram("keera_agents_task_duration_seconds",
+		"How long a task ran, from its start to its end.", taskBuckets, "source", "state")
+	r.taskWait = r.histogram("keera_agents_task_wait_seconds",
+		"How long a task waited in the queue before it started.", waitBuckets, "source")
+	r.deliveries = r.counter("keera_agents_deliveries_total",
+		"Results handed back to where their task came from. retry means nothing was sent and it is tried again.",
+		"source", "outcome")
+	r.toolCalls = r.histogram("keera_agents_tool_call_duration_seconds",
+		"Wall time of a platform or connector tool call, by connector kind or tool group.",
+		callBuckets, "kind", "outcome")
+	r.webhooks = r.counter("keera_agents_webhooks_total",
+		"Webhooks from chat services, by what became of them.", "kind", "outcome")
+	r.starts = r.counter("keera_agents_machine_starts_total",
+		"Containers created for agents and workspaces.", "kind", "outcome")
+	r.folderChecks = r.counter("keera_agents_folder_checks_total",
+		"Checks of watched folders for new files.", "kind", "outcome")
+	r.gatewayCalls = r.histogram("keera_agents_gateway_call_duration_seconds",
+		"How long a call to Keera Gateway took: ok, 4xx, 5xx, unreachable, or error for an answer it could not read.",
+		callBuckets, "op", "outcome")
+	r.rounds = r.histogram("keera_agents_background_round_duration_seconds",
+		"How long one round of the periodic work took, on the replica that ran it.", callBuckets)
+	return r
 }
 
 // Outcome is "ok" for a nil error and "error" otherwise.
@@ -113,11 +111,9 @@ func (r *Registry) Delivery(source, outcome string) {
 
 // ToolCall records one platform or connector tool call.
 func (r *Registry) ToolCall(kind, outcome string, d time.Duration) {
-	if r == nil {
-		return
+	if r != nil {
+		r.toolCalls.observe(d, kind, outcome)
 	}
-	r.toolCalls.inc(kind, outcome)
-	r.toolDuration.observe(d, kind, outcome)
 }
 
 // Webhook records one webhook for a known connection.
@@ -143,11 +139,9 @@ func (r *Registry) FolderCheck(kind, outcome string) {
 
 // GatewayCall records one call to the gateway, to its control or model API.
 func (r *Registry) GatewayCall(op, outcome string, d time.Duration) {
-	if r == nil {
-		return
+	if r != nil {
+		r.gatewayCalls.observe(d, op, outcome)
 	}
-	r.gatewayCalls.inc(op, outcome)
-	r.gatewayTime.observe(d, op, outcome)
 }
 
 // Round records one finished round of the periodic work.
@@ -195,10 +189,7 @@ func (r *Registry) Write(w io.Writer, s Snapshot) {
 		"When this replica last finished a round of the periodic work, as a Unix time; 0 if never.",
 		int(r.lastRound.Load()))
 
-	for _, f := range []*family{
-		r.tasks, r.taskDuration, r.taskWait, r.deliveries, r.toolCalls, r.toolDuration,
-		r.webhooks, r.starts, r.folderChecks, r.gatewayCalls, r.gatewayTime, r.rounds,
-	} {
+	for _, f := range r.families {
 		f.write(&buf)
 	}
 	_, _ = w.Write(buf.Bytes())
@@ -222,15 +213,18 @@ type series struct {
 	hist   []atomic.Int64
 }
 
-func counter(name, help string, labels ...string) *family {
-	return &family{name: name, help: help, typ: "counter", labels: labels, series: map[string]*series{}}
+func (r *Registry) counter(name, help string, labels ...string) *family {
+	return r.add(&family{name: name, help: help, typ: "counter", labels: labels})
 }
 
-func histogram(name, help string, buckets []float64, labels ...string) *family {
-	return &family{
-		name: name, help: help, typ: "histogram", labels: labels, buckets: buckets,
-		series: map[string]*series{},
-	}
+func (r *Registry) histogram(name, help string, buckets []float64, labels ...string) *family {
+	return r.add(&family{name: name, help: help, typ: "histogram", labels: labels, buckets: buckets})
+}
+
+func (r *Registry) add(f *family) *family {
+	f.series = map[string]*series{}
+	r.families = append(r.families, f)
+	return f
 }
 
 // with finds the series for one set of label values. It takes the write lock

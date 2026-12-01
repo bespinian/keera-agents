@@ -530,7 +530,7 @@ func (a *Adapter) listComments(ctx context.Context, conn connectors.Connection, 
 			} `json:"created"`
 		} `json:"elements"`
 	}
-	path := "/rest/socialActions/" + li.Escape(urn) + "/comments?" + in.query().Encode()
+	path := web.WithQuery("/rest/socialActions/"+li.Escape(urn)+"/comments", in.query())
 	if _, err := a.c.Call(ctx, conn, http.MethodGet, path, nil, &r); err != nil {
 		return nil, err
 	}

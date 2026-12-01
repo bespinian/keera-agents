@@ -40,7 +40,7 @@ type tabProps struct {
 func (a *Adapter) spreadsheet(ctx context.Context, s workspace.Settings, id string) (sheet, error) {
 	var r sheet
 	q := url.Values{"fields": {"spreadsheetId,spreadsheetUrl,properties.title,sheets.properties(sheetId,title,gridProperties)"}}
-	err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?"+q.Encode(), nil, &r)
+	err := a.Do(ctx, s, http.MethodGet, web.WithQuery(a.API+"/"+id, q), nil, &r)
 	return r, err
 }
 
@@ -211,7 +211,7 @@ func (a *Adapter) clearRange(ctx context.Context, conn connectors.Connection, ta
 	var r struct {
 		ClearedRange string `json:"clearedRange"`
 	}
-	if err := a.Do(ctx, s, http.MethodPost, a.valuesURL(id, in.Range, ":clear", url.Values{}), map[string]any{}, &r); err != nil {
+	if err := a.Do(ctx, s, http.MethodPost, a.valuesURL(id, in.Range, ":clear", nil), map[string]any{}, &r); err != nil {
 		return nil, fmt.Errorf("clearing the range: %w", err)
 	}
 	return map[string]any{"cleared_range": r.ClearedRange}, nil

@@ -317,7 +317,7 @@ func (a *Adapter) Issues(ctx context.Context, conn connectors.Connection, path, 
 			"sort": {"updated"}, "direction": {"desc"},
 		}
 		var list []issue
-		if err := a.call(ctx, s, http.MethodGet, "/repos/"+path+kindOf(changes)+"?"+q.Encode(), nil, &list); err != nil {
+		if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/repos/"+path+kindOf(changes), q), nil, &list); err != nil {
 			return nil, err
 		}
 		for _, i := range list {
@@ -359,7 +359,7 @@ func (a *Adapter) Issue(ctx context.Context, conn connectors.Connection, path st
 			CreatedAt time.Time `json:"created_at"`
 		}
 		q := url.Values{"per_page": {strconv.Itoa(maxComments)}, "page": {strconv.Itoa(page)}}
-		if err := a.call(ctx, s, http.MethodGet, "/repos/"+path+"/issues/"+n+"/comments?"+q.Encode(), nil, &more); err != nil {
+		if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/repos/"+path+"/issues/"+n+"/comments", q), nil, &more); err != nil {
 			return connectors.Issue{}, err
 		}
 		comments = append(comments, more...)

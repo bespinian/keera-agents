@@ -270,7 +270,7 @@ func (a *Adapter) listEvents(ctx context.Context, s workspace.Settings, cal stri
 		Items         []event `json:"items"`
 		NextPageToken string  `json:"nextPageToken"`
 	}
-	if err := a.client.Do(ctx, s, http.MethodGet, a.api+calendarPath(cal)+"/events?"+q.Encode(), nil, &r); err != nil {
+	if err := a.client.Do(ctx, s, http.MethodGet, web.WithQuery(a.api+calendarPath(cal)+"/events", q), nil, &r); err != nil {
 		return nil, fmt.Errorf("listing events: %w", err)
 	}
 	events := []eventView{}

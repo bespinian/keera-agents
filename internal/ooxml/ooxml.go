@@ -1,6 +1,6 @@
 // Package ooxml reads the parts of an Office Open XML file, such as an Excel
-// workbook or a PowerPoint presentation: a zip of XML parts that name each
-// other through relationships. It bounds what a file may unzip to, and how
+// workbook, a PowerPoint presentation or a Word document: a zip of XML parts
+// that name each other through relationships. It bounds what a file may unzip to, and how
 // much text is read from it.
 package ooxml
 

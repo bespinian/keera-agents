@@ -167,7 +167,7 @@ func (a *Adapter) searchResources(ctx context.Context, conn connectors.Connectio
 		} `json:"results"`
 	}
 	// The scope in the path is what keeps the search in the project.
-	if err := a.call(ctx, conn, http.MethodGet, a.asset+"/v1/projects/"+id+":searchAllResources?"+q.Encode(), nil, &r); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.asset+"/v1/projects/"+id+":searchAllResources", q), nil, &r); err != nil {
 		return nil, err
 	}
 	out := []resource{}
@@ -218,7 +218,7 @@ func (a *Adapter) listInstances(ctx context.Context, conn connectors.Connection,
 			} `json:"instances"`
 		} `json:"items"`
 	}
-	if err := a.call(ctx, conn, http.MethodGet, a.compute+"/compute/v1/projects/"+id+"/aggregated/instances?"+q.Encode(), nil, &r); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.compute+"/compute/v1/projects/"+id+"/aggregated/instances", q), nil, &r); err != nil {
 		return nil, err
 	}
 	out := []instance{}
@@ -387,7 +387,7 @@ func (a *Adapter) metrics(ctx context.Context, conn connectors.Connection, id st
 			} `json:"points"`
 		} `json:"timeSeries"`
 	}
-	if err := a.call(ctx, conn, http.MethodGet, a.monitoring+"/v3/projects/"+id+"/timeSeries?"+q.Encode(), nil, &r); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.monitoring+"/v3/projects/"+id+"/timeSeries", q), nil, &r); err != nil {
 		return nil, err
 	}
 	out := []series{}
@@ -457,7 +457,7 @@ func (a *Adapter) listBuckets(ctx context.Context, conn connectors.Connection, i
 			TimeCreated  string `json:"timeCreated"`
 		} `json:"items"`
 	}
-	if err := a.call(ctx, conn, http.MethodGet, a.storage+"/storage/v1/b?"+q.Encode(), nil, &r); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.storage+"/storage/v1/b", q), nil, &r); err != nil {
 		return nil, err
 	}
 	out := []bucket{}
@@ -505,7 +505,7 @@ func (a *Adapter) listObjects(ctx context.Context, conn connectors.Connection, i
 		} `json:"items"`
 		NextPageToken string `json:"nextPageToken"`
 	}
-	if err := a.call(ctx, conn, http.MethodGet, a.storage+"/storage/v1/b/"+url.PathEscape(args.Bucket)+"/o?"+q.Encode(), nil, &r); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.storage+"/storage/v1/b/"+url.PathEscape(args.Bucket)+"/o", q), nil, &r); err != nil {
 		return nil, err
 	}
 	out := objectList{Bucket: args.Bucket, Folders: r.Prefixes, Objects: []object{}, More: r.NextPageToken != ""}

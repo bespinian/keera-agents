@@ -311,9 +311,9 @@ func (f Files) ReplaceAll(ctx context.Context, s Settings, id, find, replace str
 // Get reads a file's details and checks it is of the kind.
 func (f Files) Get(ctx context.Context, s Settings, id string) (File, error) {
 	var d driveFile
-	err := f.Do(ctx, s, http.MethodGet, f.drive+"/drive/v3/files/"+id+"?"+url.Values{
+	err := f.Do(ctx, s, http.MethodGet, web.WithQuery(f.drive+"/drive/v3/files/"+id, url.Values{
 		"fields": {fileFields}, "supportsAllDrives": {"true"},
-	}.Encode(), nil, &d)
+	}), nil, &d)
 	switch {
 	case web.Status(err) == http.StatusNotFound:
 		return File{}, fmt.Errorf("there is no %s %s, or it is not shared with %s", f.Noun, id, s.Who())
@@ -399,7 +399,7 @@ func (f Files) find(ctx context.Context, s Settings, target, name string, limit 
 	var r struct {
 		Files []driveFile `json:"files"`
 	}
-	if err := f.Do(ctx, s, http.MethodGet, f.drive+"/drive/v3/files?"+q.Encode(), nil, &r); err != nil {
+	if err := f.Do(ctx, s, http.MethodGet, web.WithQuery(f.drive+"/drive/v3/files", q), nil, &r); err != nil {
 		return nil, err
 	}
 	out := []File{}
@@ -456,9 +456,9 @@ func (f Files) Create(ctx context.Context, s Settings, target, name, folder stri
 		meta["parents"] = []string{id}
 	}
 	var d driveFile
-	err := f.Do(ctx, s, http.MethodPost, f.drive+"/drive/v3/files?"+url.Values{
+	err := f.Do(ctx, s, http.MethodPost, web.WithQuery(f.drive+"/drive/v3/files", url.Values{
 		"fields": {fileFields}, "supportsAllDrives": {"true"},
-	}.Encode(), meta, &d)
+	}), meta, &d)
 	switch {
 	case err != nil && strings.Contains(err.Error(), "storageQuotaExceeded"):
 		return File{}, fmt.Errorf("a service account has no Drive storage, so it cannot create a %s; "+

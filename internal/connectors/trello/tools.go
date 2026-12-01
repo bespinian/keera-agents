@@ -258,7 +258,7 @@ func (a *Adapter) boardData(ctx context.Context, conn connectors.Connection, id 
 		q.Set("card_fields", cardFields)
 	}
 	var d boardData
-	err := a.call(ctx, conn, http.MethodGet, "/1/boards/"+id+"?"+q.Encode(), nil, &d)
+	err := a.call(ctx, conn, http.MethodGet, web.WithQuery("/1/boards/"+id, q), nil, &d)
 	if unseen(err) {
 		return boardData{}, fmt.Errorf("the account cannot see board %s (%w)", id, err)
 	}
@@ -389,7 +389,7 @@ func (a *Adapter) searchCards(ctx context.Context, conn connectors.Connection, t
 	var res struct {
 		Cards []card `json:"cards"`
 	}
-	if err := a.call(ctx, conn, http.MethodGet, "/1/search?"+q.Encode(), nil, &res); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery("/1/search", q), nil, &res); err != nil {
 		return nil, err
 	}
 	out := []Brief{}
@@ -450,7 +450,7 @@ func (a *Adapter) card(ctx context.Context, conn connectors.Connection, target, 
 		}
 	}
 	var c card
-	err := a.call(ctx, conn, http.MethodGet, "/1/cards/"+r+"?"+q.Encode(), nil, &c)
+	err := a.call(ctx, conn, http.MethodGet, web.WithQuery("/1/cards/"+r, q), nil, &c)
 	if unseen(err) {
 		return card{}, fmt.Errorf("the account cannot see a card %s (%w)", r, err)
 	}

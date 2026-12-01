@@ -110,11 +110,13 @@ func Port(name string) (int, bool) {
 }
 
 // Bootstrap is everything the runtime needs to start. It is fetched again
-// when the gateway answers 401, since the key may have been replaced.
+// when a task's Version differs, every few minutes, and when the gateway
+// answers 401, since the key may have been replaced.
 type Bootstrap struct {
 	// Version changes whenever anything in the bootstrap may have changed:
 	// the agent's settings, its key, its tools. Each Task carries the current
-	// one, so the runtime fetches the bootstrap again when they differ.
+	// one, so the runtime fetches the bootstrap again when they differ. It
+	// is empty when the bootstrap is missing what the gateway lists.
 	Version string      `json:"version"`
 	Agent   Agent       `json:"agent"`
 	Gateway GatewayInfo `json:"gateway"`

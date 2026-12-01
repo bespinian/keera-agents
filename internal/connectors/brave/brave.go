@@ -115,7 +115,7 @@ func (a *Adapter) Target(context.Context, connectors.Connection, string) (string
 }
 
 func (a *Adapter) get(ctx context.Context, key, path string, q url.Values, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.api+path+"?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, web.WithQuery(a.api+path, q), nil)
 	if err != nil {
 		return err
 	}

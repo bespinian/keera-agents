@@ -90,7 +90,7 @@ func (c *Client) model(ctx context.Context, path, key, session, contentType stri
 		if session != "" {
 			req.Header.Set(protocol.SessionHeader, session)
 		}
-		err = c.do(req, key, path, out)
+		_, err = c.exchange(req, key, path, out, false)
 		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return &Error{
 				Status: http.StatusGatewayTimeout, Code: "model_timeout",

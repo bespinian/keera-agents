@@ -32,7 +32,7 @@ func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f conne
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := web.Send(a.hc, req, "Slack", func(status int, _ []byte) error {
-		return fmt.Errorf("Slack answered %d %s", status, http.StatusText(status)) //nolint:staticcheck
+		return &web.APIError{Service: "Slack", Status: status}
 	})
 	if err != nil {
 		return nil, err

@@ -370,7 +370,7 @@ func (a *Adapter) get(ctx context.Context, conn connectors.Connection, _ string,
 		"associations": {strings.Join(others, ",")},
 	}
 	var r record
-	err = a.call(ctx, conn, http.MethodGet, "/crm/v3/objects/"+t+"/"+id+"?"+q.Encode(), nil, &r)
+	err = a.call(ctx, conn, http.MethodGet, web.WithQuery("/crm/v3/objects/"+t+"/"+id, q), nil, &r)
 	if web.Status(err) == http.StatusNotFound {
 		return nil, fmt.Errorf("there is no %s record with id %s", t, id)
 	}
@@ -495,7 +495,7 @@ func (a *Adapter) listOwners(ctx context.Context, conn connectors.Connection, _ 
 			} `json:"next"`
 		} `json:"paging"`
 	}
-	if err := a.call(ctx, conn, http.MethodGet, "/crm/v3/owners?"+q.Encode(), nil, &p); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery("/crm/v3/owners", q), nil, &p); err != nil {
 		return nil, err
 	}
 	out := struct {

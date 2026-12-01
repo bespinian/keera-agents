@@ -128,7 +128,7 @@ func getJSON(ctx context.Context, hc *http.Client, url string, v any) error {
 		return err
 	}
 	return web.DoJSON(hc, req, url, 1<<20, func(status int, _ []byte) error {
-		return fmt.Errorf("%s answered %d %s", url, status, http.StatusText(status))
+		return &web.APIError{Service: url, Status: status}
 	}, v)
 }
 

@@ -360,7 +360,7 @@ func (a *Adapter) Fetch(ctx context.Context, conn connectors.Connection, f conne
 	// Teams keeps the files people send on SharePoint.
 	case web.OnHost(u, a.extraFiles, ".sharepoint.com", ".sharepoint.us"):
 		b, err = web.Do(a.hc, req, "SharePoint", limit, func(status int, _ []byte) error {
-			return fmt.Errorf("SharePoint answered %d %s", status, http.StatusText(status))
+			return &web.APIError{Service: "SharePoint", Status: status}
 		})
 	// The Bot Connector keeps pasted pictures on its own hosts too.
 	case a.allowed(f.Ref) || web.OnHost(u, "", ".asm.skype.com"):

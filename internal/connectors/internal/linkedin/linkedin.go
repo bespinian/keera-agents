@@ -160,7 +160,7 @@ func (c *Client) Call(ctx context.Context, conn connectors.Connection, method, p
 // Find calls one of the versioned API's finders, such as the posts by an
 // author: a GET with q naming it.
 func (c *Client) Find(ctx context.Context, conn connectors.Connection, path string, q url.Values, out any) error {
-	_, err := c.do(ctx, conn, http.MethodGet, path+"?"+q.Encode(), nil, out, "FINDER")
+	_, err := c.do(ctx, conn, http.MethodGet, web.WithQuery(path, q), nil, out, "FINDER")
 	return err
 }
 

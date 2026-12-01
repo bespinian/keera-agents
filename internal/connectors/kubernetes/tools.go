@@ -175,7 +175,7 @@ func (a *Adapter) list(ctx context.Context, c cluster, ns string, args struct {
 		} `json:"metadata"`
 		Items []map[string]any `json:"items"`
 	}
-	if err := a.call(ctx, c, http.MethodGet, k.path(ns, "")+"?"+q.Encode(), "", nil, &l); err != nil {
+	if err := a.call(ctx, c, http.MethodGet, web.WithQuery(k.path(ns, ""), q), "", nil, &l); err != nil {
 		return nil, err
 	}
 	out := listResult{Kind: k.Kind, Namespace: ns, Items: []item{}, More: l.Metadata.Continue != ""}
@@ -261,7 +261,7 @@ func (a *Adapter) logs(ctx context.Context, c cluster, ns string, args struct {
 	if args.Previous {
 		q.Set("previous", "true")
 	}
-	b, err := a.do(ctx, c, http.MethodGet, "/api/v1/namespaces/"+ns+"/pods/"+url.PathEscape(args.Pod)+"/log?"+q.Encode(), "", nil, maxLogBytes+4096)
+	b, err := a.do(ctx, c, http.MethodGet, web.WithQuery("/api/v1/namespaces/"+ns+"/pods/"+url.PathEscape(args.Pod)+"/log", q), "", nil, maxLogBytes+4096)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +290,7 @@ func (a *Adapter) events(ctx context.Context, c cluster, ns string, args struct 
 		if err := checkName("name", args.Name); err != nil {
 			return nil, err
 		}
-		path += "?" + url.Values{"fieldSelector": {"involvedObject.name=" + args.Name}}.Encode()
+		path = web.WithQuery(path, url.Values{"fieldSelector": {"involvedObject.name=" + args.Name}})
 	}
 	var l struct {
 		Items []struct {
@@ -368,7 +368,7 @@ func (a *Adapter) apply(ctx context.Context, c cluster, ns string, args struct {
 	q := url.Values{"fieldManager": {"keera-agents"}, "force": {"true"}}
 	var o map[string]any
 	// Server-side apply takes YAML, and JSON is YAML.
-	if err := a.call(ctx, c, http.MethodPatch, k.path(ns, name)+"?"+q.Encode(), "application/apply-patch+yaml", m, &o); err != nil {
+	if err := a.call(ctx, c, http.MethodPatch, web.WithQuery(k.path(ns, name), q), "application/apply-patch+yaml", m, &o); err != nil {
 		return nil, err
 	}
 	// Only a summary goes back, so a Secret's values are never echoed.

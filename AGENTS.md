@@ -36,7 +36,7 @@ calls its control API and never imports its code.
 | `internal/xlsx`            | The cells of an Excel workbook, sheet by sheet, for agents reading files.  |
 | `internal/pptx`            | The text of a PowerPoint presentation, slide by slide, with its notes.     |
 | `internal/docx`            | The text of a Word document, paragraph by paragraph.                       |
-| `internal/ooxml`           | The parts of Office files, zipped XML, read within limits: for xlsx, pptx. |
+| `internal/ooxml`           | The parts of xlsx, pptx and docx files: zipped XML, read within limits.    |
 | `internal/picture`         | Stored images readied for a model to see: scaled down and upright.         |
 | `internal/webui`           | The panel, embedded. Same design as the gateway's.                         |
 | `internal/metrics`         | The Prometheus exposition on `/metrics`.                                   |

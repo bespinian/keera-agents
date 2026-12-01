@@ -449,7 +449,12 @@ func (c *Client) Bill(ctx context.Context, lines []BillLine) error {
 
 func (c *Client) call(ctx context.Context, method, path, token string, in, out any) error {
 	return c.timed(ctx, callTimeout, opName(method, path), func(ctx context.Context) error {
-		return c.send(ctx, method, path, token, in, out)
+		req, err := newRequest(ctx, method, c.base+ControlPrefix+path, in)
+		if err != nil {
+			return err
+		}
+		_, err = c.exchange(req, token, path, out, false)
+		return err
 	})
 }
 
@@ -482,14 +487,6 @@ func outcome(err error) string {
 	}
 }
 
-func (c *Client) send(ctx context.Context, method, path, token string, in, out any) error {
-	req, err := newRequest(ctx, method, c.base+ControlPrefix+path, in)
-	if err != nil {
-		return err
-	}
-	return c.do(req, token, path, out)
-}
-
 // newRequest is a request with in as its JSON body, if any.
 func newRequest(ctx context.Context, method, url string, in any) (*http.Request, error) {
 	var body io.Reader
@@ -507,16 +504,10 @@ func newRequest(ctx context.Context, method, url string, in any) (*http.Request,
 	return req, err
 }
 
-// do sends req with token, to the control API or the model API, and reads
-// the answer into out. path names the call in errors.
-func (c *Client) do(req *http.Request, token, path string, out any) error {
-	_, err := c.exchange(req, token, path, out, false)
-	return err
-}
-
-// exchange is do, answering the response for its headers. A redirect is a
-// refusal unless redirects is set: anywhere else it is a proxy's sign-in
-// page.
+// exchange sends req with token, to the control API or the model API, and
+// reads the answer into out. path names the call in errors. It answers the
+// response for its headers. A redirect is a refusal unless redirects is set:
+// anywhere else it is a proxy's sign-in page.
 func (c *Client) exchange(req *http.Request, token, path string, out any, redirects bool) (*http.Response, error) {
 	req.Header.Set("Accept", "application/json")
 	if token != "" {

@@ -316,9 +316,9 @@ func (a *Adapter) Send(ctx context.Context, conn connectors.Connection, to conne
 	if to.Thread != "" && !strings.HasPrefix(to.Thread, to.Conversation+"/threads/") {
 		return "", errors.New("googlechat: the thread is not in the space")
 	}
-	u := a.chat + "/v1/" + to.Conversation + "/messages?" + url.Values{
+	u := web.WithQuery(a.chat+"/v1/"+to.Conversation+"/messages", url.Values{
 		"messageReplyOption": {"REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"},
-	}.Encode()
+	})
 	var first string
 	for _, part := range connectors.Split(text, maxMessage) {
 		msg := map[string]any{"text": markup.Mrkdwn(part, false)}

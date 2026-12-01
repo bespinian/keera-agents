@@ -143,9 +143,9 @@ func (a *Adapter) searchIssues(ctx context.Context, s atlassian.Site, target str
 		IsLast        *bool   `json:"isLast"`
 		NextPageToken string  `json:"nextPageToken"`
 	}
-	err = a.call(ctx, s, http.MethodGet, paths[0]+"?"+q.Encode(), nil, &res)
+	err = a.call(ctx, s, http.MethodGet, web.WithQuery(paths[0], q), nil, &res)
 	if st := web.Status(err); st == http.StatusNotFound || st == http.StatusGone {
-		err = a.call(ctx, s, http.MethodGet, paths[1]+"?"+q.Encode(), nil, &res)
+		err = a.call(ctx, s, http.MethodGet, web.WithQuery(paths[1], q), nil, &res)
 	}
 	if err != nil {
 		return nil, err
@@ -201,7 +201,7 @@ func (a *Adapter) getIssue(ctx context.Context, s atlassian.Site, target string,
 	}
 	var i issue
 	q := url.Values{"fields": {"summary,status,issuetype,priority,assignee,reporter,labels,description,created,updated,project,parent,comment"}}
-	if err := a.call(ctx, s, http.MethodGet, "/issue/"+key+"?"+q.Encode(), nil, &i); err != nil {
+	if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/issue/"+key, q), nil, &i); err != nil {
 		return nil, err
 	}
 	if target != connectors.AnyTarget && !strings.EqualFold(i.Fields.Project.Key, target) {
@@ -258,7 +258,7 @@ func (a *Adapter) listProjects(ctx context.Context, s atlassian.Site, target str
 			Values []project `json:"values"`
 		}
 		q := url.Values{"maxResults": {strconv.Itoa(limit)}, "query": {in.Query}}
-		if err := a.call(ctx, s, http.MethodGet, "/project/search?"+q.Encode(), nil, &page); err != nil {
+		if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/project/search", q), nil, &page); err != nil {
 			return nil, err
 		}
 		list = page.Values
@@ -306,7 +306,7 @@ func (a *Adapter) findUsers(ctx context.Context, s atlassian.Site, target string
 		path = "/user/assignable/search"
 	}
 	var users []user
-	if err := a.call(ctx, s, http.MethodGet, path+"?"+q.Encode(), nil, &users); err != nil {
+	if err := a.call(ctx, s, http.MethodGet, web.WithQuery(path, q), nil, &users); err != nil {
 		return nil, err
 	}
 	out := []*Person{}

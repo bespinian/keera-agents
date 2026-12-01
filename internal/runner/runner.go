@@ -149,7 +149,8 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 	for _, k := range skills {
 		b.Skills = append(b.Skills, protocol.SkillRef{Name: k.Name, Description: k.Description, Version: k.Version()})
 	}
-	if cat, err := rn.gw.Catalog(ctx, a.OrgID, a.ProjectID); err == nil {
+	cat, err := rn.gw.Catalog(ctx, a.OrgID, a.ProjectID)
+	if err == nil {
 		if m, ok := cat.Model(a.Model); ok {
 			b.Agent.TextOnly = !m.ReadsImages()
 		}
@@ -167,11 +168,17 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 		rn.log.Warn("could not read the agent's MCP servers from the gateway", "agent", a.ID, "error", err)
 	}
 	if a.Kind == store.KindWorkspace {
-		if b.Workspace, err = rn.workspaceInfo(ctx, a); err != nil {
-			return protocol.Bootstrap{}, err
+		var werr error
+		if b.Workspace, werr = rn.workspaceInfo(ctx, a); werr != nil {
+			return protocol.Bootstrap{}, werr
 		}
 	}
-	b.Version = version(b, a.GatewayKeyID)
+	// Without the catalog, the bootstrap lacks the MCP servers and what the
+	// model reads. With no version, a task does not make the runtime swap a
+	// whole bootstrap for it, and the next whole one replaces it.
+	if err == nil {
+		b.Version = version(b, a.GatewayKeyID)
+	}
 	return b, nil
 }
 
@@ -375,10 +382,6 @@ func (rn *Runner) events(w http.ResponseWriter, r *http.Request, a store.Agent) 
 
 // notRunning answers a report for a task the runtime does not run.
 func notRunning(w http.ResponseWriter, t store.Task) {
-	if t.Finished() {
-		writeError(w, http.StatusConflict, "task_finished", "this task has ended: "+t.State)
-		return
-	}
 	writeError(w, http.StatusConflict, "task_finished", "this task is not running: "+t.State)
 }
 

@@ -187,8 +187,7 @@ type rangeArgs struct {
 // valuesURL is the values of rng. The range is a path segment, so every
 // character with a meaning there is escaped, colons too.
 func (a *Adapter) valuesURL(id, rng, suffix string, q url.Values) string {
-	return a.API + "/" + id + "/values/" +
-		strings.ReplaceAll(url.PathEscape(rng), ":", "%3A") + suffix + "?" + q.Encode()
+	return web.WithQuery(a.API+"/"+id+"/values/"+strings.ReplaceAll(url.PathEscape(rng), ":", "%3A")+suffix, q)
 }
 
 type tabView struct {

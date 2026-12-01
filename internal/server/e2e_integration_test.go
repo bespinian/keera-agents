@@ -484,7 +484,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 	for _, want := range []string{
 		`keera_agents_deliveries_total{source="chat",outcome="ok"} 1`,
-		`keera_agents_tool_calls_total{kind="board",outcome="ok"} 1`,
+		`keera_agents_tool_call_duration_seconds_count{kind="board",outcome="ok"} 1`,
 		`keera_agents_webhooks_total{kind="fakechat",outcome="unverified"} 1`,
 		`keera_agents_webhooks_total{kind="fakechat",outcome="accepted"} 2`,
 		`keera_agents_machine_starts_total{kind="agent",outcome="ok"} 1`,

@@ -295,7 +295,7 @@ func (a *Adapter) Issues(ctx context.Context, conn connectors.Connection, path, 
 	for _, st := range states {
 		q := url.Values{"state": {st}, "per_page": {"50"}, "order_by": {"updated_at"}, "sort": {"desc"}}
 		var more []issue
-		if err := a.call(ctx, s, http.MethodGet, project(path)+kindOf(changes)+"?"+q.Encode(), nil, &more); err != nil {
+		if err := a.call(ctx, s, http.MethodGet, web.WithQuery(project(path)+kindOf(changes), q), nil, &more); err != nil {
 			return nil, err
 		}
 		list = append(list, more...)
@@ -329,7 +329,7 @@ func (a *Adapter) Issue(ctx context.Context, conn connectors.Connection, path st
 	}
 	// The newest, so a long thread keeps its end; shown oldest first.
 	q := url.Values{"sort": {"desc"}, "order_by": {"created_at"}, "per_page": {strconv.Itoa(maxComments)}}
-	if err := a.call(ctx, s, http.MethodGet, base+"/notes?"+q.Encode(), nil, &notes); err != nil {
+	if err := a.call(ctx, s, http.MethodGet, web.WithQuery(base+"/notes", q), nil, &notes); err != nil {
 		return connectors.Issue{}, err
 	}
 	slices.Reverse(notes)

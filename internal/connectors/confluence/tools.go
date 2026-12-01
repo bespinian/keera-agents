@@ -137,7 +137,7 @@ func (a *Adapter) search(ctx context.Context, s atlassian.Site, target string, i
 		} `json:"results"`
 		TotalSize int `json:"totalSize"`
 	}
-	if err := a.call(ctx, s, http.MethodGet, "/search?"+q.Encode(), nil, &res); err != nil {
+	if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/search", q), nil, &res); err != nil {
 		return nil, err
 	}
 	out := []Hit{}
@@ -219,7 +219,7 @@ func (a *Adapter) listSpaces(ctx context.Context, s atlassian.Site, target strin
 		Results []space `json:"results"`
 	}
 	q := url.Values{"limit": {strconv.Itoa(apitool.Limit(in.Limit, 25, 100))}}
-	if err := a.call(ctx, s, http.MethodGet, "/space?"+q.Encode(), nil, &res); err != nil {
+	if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/space", q), nil, &res); err != nil {
 		return nil, err
 	}
 	out := []Space{}

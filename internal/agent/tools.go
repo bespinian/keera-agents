@@ -25,7 +25,8 @@ type tool struct {
 	see func(ctx context.Context, args json.RawMessage) (string, []string, error)
 }
 
-// toolbox is the tools of one task, in the order the model sees them.
+// toolbox is the tools of one task, or of a workspace, in the order the
+// model sees them.
 type toolbox struct {
 	log   *slog.Logger
 	order []string

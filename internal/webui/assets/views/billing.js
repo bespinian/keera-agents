@@ -44,8 +44,10 @@ export function machineTime(n) {
 }
 
 /** gatewayBilling links to Billing in Keera Gateway, where the bill is and
- *  the credit is paid. */
+ *  the credit is paid, or is null when the panel does not know where the
+ *  gateway is. */
 export function gatewayBilling(me, label, style = {}) {
+  if (!me.gateway_url) return null;
   return h(
     "a",
     { class: "btn btn-sm", style, href: `${me.gateway_url}/billing`, target: "_blank", rel: "noopener" },

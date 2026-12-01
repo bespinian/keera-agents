@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +30,8 @@ import (
 type stubGateway struct {
 	mu     sync.Mutex
 	minted []gateway.KeyRequest
+	// noCatalog makes the catalog fail, as when the gateway is down.
+	noCatalog atomic.Bool
 }
 
 func (g *stubGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +46,10 @@ func (g *stubGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": fmt.Sprintf("key_%d", n), "key": fmt.Sprintf("sk-%d", n)})
 	case "/control/v1/service/catalog":
+		if g.noCatalog.Load() {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(gateway.Catalog{MCPServers: []gateway.MCPRef{{Alias: "docs"}}})
 	case "/control/v1/service/users":
 		_ = json.NewEncoder(w).Encode(gateway.User{ID: r.URL.Query().Get("id"), Email: "ada@example.ch"})
@@ -296,6 +303,20 @@ func TestBootstrapGivesTheAgentItsSettingsAndKey(t *testing.T) {
 	}
 	if len(none.Gateway.MCP) != 0 || none.Version == b.Version {
 		t.Errorf("MCP = %+v, version %q, was %q", none.Gateway.MCP, none.Version, b.Version)
+	}
+	// Without the catalog, neither the bootstrap nor a task has a version, so
+	// a task does not swap a whole bootstrap for one without MCP servers.
+	tr.gw.noCatalog.Store(true)
+	var partial protocol.Bootstrap
+	if code := tr.do(t, "GET", protocol.BootstrapPath, token, nil, &partial); code != http.StatusOK {
+		t.Fatalf("bootstrap without the catalog = %d", code)
+	}
+	if partial.Version != "" {
+		t.Errorf("bootstrap without the catalog has version %q", partial.Version)
+	}
+	// The task still running is handed back, read afresh.
+	if pt, code := tr.claim(t, token); code != http.StatusOK || pt.Version != "" {
+		t.Errorf("task without the catalog: version %q (%d)", pt.Version, code)
 	}
 }
 

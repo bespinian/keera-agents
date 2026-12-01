@@ -377,7 +377,7 @@ func (a *Adapter) query(ctx context.Context, conn connectors.Connection, _ strin
 		Done      bool              `json:"done"`
 		Records   []json.RawMessage `json:"records"`
 	}
-	err := a.call(ctx, conn, http.MethodGet, "/query?"+url.Values{"q": {in.SOQL}}.Encode(), nil, &r)
+	err := a.call(ctx, conn, http.MethodGet, web.WithQuery("/query", url.Values{"q": {in.SOQL}}), nil, &r)
 	if errors.Is(err, web.ErrTooLarge) {
 		return nil, errors.New("the answer is too large; select fewer fields or add a smaller LIMIT")
 	}
@@ -430,7 +430,7 @@ func (a *Adapter) search(ctx context.Context, conn connectors.Connection, _ stri
 	var r struct {
 		SearchRecords []map[string]any `json:"searchRecords"`
 	}
-	if err := a.call(ctx, conn, http.MethodGet, "/search?"+url.Values{"q": {q}}.Encode(), nil, &r); err != nil {
+	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery("/search", url.Values{"q": {q}}), nil, &r); err != nil {
 		return nil, err
 	}
 	out := []Found{}
@@ -463,7 +463,7 @@ func (a *Adapter) get(ctx context.Context, conn connectors.Connection, _ string,
 		fields = append(fields, f)
 	}
 	if len(fields) > 0 {
-		path += "?" + url.Values{"fields": {strings.Join(fields, ",")}}.Encode()
+		path = web.WithQuery(path, url.Values{"fields": {strings.Join(fields, ",")}})
 	}
 	var rec map[string]any
 	if err := a.call(ctx, conn, http.MethodGet, path, nil, &rec); err != nil {
