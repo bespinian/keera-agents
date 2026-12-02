@@ -761,10 +761,12 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 	apiMode := in.Mode == store.ModeRead || in.Mode == store.ModeWrite
 	// "*" is every chat a bot is in, or all an API connector reaches.
 	anyAllowed := in.Mode == store.ModeChat || apiMode && (desc.AnyTarget || desc.TargetLabel == "")
-	// An API kind with nothing to narrow to reaches everything.
-	if desc.API && desc.TargetLabel == "" {
+	// An API kind with nothing to narrow to reaches everything, and an app
+	// has no conversations to name: the agent answers in all of them.
+	if desc.API && desc.TargetLabel == "" || desc.App {
 		in.Target = connectors.AnyTarget
 	}
+	modes := modesOf(desc)
 	switch {
 	case !slices.Contains([]string{
 		store.ModeChat, store.ModeWatch, store.ModeFiles, store.ModeRepo, store.ModeRead, store.ModeWrite,
@@ -773,23 +775,20 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 	case a.Kind == store.KindWorkspace && (in.Mode == store.ModeChat || in.Mode == store.ModeWatch):
 		// Both give work, and a workspace takes none.
 		return badRequest("a workspace takes no tasks, so it connects with files, repo, read or write")
+	case len(modes) == 0:
+		return badRequest(cmp.Or(desc.Label, c.Kind) + " connects to no agent")
+	case !slices.Contains(modes, in.Mode):
+		return badRequest(desc.Label + " takes the mode " + orList(modes))
 	case in.Target == "":
 		return badRequest("name the " + strings.ToLower(desc.TargetLabel))
-	case in.Mode == store.ModeChat && !desc.Chat:
-		return badRequest(desc.Label + " is not a chat")
-	case (in.Mode == store.ModeWatch || in.Mode == store.ModeFiles) && !desc.Files:
-		return badRequest(desc.Label + " holds no files")
-	case (in.Mode == store.ModeRepo) != desc.Code:
-		return badRequest(desc.Label + " takes the mode repo, and only it does")
-	case apiMode != desc.API:
-		return badRequest(desc.Label + " takes the mode read or write, and only it does")
 	case in.Target == store.AnyConversation && !anyAllowed:
 		return badRequest("name the " + strings.ToLower(cmp.Or(desc.TargetLabel, "target")) + "; * is not allowed here")
 	}
 	// All agents answer through the same bot, so people cannot tell whose
 	// agent picks up a message. A member may not join a conversation where
 	// another person's agent already listens; an administrator decides that.
-	if in.Mode == store.ModeChat && !p.CanAdmin() {
+	// In an app, each agent is its own model, so people can tell.
+	if in.Mode == store.ModeChat && !desc.App && !p.CanAdmin() {
 		holders, err := s.st.ChatHolders(r.Context(), c.ID, in.Target)
 		if err != nil {
 			return err
@@ -835,6 +834,33 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 		"agent": a.Name, "connection": c.Name, "target": b.Target, "mode": b.Mode,
 	})
 	return writeJSON(w, http.StatusCreated, b)
+}
+
+// modesOf are the modes a kind's connector takes.
+func modesOf(d connectors.Descriptor) []string {
+	var modes []string
+	// An app, such as Open WebUI, is a chat too.
+	if d.Chat || d.App {
+		modes = append(modes, store.ModeChat)
+	}
+	if d.Files {
+		modes = append(modes, store.ModeWatch, store.ModeFiles)
+	}
+	if d.Code {
+		modes = append(modes, store.ModeRepo)
+	}
+	if d.API {
+		modes = append(modes, store.ModeRead, store.ModeWrite)
+	}
+	return modes
+}
+
+// orList names the items as "a, b or c".
+func orList(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
 }
 
 // mayNameMailbox stops a member from binding someone else's mailbox or

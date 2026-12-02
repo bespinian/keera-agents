@@ -145,9 +145,9 @@ type Descriptor struct {
 	// administrator may name someone other than themselves.
 	Mailbox bool `json:"mailbox,omitempty"`
 	// App is a kind whose app calls Keera Agents, such as Open WebUI, where
-	// people talk to their agents. It needs no binding: people see the
-	// agents they may give work to. The panel shows the address to give
-	// the app, which Setup names {url}.
+	// people talk to agents: those connected to it in the mode chat, which
+	// they may give work to. The panel shows the address to give the app,
+	// which Setup names {url}.
 	App bool `json:"app,omitempty"`
 	// SignIn is set for a kind whose connectors may let each person sign
 	// in with their own account. Register sets it from the PerUser

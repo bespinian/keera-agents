@@ -31,8 +31,8 @@ export async function bindingsTab(ctx, agent) {
     api.connectionKinds().catch(() => ({ data: [] })),
   ]);
   const kinds = kindsRes.data || [];
-  // Only connectors it can use: a workspace has no use for a chat, and an
-  // app such as Open WebUI needs no binding.
+  // Only connectors it can use: a workspace has no use for a chat or an
+  // app such as Open WebUI.
   const connections = (conns.data || []).filter((c) => {
     const kind = kinds.find((k) => k.kind === c.kind);
     if (!kind) return agent.kind !== "workspace";
@@ -93,8 +93,7 @@ export async function bindingsTab(ctx, agent) {
           label: "Mode",
           shrink: true,
           sortKey: (b) => b.mode,
-          cell: (b) =>
-            pill((MODES[b.mode] || [b.mode])[0], b.mode === "chat" ? "accent" : b.mode === "write" ? "warn" : ""),
+          cell: modePill,
         },
         {
           label: "Task",
@@ -104,8 +103,10 @@ export async function bindingsTab(ctx, agent) {
               : h(
                   "span",
                   { class: "faint" },
-                  b.mode === "chat" && b.target === "*"
-                    ? "Answers wherever it is asked, but cannot post on its own."
+                  isApp(b, kinds)
+                    ? `Answers the people who may give it work, in ${kindLabel(b.kind, kinds)}.`
+                    : b.mode === "chat" && b.target === "*"
+                      ? "Answers wherever it is asked, but cannot post on its own."
                     : (MODES[b.mode] || ["", ""])[1],
                 ),
         },
@@ -129,9 +130,11 @@ export async function bindingsTab(ctx, agent) {
                     confirm({
                       title: `Remove ${b.label || targetText(b, kinds)}?`,
                       body:
-                        b.mode === "chat"
-                          ? `${agent.name} stops answering there. Schedules that reply there keep their results in Tasks.`
-                          : b.mode === "repo"
+                        isApp(b, kinds)
+                          ? `${agent.name} no longer shows in ${b.connection_name}. Its tasks stay in Tasks.`
+                          : b.mode === "chat"
+                            ? `${agent.name} stops answering there. Schedules that reply there keep their results in Tasks.`
+                            : b.mode === "repo"
                             ? `${agent.name} can no longer clone or push to it. Its branches and pull requests stay.`
                             : b.mode === "read" || b.mode === "write"
                               ? `${agent.name} loses the tools of this connector. What it changed there stays.`
@@ -164,7 +167,21 @@ const NO_SHELL =
   "This agent has no shell, so it cannot clone repositories, only work with their issues and pull requests. " +
   "Turn on Shell in its settings.";
 
+/** modePill names a binding's mode: those that bring work stand out, and
+ *  write warns. */
+export function modePill(b) {
+  const tone = b.mode === "chat" ? "accent" : b.mode === "write" ? "warn" : "";
+  return pill((MODES[b.mode] || [b.mode])[0], tone);
+}
+
+/** isApp is true for a binding to an app that calls Keera Agents, such as
+ *  Open WebUI: the agent answers there, in the mode chat. */
+function isApp(b, kinds) {
+  return !!(kinds.find((k) => k.kind === b.kind) || {}).app;
+}
+
 export function targetText(b, kinds) {
+  if (isApp(b, kinds)) return `Every chat in ${kindLabel(b.kind, kinds)}`;
   if (b.target !== "*") return b.target;
   return b.mode === "chat" ? "Every chat the bot is in" : `All of ${kindLabel(b.kind, kinds)}`;
 }
@@ -175,13 +192,13 @@ function lacksShell(agent) {
   return agent.kind !== "workspace" && !(agent.builtins || []).includes("shell");
 }
 
-/** modesFor lists what an agent can do with a kind's connector. A
- *  workspace takes no tasks, so it neither answers chats nor watches
- *  folders. */
+/** modesFor lists what an agent can do with a kind's connector. An app,
+ *  such as Open WebUI, is a chat too. A workspace takes no tasks, so it
+ *  neither answers chats nor watches folders. */
 export function modesFor(kind, workspace = false) {
   if (!kind) return [];
   return [
-    ...(kind.chat && !workspace ? ["chat"] : []),
+    ...((kind.chat || kind.app) && !workspace ? ["chat"] : []),
     ...(kind.files ? (workspace ? ["files"] : ["watch", "files"]) : []),
     ...(kind.code ? ["repo"] : []),
     ...(kind.api ? ["read", "write"] : []),
@@ -246,8 +263,9 @@ function addBinding(ctx, agent, connections, kinds) {
       modes.map((m) => h("option", { value: m, selected: m === keep }, `${MODES[m][0]}: ${MODES[m][1]}`)),
     );
     targetLabel.textContent = kind.target_label || (kind.code ? "Repository" : kind.files ? "Folder" : "Conversation");
-    // An API kind with nothing to narrow to reaches all it can.
-    targetField.hidden = !!kind.api && !kind.target_label;
+    // An API kind with nothing to narrow to reaches all it can, and an app
+    // has nothing to narrow to.
+    targetField.hidden = (!!kind.api && !kind.target_label) || !!kind.app;
     browse.hidden = !kind.files && !kind.channels;
     replace(browse, icon(kind.channels ? icons.chat : icons.folder), "Browse");
     browser.hidden = true;

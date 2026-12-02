@@ -572,7 +572,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("a Keera Chat answer was posted to a chat service: %v", chat.messages())
 	}
 
-	testOpenWebUI(t, ta, "Scout")
+	testOpenWebUI(t, ta, a.ID, "Scout")
 
 	// A message may carry images and files, or be only those. The runtime
 	// gets them with the task; the panel names them.
@@ -693,8 +693,9 @@ func TestEndToEnd(t *testing.T) {
 
 // testOpenWebUI talks to an agent through an Open WebUI connector: the app's
 // key, and the person it names in a header. The connector's address is the
-// app's URL; the person's access is checked as for a chat message.
-func testOpenWebUI(t *testing.T, ta *testApp, agent string) {
+// app's URL. The app shows the agents connected to it, and the person's
+// access is checked as for a chat message.
+func testOpenWebUI(t *testing.T, ta *testApp, agentID, agent string) {
 	t.Helper()
 	connectors.Register(openwebui.New(connectors.Options{}))
 	ctx, cancel := context.WithTimeout(ta.ctx, 30*time.Second)
@@ -756,7 +757,25 @@ func testOpenWebUI(t *testing.T, ta *testApp, agent string) {
 		t.Errorf("an unknown connector: %d", res.StatusCode)
 	}
 
+	// An agent shows in the app once it is connected to it.
 	code, body := send("GET", "/models", key, ada, "")
+	if code != 200 || strings.Contains(body, `"id":"`+agent+`"`) {
+		t.Fatalf("Ada's models before the agent is connected: %d %s", code, body)
+	}
+	first := `{"model":"` + agent + `","stream":false,"messages":[{"role":"user","content":"hi"}]}`
+	if code, body := send("POST", "/chat/completions", key, ada, first); code != http.StatusNotFound {
+		t.Fatalf("an agent not connected: %d %s", code, body)
+	}
+	bind := "/api/v1/agents/" + agentID + "/bindings"
+	if code := ta.call("POST", bind, map[string]any{"connection_id": conn.ID, "mode": "read"}, nil); code != http.StatusBadRequest {
+		t.Errorf("Open WebUI in the mode read: %d", code)
+	}
+	var b store.Binding
+	if code := ta.call("POST", bind, map[string]any{"connection_id": conn.ID, "mode": "chat"}, &b); code != http.StatusCreated ||
+		b.Target != "*" {
+		t.Fatalf("connect the agent: %d %+v", code, b)
+	}
+	code, body = send("GET", "/models", key, ada, "")
 	if code != 200 || !strings.Contains(body, `"id":"`+agent+`"`) {
 		t.Fatalf("Ada's models: %d %s", code, body)
 	}

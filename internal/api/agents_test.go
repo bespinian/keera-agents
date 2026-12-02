@@ -30,6 +30,25 @@ func TestHeldByOther(t *testing.T) {
 	}
 }
 
+// A kind takes the modes of what it is, and says which when asked for
+// another.
+func TestModesOf(t *testing.T) {
+	for _, c := range []struct {
+		desc connectors.Descriptor
+		want string
+	}{
+		{connectors.Descriptor{Chat: true, Files: true}, "chat, watch or files"},
+		{connectors.Descriptor{Code: true}, "repo"},
+		{connectors.Descriptor{API: true}, "read or write"},
+		{connectors.Descriptor{App: true}, "chat"},
+		{connectors.Descriptor{}, ""},
+	} {
+		if got := orList(modesOf(c.desc)); got != c.want {
+			t.Errorf("modes of %+v = %q, want %q", c.desc, got, c.want)
+		}
+	}
+}
+
 func TestMayNameMailbox(t *testing.T) {
 	mail := connectors.Descriptor{Mailbox: true}
 	shared := store.Connection{}

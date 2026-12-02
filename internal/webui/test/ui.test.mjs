@@ -109,8 +109,10 @@ test("a binding offers the modes its kind supports", () => {
   assert.deepEqual(modesFor({ chat: false, files: true }), ["watch", "files"]);
   assert.deepEqual(modesFor({ code: true }), ["repo"]);
   assert.deepEqual(modesFor({ api: true }), ["read", "write"]);
+  assert.deepEqual(modesFor({ app: true }), ["chat"]);
   assert.deepEqual(modesFor(null), []);
   // A workspace takes no tasks, so it neither answers chats nor watches.
+  assert.deepEqual(modesFor({ app: true }, true), []);
   assert.deepEqual(modesFor({ chat: true, files: true, code: true }, true), [
     "files",
     "repo",

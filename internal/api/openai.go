@@ -21,8 +21,9 @@ import (
 // People talk to their agents in Open WebUI, which calls Keera Agents as it
 // calls any server of OpenAI's chat API, at an Open WebUI connector's
 // address. The connector's key proves the request is from that app, and the
-// app names the person in a header, as Slack names who wrote. Each agent the
-// person may give work to is a model there, named as the agent. A message is
+// app names the person in a header, as Slack names who wrote. Each agent
+// connected to the connector, in the mode chat, is a model there, named as
+// the agent, for the people who may give it work. A message is
 // a chat task, as from Keera Chat, and the answer streams back while the
 // agent works: its steps as reasoning, then the answer.
 //
@@ -103,12 +104,27 @@ func (s *Server) withConnector(next handler) http.Handler {
 	})
 }
 
-// openAIModels lists the agents the caller may give work to, as models.
+// appBindings connect agents to the connector the request came through.
+// withConnector checked that it is an Open WebUI one, which takes only
+// the mode chat.
+func (s *Server) appBindings(r *http.Request) ([]store.Binding, error) {
+	return s.st.ConnectionBindings(r.Context(), r.PathValue("id"))
+}
+
+// openAIModels lists the agents connected to the connector that the caller
+// may give work to, as models.
 func (s *Server) openAIModels(w http.ResponseWriter, r *http.Request, p Principal) error {
 	agents, err := s.givableAgents(r.Context(), p)
 	if err != nil {
 		return err
 	}
+	bs, err := s.appBindings(r)
+	if err != nil {
+		return err
+	}
+	agents = slices.DeleteFunc(agents, func(a store.Agent) bool {
+		return !slices.ContainsFunc(bs, func(b store.Binding) bool { return b.AgentID == a.ID })
+	})
 	type model struct {
 		ID          string `json:"id"`
 		Object      string `json:"object"`
@@ -238,20 +254,21 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request, p Principal)
 	})
 }
 
-// agentNamed finds the agent a model names, by name or id, if the caller
-// may give it work now.
+// agentNamed finds the agent a model names, by name or id, if it is
+// connected to the connector and the caller may give it work now. One that
+// is not connected is not there, as in the list of models.
 func (s *Server) agentNamed(r *http.Request, p Principal, model string) (store.Agent, error) {
-	agents, err := s.st.Agents(r.Context(), p.OrgID)
+	bs, err := s.appBindings(r)
 	if err != nil {
 		return store.Agent{}, err
 	}
-	i := slices.IndexFunc(agents, func(a store.Agent) bool {
-		return a.ID == model || strings.EqualFold(a.Name, model)
+	i := slices.IndexFunc(bs, func(b store.Binding) bool {
+		return b.AgentID == model || strings.EqualFold(b.AgentName, model)
 	})
 	if i < 0 {
 		return store.Agent{}, refuse(http.StatusNotFound, "model_not_found", "there is no agent "+model)
 	}
-	return s.givableAgent(r, p, agents[i].ID)
+	return s.givableAgent(r, p, bs[i].AgentID)
 }
 
 // chatHistory is the chat before the message, as the agent reads it: the

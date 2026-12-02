@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/connectors/openwebui"
 	"github.com/bespinian/keera-agents/internal/id"
 	"github.com/bespinian/keera-agents/internal/store"
 )
@@ -609,6 +610,21 @@ func TestOwnersAndAdmins(t *testing.T) {
 		bind["target"] = "support"
 		must(t, bob, "POST", helper+"/bindings", bind, http.StatusCreated, &b)
 		must(t, bob, "DELETE", "/api/v1/bindings/"+b.ID, nil, http.StatusNoContent, nil)
+
+		// In Open WebUI each agent is its own model, so anyone's agent may
+		// join where Ada's answers.
+		connectors.Register(openwebui.New(connectors.Options{}))
+		var app struct {
+			ID string `json:"id"`
+		}
+		must(t, ada, "POST", "/api/v1/connections", map[string]any{
+			"kind": "openwebui", "name": "Open WebUI",
+			"secrets": map[string]string{"key": strings.Repeat("k", openwebui.MinKeyLength)},
+		}, http.StatusCreated, &app)
+		inApp := map[string]string{"connection_id": app.ID, "mode": "chat"}
+		must(t, ada, "POST", "/api/v1/agents/"+f.adaAgent+"/bindings", inApp, http.StatusCreated, nil)
+		must(t, bob, "POST", helper+"/bindings", inApp, http.StatusCreated, nil)
+		must(t, ada, "DELETE", "/api/v1/connections/"+app.ID, nil, http.StatusNoContent, nil)
 
 		var sc struct {
 			ID          string `json:"id"`

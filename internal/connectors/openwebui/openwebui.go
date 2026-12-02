@@ -27,7 +27,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "Open WebUI",
 		Vendor:   "Open WebUI",
 		Category: "Chat",
-		Summary:  "People talk to their agents in Open WebUI, each agent a model there.",
+		Summary:  "People talk to agents in Open WebUI, each agent connected to it a model there.",
 		App:      true,
 		Fields: []connectors.Field{
 			{
@@ -45,7 +45,9 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"4. Under **Settings** › **Interface**, choose a model of Keera Gateway as the **Task model**: " +
 			"agents do not write titles, tags or follow-ups.\n" +
 			"5. Let people sign in to Open WebUI only with your company's sign-in, or only with accounts " +
-			"you create. Keera trusts the email address Open WebUI sends.",
+			"you create. Keera trusts the email address Open WebUI sends.\n" +
+			"6. On each agent's **Connectors** tab, add this connector in the mode **Chat**. " +
+			"The agent then shows in Open WebUI to the people who may give it work.",
 	}
 }
 

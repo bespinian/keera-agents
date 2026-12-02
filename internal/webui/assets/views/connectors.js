@@ -40,8 +40,8 @@ import {
   fold,
 } from "../ui.js";
 import { render } from "../markdown.js";
-import { kindLabel, gives, MODES, machinePath, connectorPath } from "../common.js";
-import { targetText } from "./bindings.js";
+import { kindLabel, gives, machinePath, connectorPath } from "../common.js";
+import { targetText, modePill } from "./bindings.js";
 
 const catalogue = "/connectors/catalogue";
 
@@ -311,8 +311,7 @@ export async function connectorView(ctx) {
           label: "Mode",
           shrink: true,
           sortKey: (b) => b.mode,
-          cell: (b) =>
-            pill((MODES[b.mode] || [b.mode])[0], b.mode === "chat" ? "accent" : b.mode === "write" ? "warn" : ""),
+          cell: modePill,
         },
         {
           label: "Added",
