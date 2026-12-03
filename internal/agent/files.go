@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+
+	"github.com/bespinian/keera-agents/internal/protocol"
 )
 
 // The files and memory builtins work through an os.Root, which refuses any
@@ -525,4 +527,50 @@ func (w *workspace) search(_ context.Context, args json.RawMessage) (string, err
 		return "no matches", nil
 	}
 	return b.String(), nil
+}
+
+// withFiles puts in a tool call's arguments the files its argument named
+// lists by their paths in the workspace, which the control plane cannot
+// reach: each path becomes a protocol.FileData.
+func (w *workspace) withFiles(args json.RawMessage, name string) (json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(args, &m); err != nil {
+		return nil, fmt.Errorf("the arguments do not fit the tool's schema: %v", err)
+	}
+	raw, ok := m[name]
+	if !ok || string(raw) == "null" {
+		return args, nil
+	}
+	var paths []string
+	if err := json.Unmarshal(raw, &paths); err != nil {
+		return nil, fmt.Errorf("%s is a list of paths of files in your workspace", name)
+	}
+	if w == nil && len(paths) > 0 {
+		return nil, fmt.Errorf("%s needs a workspace, which this runtime has not", name)
+	}
+	if len(paths) > protocol.MaxToolFiles {
+		return nil, fmt.Errorf("give at most %d files in %s", protocol.MaxToolFiles, name)
+	}
+	files := make([]protocol.FileData, 0, len(paths))
+	total := 0
+	for _, p := range paths {
+		rel, err := w.rel(p)
+		if err != nil {
+			return nil, err
+		}
+		data, size, err := w.readFile(rel, protocol.MaxToolFileBytes+1)
+		if err != nil {
+			return nil, err
+		}
+		if total += int(size); total > protocol.MaxToolFileBytes {
+			return nil, fmt.Errorf("the files in %s are larger than %d MiB in all", name, protocol.MaxToolFileBytes>>20)
+		}
+		files = append(files, protocol.FileData{Name: filepath.Base(rel), Data: data})
+	}
+	b, err := json.Marshal(files)
+	if err != nil {
+		return nil, err
+	}
+	m[name] = b
+	return json.Marshal(m)
 }

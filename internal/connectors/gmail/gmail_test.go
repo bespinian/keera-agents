@@ -88,6 +88,22 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 			_ = json.NewEncoder(w).Encode(m2)
 		case "m3":
 			_ = json.NewEncoder(w).Encode(m3)
+		case "m4":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "m4", "threadId": "t4",
+				"payload": map[string]any{
+					"mimeType": "multipart/mixed",
+					"headers": []map[string]string{
+						{"name": "From", "value": "Bob <bob@example.com>"},
+						{"name": "Subject", "value": "Invoice 7"},
+						{"name": "Date", "value": "Tue, 3 Nov 2026 09:00:00 +0100"},
+					},
+					"parts": []map[string]any{
+						{"mimeType": "text/plain", "body": map[string]any{"data": b64("Please pay.")}},
+						{"partId": "1", "mimeType": "application/pdf", "filename": "invoice 7.pdf", "body": map[string]any{"size": 4, "data": b64("%PDF")}},
+					},
+				},
+			})
 		default:
 			workspacetest.Error(w, http.StatusNotFound, "Requested entity was not found.")
 		}
@@ -330,5 +346,57 @@ func TestPerUser(t *testing.T) {
 	}
 	if err := a.CheckClient(context.Background(), f.UserConn(connectors.Gmail, "")); err != nil {
 		t.Errorf("Check of the OAuth client = %v", err)
+	}
+}
+
+// A message carries files from the agent's workspace, a reply brings in
+// others, and a forward keeps the original's attachments.
+func TestAttachAndForward(t *testing.T) {
+	f, a, posted := setup(t)
+	box := "ada@acme.com"
+	_, err := call(t, a, shared(f), box, "send_message",
+		`{"to":["bob@example.com"],"subject":"Offer","body":"Attached.","attachments":[{"name":"Offer Zürich.pdf","data":"JVBERi0="}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := sentMessage(t, (*posted)[0])
+	for _, want := range []string{
+		"Content-Type: multipart/mixed; boundary=", "Attached.",
+		"Content-Type: application/pdf; name*=utf-8''Offer%20Z%C3%BCrich.pdf",
+		"Content-Disposition: attachment; filename*=utf-8''Offer%20Z%C3%BCrich.pdf", "JVBERi0=",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message lacks %q:\n%s", want, msg)
+		}
+	}
+	if _, err := call(t, a, shared(f), box, "send_message",
+		`{"to":["bob@example.com"],"subject":"x","body":"y","attachments":[{"name":"../x","data":""}]}`); err == nil {
+		t.Error("a name with a slash passed")
+	}
+
+	if _, err := call(t, a, shared(f), box, "reply", `{"id":"m1","body":"Adding Eve.","cc":["eve@example.com","bob@example.com"]}`); err != nil {
+		t.Fatal(err)
+	}
+	msg = sentMessage(t, (*posted)[1])
+	if !strings.Contains(msg, "Cc: <eve@example.com>\r\n") || strings.Count(msg, "bob@example.com") != 2 {
+		t.Errorf("reply with cc:\n%s", msg)
+	}
+
+	out, err := call(t, a, shared(f), box, "forward", `{"id":"m4","to":["accounts@acme.com"],"body":"For you."}`)
+	if err != nil || !strings.Contains(out, `"attachments":1`) {
+		t.Fatalf("forward = %s, %v", out, err)
+	}
+	msg = sentMessage(t, (*posted)[2])
+	for _, want := range []string{
+		"To: <accounts@acme.com>", "Subject: Fwd: Invoice 7", "For you.", "---------- Forwarded message ---------",
+		"From: Bob <bob@example.com>", "Please pay.", `filename="invoice 7.pdf"`, base64.StdEncoding.EncodeToString([]byte("%PDF")),
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("forward lacks %q:\n%s", want, msg)
+		}
+	}
+	// m1 has a video too large to send on.
+	if _, err := call(t, a, shared(f), box, "forward", `{"id":"m1","to":["accounts@acme.com"]}`); err == nil || !strings.Contains(err.Error(), "too large to forward") {
+		t.Errorf("a large forward: %v", err)
 	}
 }

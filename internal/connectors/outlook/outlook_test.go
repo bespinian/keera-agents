@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,10 +16,17 @@ import (
 
 const box = "ada@example.com"
 
+type logged struct {
+	call string
+	body map[string]any
+}
+
 type fake struct {
 	srv  *httptest.Server
 	last *http.Request
 	body map[string]any
+	// log is every request, as "METHOD path", with its body.
+	log []logged
 }
 
 func newFake(t *testing.T) (*fake, *Adapter) {
@@ -41,6 +49,7 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 			}
 			f.last, f.body = r, nil
 			_ = json.NewDecoder(r.Body).Decode(&f.body)
+			f.log = append(f.log, logged{r.Method + " " + strings.TrimPrefix(r.URL.Path, "/graph/users/"+box), f.body})
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(body))
 		}
@@ -70,6 +79,13 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		`{"error":{"code":"ErrorItemNotFound","message":"The specified object was not found in the store."}}`))
 	mux.HandleFunc("POST "+u+"/sendMail", reply(202, ``))
 	mux.HandleFunc("POST "+u+"/messages/m1/replyAll", reply(202, ``))
+	mux.HandleFunc("POST "+u+"/messages/m1/forward", reply(202, ``))
+	mux.HandleFunc("POST "+u+"/messages/m1/createReplyAll", reply(201,
+		`{"id":"d1","ccRecipients":[{"emailAddress":{"address":"cy@example.com"}}],"webLink":"https://outlook.example/d1"}`))
+	mux.HandleFunc("PATCH "+u+"/messages/d1", reply(200, `{}`))
+	mux.HandleFunc("POST "+u+"/messages/d1/attachments", reply(201, `{}`))
+	mux.HandleFunc("POST "+u+"/messages/d1/send", reply(202, ``))
+	mux.HandleFunc("POST "+u+"/messages", reply(201, `{"id":"d2","webLink":"https://outlook.example/d2"}`))
 	mux.HandleFunc("POST "+u+"/messages/m1/move", reply(201, `{"id":"m1-new"}`))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected %s %s", r.Method, r.URL)
@@ -232,7 +248,7 @@ func TestStaysInMailbox(t *testing.T) {
 		t.Error("any target passed")
 	}
 	for _, tool := range a.Tools() {
-		write := map[string]bool{"send_message": true, "reply": true, "move_message": true}[tool.Name]
+		write := map[string]bool{"send_message": true, "reply": true, "move_message": true, "forward": true, "create_draft": true}[tool.Name]
 		if tool.Write != write {
 			t.Errorf("%s: Write = %v", tool.Name, tool.Write)
 		}
@@ -312,5 +328,49 @@ func TestPerUser(t *testing.T) {
 	}
 	if _, err := a.Call(ctx, client, exchange.Me, "list_folders", nil); err == nil {
 		t.Error("a call for nobody passed")
+	}
+}
+
+// Mail carries files from the agent's workspace; a reply that brings in
+// others or files is drafted, added to and sent; a forward keeps the
+// original's attachments, which Graph adds itself.
+func TestAttachForwardAndDraft(t *testing.T) {
+	f, a := newFake(t)
+	call[map[string]any](t, a, box, "send_message",
+		`{"to":["bob@example.com"],"subject":"Offer","body":"Attached.","attachments":[{"name":"offer.pdf","data":"JVBERi0="}]}`)
+	at := f.body["message"].(map[string]any)["attachments"].([]any)[0].(map[string]any)
+	if at["name"] != "offer.pdf" || at["contentBytes"] != "JVBERi0=" || at["contentType"] != "application/pdf" ||
+		at["@odata.type"] != "#microsoft.graph.fileAttachment" {
+		t.Errorf("attachment = %v", at)
+	}
+
+	f.log = nil
+	call[map[string]any](t, a, box, "reply",
+		`{"id":"m1","body":"Adding Eve.","reply_all":true,"cc":["eve@example.com"],"attachments":[{"name":"notes.txt","data":"aGk="}]}`)
+	var calls []string
+	for _, l := range f.log {
+		calls = append(calls, l.call)
+	}
+	want := []string{"POST /messages/m1/createReplyAll", "PATCH /messages/d1", "POST /messages/d1/attachments", "POST /messages/d1/send"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("calls = %q", calls)
+	}
+	// Eve joins the reply all copies, not in their place.
+	if cc := f.log[1].body["ccRecipients"].([]any); len(cc) != 2 {
+		t.Errorf("cc = %v", cc)
+	}
+
+	call[map[string]any](t, a, box, "forward", `{"id":"m1","to":["accounts@acme.com"],"body":"For you."}`)
+	if f.body["comment"] != "For you." || f.body["message"].(map[string]any)["body"] != nil ||
+		len(f.body["message"].(map[string]any)["toRecipients"].([]any)) != 1 {
+		t.Errorf("forward sent %v", f.body)
+	}
+
+	d := call[map[string]any](t, a, box, "create_draft", `{"to":["bob@example.com"],"subject":"Draft","body":"Check me."}`)
+	if d["id"] != "d2" || f.last.Method != http.MethodPost || f.body["subject"] != "Draft" {
+		t.Errorf("draft = %v, sent %v", d, f.body)
+	}
+	if _, err := a.Call(context.Background(), conn("pw"), box, "create_draft", json.RawMessage(`{"body":"x"}`)); err == nil {
+		t.Error("a draft without a subject passed")
 	}
 }

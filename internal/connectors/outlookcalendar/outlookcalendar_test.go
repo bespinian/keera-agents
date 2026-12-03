@@ -47,6 +47,12 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 	mux.HandleFunc("GET "+u+"/calendar", reply(200, `{"id":"AAMkCal"}`))
 	mux.HandleFunc("GET /graph/users/bob@example.com/calendar", reply(403,
 		`{"error":{"code":"ErrorAccessDenied","message":"Access to OData is disabled."}}`))
+	mux.HandleFunc("POST "+u+"/calendar/getSchedule", reply(200, `{"value":[
+		{"scheduleId":"bob@example.com","scheduleItems":[
+			{"status":"busy","start":{"dateTime":"2026-11-05T10:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-05T11:00:00.0000000","timeZone":"UTC"}},
+			{"status":"free","start":{"dateTime":"2026-11-05T12:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-05T13:00:00.0000000","timeZone":"UTC"}}]},
+		{"scheduleId":"eve@other.com","error":{"message":"Not found.","responseCode":"ErrorMailRecipientNotFound"}}]}`))
+	mux.HandleFunc("POST "+u+"/events/e2/decline", reply(202, ``))
 	mux.HandleFunc("GET "+u+"/calendarView", func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Query().Get("$select"), "showAs") {
 			reply(200, `{"value":[
@@ -164,13 +170,29 @@ func TestGetEvent(t *testing.T) {
 
 // Free, cancelled and working-elsewhere events leave the time free.
 func TestFreeBusy(t *testing.T) {
-	_, a := newFake(t)
+	f, a := newFake(t)
 	out := call[map[string]any](t, a, "free_busy", `{"start":"2026-11-05","end":"2026-11-08"}`)
 	busy := out["busy"].([]Busy)
 	if len(busy) != 2 || busy[0] != (Busy{Start: "2026-11-05T09:00:00", End: "2026-11-05T09:15:00", Status: "busy"}) ||
 		busy[1].Status != "oof" || out["note"] != nil {
 		t.Errorf("free_busy = %+v", out)
 	}
+	// Others' times, to find a slot with them; one not found says so.
+	out = call[map[string]any](t, a, "free_busy", `{"start":"2026-11-05","end":"2026-11-05","people":["bob@example.com","eve@other.com"]}`)
+	people := out["people"].(map[string]any)
+	bob := people["bob@example.com"].(map[string]any)["busy"].([]Busy)
+	if len(bob) != 1 || bob[0].Start != "2026-11-05T10:00:00" || people["eve@other.com"].(map[string]string)["error"] != "Not found." {
+		t.Errorf("people = %+v", people)
+	}
+	if f.body["availabilityViewInterval"] != 30.0 || len(f.body["schedules"].([]any)) != 2 {
+		t.Errorf("getSchedule sent %v", f.body)
+	}
+
+	call[map[string]any](t, a, "respond", `{"id":"e2","response":"declined","comment":"Away"}`)
+	if f.last.URL.Path != "/graph/users/"+box+"/events/e2/decline" || f.body["comment"] != "Away" || f.body["sendResponse"] != true {
+		t.Errorf("respond sent %s %v", f.last.URL.Path, f.body)
+	}
+	fails(t, a, "respond", `{"id":"e2","response":"maybe"}`)
 }
 
 func TestCreateEvent(t *testing.T) {
@@ -256,7 +278,7 @@ func TestStaysInMailbox(t *testing.T) {
 		t.Error("any target passed")
 	}
 	for _, tool := range a.Tools() {
-		write := map[string]bool{"create_event": true, "update_event": true, "delete_event": true}[tool.Name]
+		write := map[string]bool{"create_event": true, "update_event": true, "delete_event": true, "respond": true}[tool.Name]
 		if tool.Write != write {
 			t.Errorf("%s: Write = %v", tool.Name, tool.Write)
 		}

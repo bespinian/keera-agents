@@ -24,7 +24,7 @@ func (fakeAPI) Tools() []connectors.Tool {
 	return []connectors.Tool{
 		{Name: "search", Description: "Search.", Parameters: json.RawMessage(
 			`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`)},
-		{Name: "create", Description: "Create.", Write: true},
+		{Name: "create", Description: "Create.", Write: true, Files: "attachments"},
 	}
 }
 
@@ -57,6 +57,10 @@ func TestAPITools(t *testing.T) {
 		t.Errorf("read only: %v", got)
 	}
 	specs := apiTools([]store.Binding{read, write})
+	// A tool that takes files from the workspace says so to the runtime.
+	if len(specs) == 2 && (specs[1].Files != "attachments" || specs[0].Files != "") {
+		t.Errorf("files = %q, %q", specs[0].Files, specs[1].Files)
+	}
 	if len(specs) != 2 || specs[1].Name != "fakeapi_create" {
 		t.Fatalf("read and write: %+v", specs)
 	}

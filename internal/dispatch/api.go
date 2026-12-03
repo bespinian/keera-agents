@@ -51,7 +51,7 @@ func apiTools(bindings []store.Binding) []protocol.ToolSpec {
 			if err != nil {
 				continue
 			}
-			out = append(out, protocol.ToolSpec{Name: kind + "_" + t.Name, Description: t.Description, Parameters: params})
+			out = append(out, protocol.ToolSpec{Name: kind + "_" + t.Name, Description: t.Description, Parameters: params, Files: t.Files})
 		}
 	}
 	return out

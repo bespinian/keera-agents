@@ -2,6 +2,7 @@ package outlook
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
@@ -26,6 +27,11 @@ const (
 )
 
 func (a *Adapter) toolSet() apitool.Set {
+	recipients := `"to":{"type":"array","items":{"type":"string"},"description":"Email addresses."},
+				"cc":{"type":"array","items":{"type":"string"}},
+				"bcc":{"type":"array","items":{"type":"string"}}`
+	attachments := `"attachments":{"type":"array","items":{"type":"string"},"description":"Paths of files in your workspace to attach, ` +
+		`such as out/offer.pdf; up to 3 MiB in all."}`
 	return apitool.Set{
 		{
 			Name: "list_messages",
@@ -64,13 +70,12 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "send_message",
-			Description: "Send a new email from the mailbox. The body is sent as plain text.",
-			Parameters: apitool.Schema(`{"type":"object","required":["to","subject","body"],"properties":{
-				"to":{"type":"array","items":{"type":"string"},"description":"Email addresses."},
-				"cc":{"type":"array","items":{"type":"string"}},
+			Description: "Send a new email from the mailbox, as plain text, with files from your workspace attached if given.",
+			Parameters: apitool.Schema(`{"type":"object","required":["to","subject","body"],"properties":{` + recipients + `,
 				"subject":{"type":"string"},
-				"body":{"type":"string","description":"Plain text."}}}`),
+				"body":{"type":"string","description":"Plain text."},` + attachments + `}}`),
 			Write: true,
+			Files: "attachments",
 			Run:   exchange.Run(a.sendMessage),
 		},
 		{
@@ -79,9 +84,33 @@ func (a *Adapter) toolSet() apitool.Set {
 			Parameters: apitool.Schema(`{"type":"object","required":["id","body"],"properties":{
 				"id":{"type":"string","description":"The message's id."},
 				"body":{"type":"string"},
-				"reply_all":{"type":"boolean","description":"Reply to everyone on the message, not only its sender."}}}`),
+				"reply_all":{"type":"boolean","description":"Reply to everyone on the message, not only its sender."},
+				"cc":{"type":"array","items":{"type":"string"},"description":"Others to copy, such as a colleague to bring in."},` + attachments + `}}`),
 			Write: true,
+			Files: "attachments",
 			Run:   exchange.Run(a.reply),
+		},
+		{
+			Name:        "forward",
+			Description: "Forward a message, with its attachments, and a note above it.",
+			Parameters: apitool.Schema(`{"type":"object","required":["id","to"],"properties":{
+				"id":{"type":"string","description":"The message's id."},` + recipients + `,
+				"body":{"type":"string","description":"A note above the forwarded message, in plain text."}}}`),
+			Write: true,
+			Run:   exchange.Run(a.forward),
+		},
+		{
+			Name: "create_draft",
+			Description: "Save an email as a draft in the Drafts folder, for a person to check and send. " +
+				"Give reply_to to draft a reply to that message instead, to its sender, or to everyone with reply_all.",
+			Parameters: apitool.Schema(`{"type":"object","required":["body"],"properties":{` + recipients + `,
+				"subject":{"type":"string","description":"Needed unless it replies."},
+				"body":{"type":"string","description":"Plain text."},
+				"reply_to":{"type":"string","description":"The id of the message it answers."},
+				"reply_all":{"type":"boolean"},` + attachments + `}}`),
+			Write: true,
+			Files: "attachments",
+			Run:   exchange.Run(a.createDraft),
 		},
 		{
 			Name:        "move_message",
@@ -324,46 +353,135 @@ func (a *Adapter) readAttachment(ctx context.Context, app microsoft.App, box str
 	}, nil
 }
 
-func (a *Adapter) sendMessage(ctx context.Context, app microsoft.App, box string, in struct {
-	To      []string `json:"to"`
-	Cc      []string `json:"cc"`
-	Subject string   `json:"subject"`
-	Body    string   `json:"body"`
-},
-) (any, error) {
+// newMail is a message an agent writes.
+type newMail struct {
+	To          []string            `json:"to"`
+	Cc          []string            `json:"cc"`
+	Bcc         []string            `json:"bcc"`
+	Subject     string              `json:"subject"`
+	Body        string              `json:"body"`
+	Attachments []connectors.Upload `json:"attachments"`
+}
+
+// message is the mail as Graph takes it, without the fields not given.
+func (n newMail) message() (map[string]any, error) {
+	msg := map[string]any{"body": exchange.Body{ContentType: "Text", Content: n.Body}}
+	if n.Subject != "" {
+		msg["subject"] = n.Subject
+	}
+	for _, f := range []struct {
+		name, field string
+		list        []string
+	}{{"to", "toRecipients", n.To}, {"cc", "ccRecipients", n.Cc}, {"bcc", "bccRecipients", n.Bcc}} {
+		rs, err := exchange.Recipients(f.name, f.list)
+		if err != nil {
+			return nil, err
+		}
+		if len(rs) > 0 {
+			msg[f.field] = rs
+		}
+	}
+	files, err := fileAttachments(n.Attachments)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) > 0 {
+		msg["attachments"] = files
+	}
+	return msg, nil
+}
+
+// maxSend bounds a message's attachments in all: what Graph takes in the
+// one request that sends it.
+const maxSend = 3 << 20
+
+// fileAttachments are files as Graph attaches them.
+func fileAttachments(files []connectors.Upload) ([]map[string]any, error) {
+	out := []map[string]any{}
+	total := 0
+	for _, f := range files {
+		if strings.TrimSpace(f.Name) == "" || strings.ContainsAny(f.Name, "/\\\r\n") {
+			return nil, fmt.Errorf("%q is not a file's name", web.Short(f.Name, 80))
+		}
+		if total += len(f.Data); total > maxSend {
+			return nil, fmt.Errorf("the attachments are larger than %d MiB in all", maxSend>>20)
+		}
+		out = append(out, map[string]any{
+			"@odata.type": "#microsoft.graph.fileAttachment", "name": f.Name,
+			"contentType": connectors.UploadType(f.Name), "contentBytes": base64.StdEncoding.EncodeToString(f.Data),
+		})
+	}
+	return out, nil
+}
+
+func (a *Adapter) sendMessage(ctx context.Context, app microsoft.App, box string, in newMail) (any, error) {
 	if len(in.To) == 0 {
 		return nil, errors.New("give to, at least one address")
 	}
 	if err := apitool.Need("subject", in.Subject); err != nil {
 		return nil, err
 	}
-	to, err := exchange.Recipients("to", in.To)
+	msg, err := in.message()
 	if err != nil {
 		return nil, err
-	}
-	cc, err := exchange.Recipients("cc", in.Cc)
-	if err != nil {
-		return nil, err
-	}
-	msg := map[string]any{
-		"subject":      in.Subject,
-		"body":         exchange.Body{ContentType: "Text", Content: in.Body},
-		"toRecipients": to,
-	}
-	if len(cc) > 0 {
-		msg["ccRecipients"] = cc
 	}
 	req := map[string]any{"message": msg, "saveToSentItems": true}
 	if err := a.box.Call(ctx, app, box, http.MethodPost, "/sendMail", nil, req, nil); err != nil {
 		return nil, err
 	}
-	return map[string]any{"sent": true, "to": exchange.Names(to)}, nil
+	return map[string]any{"sent": true, "to": exchange.Names(msg["toRecipients"].([]exchange.Recipient))}, nil
+}
+
+// comment is text as Graph puts it into the HTML of a reply or forward,
+// above the quote: escaped, with its line breaks kept.
+func comment(text string) string {
+	return strings.ReplaceAll(html.EscapeString(text), "\n", "<br>\n")
+}
+
+// replyDraft drafts a reply to message mid, with Graph's own recipients and
+// quote, adds cc and files to it, and returns its id.
+func (a *Adapter) replyDraft(ctx context.Context, app microsoft.App, box, mid string, all bool, body string, cc []string, files []connectors.Upload) (message, error) {
+	action := "/createReply"
+	if all {
+		action = "/createReplyAll"
+	}
+	var d message
+	if err := a.box.Call(ctx, app, box, http.MethodPost, "/messages/"+mid+action, nil, map[string]string{"comment": comment(body)}, &d); err != nil {
+		return d, err
+	}
+	did, err := exchange.ID("draft", d.ID)
+	if err != nil {
+		return d, err
+	}
+	d.ID = did
+	if len(cc) > 0 {
+		extra, err := exchange.Recipients("cc", cc)
+		if err != nil {
+			return d, err
+		}
+		patch := map[string]any{"ccRecipients": append(d.CcRecipients, extra...)}
+		if err := a.box.Call(ctx, app, box, http.MethodPatch, "/messages/"+did, nil, patch, nil); err != nil {
+			return d, err
+		}
+	}
+	atts, err := fileAttachments(files)
+	if err != nil {
+		return d, err
+	}
+	for _, at := range atts {
+		if err := a.box.Call(ctx, app, box, http.MethodPost, "/messages/"+did+"/attachments", nil, at, nil); err != nil {
+			return d, err
+		}
+	}
+	return d, nil
 }
 
 func (a *Adapter) reply(ctx context.Context, app microsoft.App, box string, in struct {
-	ID       string `json:"id"`
-	Body     string `json:"body"`
-	ReplyAll bool   `json:"reply_all"`
+	ID          string              `json:"id"`
+	Body        string              `json:"body"`
+	ReplyAll    bool                `json:"reply_all"`
+	Cc          []string            `json:"cc"`
+	Attachments []connectors.Upload `json:"attachments"`
 },
 ) (any, error) {
 	mid, err := exchange.ID("message", in.ID)
@@ -373,17 +491,89 @@ func (a *Adapter) reply(ctx context.Context, app microsoft.App, box string, in s
 	if err := apitool.Need("body", in.Body); err != nil {
 		return nil, err
 	}
-	action := "/reply"
-	if in.ReplyAll {
-		action = "/replyAll"
+	if len(in.Cc) == 0 && len(in.Attachments) == 0 {
+		action := "/reply"
+		if in.ReplyAll {
+			action = "/replyAll"
+		}
+		if err := a.box.Call(ctx, app, box, http.MethodPost, "/messages/"+mid+action, nil, map[string]string{"comment": comment(in.Body)}, nil); err != nil {
+			return nil, err
+		}
+		return map[string]any{"sent": true, "reply_all": in.ReplyAll}, nil
 	}
-	// Graph puts the comment into the HTML reply above the quote, so the
-	// text is escaped and its line breaks kept.
-	comment := strings.ReplaceAll(html.EscapeString(in.Body), "\n", "<br>\n")
-	if err := a.box.Call(ctx, app, box, http.MethodPost, "/messages/"+mid+action, nil, map[string]string{"comment": comment}, nil); err != nil {
+	// Setting cc on a reply would replace those reply all copies, so the
+	// reply is drafted, added to, then sent.
+	d, err := a.replyDraft(ctx, app, box, mid, in.ReplyAll, in.Body, in.Cc, in.Attachments)
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"sent": true, "reply_all": in.ReplyAll}, nil
+	if err := a.box.Call(ctx, app, box, http.MethodPost, "/messages/"+d.ID+"/send", nil, nil, nil); err != nil {
+		return nil, err
+	}
+	return map[string]any{"sent": true, "reply_all": in.ReplyAll, "attachments": len(in.Attachments)}, nil
+}
+
+// forward sends a message on, with its attachments, below a note.
+func (a *Adapter) forward(ctx context.Context, app microsoft.App, box string, in struct {
+	ID   string   `json:"id"`
+	To   []string `json:"to"`
+	Cc   []string `json:"cc"`
+	Bcc  []string `json:"bcc"`
+	Body string   `json:"body"`
+},
+) (any, error) {
+	mid, err := exchange.ID("message", in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(in.To) == 0 {
+		return nil, errors.New("give to, at least one address")
+	}
+	msg, err := newMail{To: in.To, Cc: in.Cc, Bcc: in.Bcc}.message()
+	if err != nil {
+		return nil, err
+	}
+	// The note goes in as the comment; a body would replace the original.
+	delete(msg, "body")
+	req := map[string]any{"comment": comment(in.Body), "message": msg}
+	if err := a.box.Call(ctx, app, box, http.MethodPost, "/messages/"+mid+"/forward", nil, req, nil); err != nil {
+		return nil, err
+	}
+	return map[string]any{"sent": true, "to": exchange.Names(msg["toRecipients"].([]exchange.Recipient))}, nil
+}
+
+func (a *Adapter) createDraft(ctx context.Context, app microsoft.App, box string, in struct {
+	newMail
+	ReplyTo  string `json:"reply_to"`
+	ReplyAll bool   `json:"reply_all"`
+},
+) (any, error) {
+	if err := apitool.Need("body", in.Body); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.ReplyTo) != "" {
+		mid, err := exchange.ID("message", in.ReplyTo)
+		if err != nil {
+			return nil, err
+		}
+		d, err := a.replyDraft(ctx, app, box, mid, in.ReplyAll, in.Body, in.Cc, in.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"draft": true, "id": d.ID, "web_link": d.WebLink}, nil
+	}
+	if err := apitool.Need("subject", in.Subject); err != nil {
+		return nil, err
+	}
+	msg, err := in.message()
+	if err != nil {
+		return nil, err
+	}
+	var d message
+	if err := a.box.Call(ctx, app, box, http.MethodPost, "/messages", nil, msg, &d); err != nil {
+		return nil, err
+	}
+	return map[string]any{"draft": true, "id": d.ID, "web_link": d.WebLink}, nil
 }
 
 func (a *Adapter) moveMessage(ctx context.Context, app microsoft.App, box string, in struct {

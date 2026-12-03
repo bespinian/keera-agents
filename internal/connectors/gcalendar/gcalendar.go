@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -82,12 +83,24 @@ func New(opts connectors.Options) *Adapter {
 			Run: run(a.getEvent),
 		},
 		{
-			Name:        "free_busy",
-			Description: "List when the calendar is busy in a time range, without the events' details.",
+			Name: "free_busy",
+			Description: "List when the calendar is busy in a time range, without the events' details, " +
+				"and when others are, to find a time that suits everyone.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"from":{"type":"string","description":"RFC 3339. Now by default. A date alone is midnight UTC."},
-				"to":{"type":"string","description":"RFC 3339. Seven days after from by default."}}}`),
+				"to":{"type":"string","description":"RFC 3339. Seven days after from by default."},
+				"people":{"type":"array","items":{"type":"string"},"description":"Others' emails, whose calendars your organisation lets you see."}}}`),
 			Run: run(a.freeBusy),
+		},
+		{
+			Name:        "respond",
+			Description: "Answer an invitation in the calendar: accept, decline or maybe. The organiser is told.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{
+				"event_id":{"type":"string"},
+				"response":{"type":"string","enum":["accepted","declined","tentative"]},
+				"comment":{"type":"string","description":"A note to the organiser, such as why."}},"required":["event_id","response"]}`),
+			Write: true,
+			Run:   run(a.respond),
 		},
 		{
 			Name:        "create_event",
@@ -247,11 +260,15 @@ func sendUpdates(notify bool) string {
 }
 
 type rangeArgs struct {
-	From  string `json:"from"`
-	To    string `json:"to"`
-	Query string `json:"query"`
-	Limit int    `json:"limit"`
+	From   string   `json:"from"`
+	To     string   `json:"to"`
+	Query  string   `json:"query"`
+	Limit  int      `json:"limit"`
+	People []string `json:"people"`
 }
+
+// maxPeople bounds the others one free_busy looks at.
+const maxPeople = 20
 
 // span reads a range, by default the next seven days.
 func (a *Adapter) span(in rangeArgs) (from, to time.Time, err error) {
@@ -326,29 +343,45 @@ func (a *Adapter) freeBusy(ctx context.Context, s workspace.Settings, cal string
 	if err != nil {
 		return nil, err
 	}
+	if len(in.People) > maxPeople {
+		return nil, fmt.Errorf("give at most %d people", maxPeople)
+	}
+	people, err := mailtext.Addresses("people", in.People)
+	if err != nil {
+		return nil, err
+	}
+	items := []any{map[string]string{"id": cal}}
+	asked := map[string]bool{}
+	for _, p := range people {
+		asked[strings.ToLower(p.Address)] = true
+		items = append(items, map[string]string{"id": p.Address})
+	}
+	type calendar struct {
+		Busy []struct {
+			Start time.Time `json:"start"`
+			End   time.Time `json:"end"`
+		} `json:"busy"`
+		Errors []struct {
+			Reason string `json:"reason"`
+		} `json:"errors"`
+	}
 	var r struct {
-		Calendars map[string]struct {
-			Busy []struct {
-				Start time.Time `json:"start"`
-				End   time.Time `json:"end"`
-			} `json:"busy"`
-			Errors []struct {
-				Reason string `json:"reason"`
-			} `json:"errors"`
-		} `json:"calendars"`
+		Calendars map[string]calendar `json:"calendars"`
 	}
 	err = a.client.Do(ctx, s, http.MethodPost, a.api+"/freeBusy", map[string]any{
-		"timeMin": from.Format(time.RFC3339), "timeMax": to.Format(time.RFC3339),
-		"items": []any{map[string]string{"id": cal}},
+		"timeMin": from.Format(time.RFC3339), "timeMax": to.Format(time.RFC3339), "items": items,
 	}, &r)
 	if err != nil {
 		return nil, fmt.Errorf("reading free and busy times: %w", err)
 	}
 	c, ok := r.Calendars[cal]
-	if !ok && len(r.Calendars) == 1 {
-		// Google may answer for "primary" under the calendar's own id.
-		for _, only := range r.Calendars {
-			c, ok = only, true
+	if !ok {
+		// Google may answer for "primary" under the calendar's own id: the
+		// one answer no one else asked for.
+		for id, other := range r.Calendars {
+			if !asked[strings.ToLower(id)] {
+				c, ok = other, true
+			}
 		}
 	}
 	if !ok {
@@ -361,11 +394,73 @@ func (a *Adapter) freeBusy(ctx context.Context, s workspace.Settings, cal string
 		Start time.Time `json:"start"`
 		End   time.Time `json:"end"`
 	}
-	busy := []block{}
-	for _, b := range c.Busy {
-		busy = append(busy, block{b.Start, b.End})
+	blocks := func(c calendar) []block {
+		out := []block{}
+		for _, b := range c.Busy {
+			out = append(out, block{b.Start, b.End})
+		}
+		return out
 	}
-	return map[string]any{"from": from, "to": to, "busy": busy}, nil
+	out := map[string]any{"from": from, "to": to, "busy": blocks(c)}
+	if len(people) == 0 {
+		return out, nil
+	}
+	others := map[string]any{}
+	for _, p := range people {
+		pc := r.Calendars[p.Address]
+		switch {
+		case len(pc.Errors) > 0:
+			// Such as notFound: the calendar is not shared with you.
+			others[p.Address] = map[string]string{"error": pc.Errors[0].Reason}
+		default:
+			others[p.Address] = map[string]any{"busy": blocks(pc)}
+		}
+	}
+	out["people"] = others
+	return out, nil
+}
+
+// respond answers an invitation, as the calendar's owner.
+func (a *Adapter) respond(ctx context.Context, s workspace.Settings, cal string, in struct {
+	EventID  string `json:"event_id"`
+	Response string `json:"response"`
+	Comment  string `json:"comment"`
+},
+) (any, error) {
+	if !slices.Contains([]string{"accepted", "declined", "tentative"}, in.Response) {
+		return nil, errors.New("response is accepted, declined or tentative")
+	}
+	path, err := eventPath(cal, in.EventID)
+	if err != nil {
+		return nil, err
+	}
+	// The guest list is sent whole, as Google replaces it, with only the
+	// owner's answer changed; each guest's other fields are kept as read.
+	var e struct {
+		Attendees []map[string]any `json:"attendees"`
+	}
+	if err := a.client.Do(ctx, s, http.MethodGet, a.api+path+"?fields=attendees", nil, &e); err != nil {
+		return nil, fmt.Errorf("reading the event: %w", err)
+	}
+	found := false
+	for _, at := range e.Attendees {
+		email, _ := at["email"].(string)
+		if self, _ := at["self"].(bool); self || strings.EqualFold(email, cal) {
+			at["responseStatus"] = in.Response
+			if c := strings.TrimSpace(in.Comment); c != "" {
+				at["comment"] = c
+			}
+			found = true
+		}
+	}
+	if !found {
+		return nil, errors.New("the calendar's owner is not invited to the event, so there is nothing to answer")
+	}
+	var updated event
+	if err := a.client.Do(ctx, s, http.MethodPatch, a.api+path+sendUpdates(true), map[string]any{"attendees": e.Attendees}, &updated); err != nil {
+		return nil, fmt.Errorf("answering: %w", err)
+	}
+	return map[string]any{"id": updated.ID, "response": in.Response}, nil
 }
 
 type writeArgs struct {

@@ -56,10 +56,22 @@ func (a *Adapter) toolSet() apitool.Set {
 			Run: exchange.Run(a.getEvent),
 		},
 		{
-			Name:        "free_busy",
-			Description: "List when the calendar is busy in a time range, without the events' details.",
-			Parameters:  apitool.Schema(`{"type":"object","properties":{` + rangeStart + `,` + rangeEnd + `,` + zoneShown + `}}`),
-			Run:         exchange.Run(a.freeBusy),
+			Name: "free_busy",
+			Description: "List when the calendar is busy in a time range, without the events' details, " +
+				"and when others are, to find a time that suits everyone.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + rangeStart + `,` + rangeEnd + `,` + zoneShown + `,
+				"people":{"type":"array","items":{"type":"string"},"description":"Others' emails, in your organisation."}}}`),
+			Run: exchange.Run(a.freeBusy),
+		},
+		{
+			Name:        "respond",
+			Description: "Answer an invitation in the calendar: accept, decline or maybe. The organiser is told.",
+			Parameters: apitool.Schema(`{"type":"object","required":["id","response"],"properties":{
+				"id":{"type":"string","description":"The event's id."},
+				"response":{"type":"string","enum":["accepted","declined","tentative"]},
+				"comment":{"type":"string","description":"A note to the organiser, such as why."}}}`),
+			Write: true,
+			Run:   exchange.Run(a.respond),
 		},
 		{
 			Name:        "create_event",
@@ -376,9 +388,10 @@ type Busy struct {
 }
 
 func (a *Adapter) freeBusy(ctx context.Context, app microsoft.App, box string, in struct {
-	Start    string `json:"start"`
-	End      string `json:"end"`
-	TimeZone string `json:"time_zone"`
+	Start    string   `json:"start"`
+	End      string   `json:"end"`
+	TimeZone string   `json:"time_zone"`
+	People   []string `json:"people"`
 },
 ) (any, error) {
 	tz, err := zone(in.TimeZone)
@@ -409,7 +422,93 @@ func (a *Adapter) freeBusy(ctx context.Context, app microsoft.App, box string, i
 	if r.Next != "" {
 		out["note"] = "Only the first 500 events were looked at; ask for a shorter range."
 	}
+	if len(in.People) > 0 {
+		others, err := a.schedules(ctx, app, box, in.People, start, end, tz)
+		if err != nil {
+			return nil, err
+		}
+		out["people"] = others
+	}
 	return out, nil
+}
+
+// maxPeople bounds the others one free_busy looks at.
+const maxPeople = 20
+
+// schedules are when others are busy, as Outlook shares it in the
+// organisation, without the events' details.
+func (a *Adapter) schedules(ctx context.Context, app microsoft.App, box string, people []string, start, end time.Time, tz string) (map[string]any, error) {
+	if len(people) > maxPeople {
+		return nil, fmt.Errorf("give at most %d people", maxPeople)
+	}
+	list, err := exchange.Recipients("people", people)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(list))
+	for i, p := range list {
+		ids[i] = p.EmailAddress.Address
+	}
+	loc := location(tz)
+	req := map[string]any{
+		"schedules":                ids,
+		"startTime":                graphTime{DateTime: start.In(loc).Format(localTime), TimeZone: tz},
+		"endTime":                  graphTime{DateTime: end.In(loc).Format(localTime), TimeZone: tz},
+		"availabilityViewInterval": 30,
+	}
+	var r struct {
+		Value []struct {
+			ID    string `json:"scheduleId"`
+			Items []struct {
+				Status string    `json:"status"`
+				Start  graphTime `json:"start"`
+				End    graphTime `json:"end"`
+			} `json:"scheduleItems"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		} `json:"value"`
+	}
+	if err := a.box.Call(ctx, app, box, http.MethodPost, "/calendar/getSchedule", nil, req, &r, showIn(tz)); err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for _, v := range r.Value {
+		if v.Error != nil {
+			out[v.ID] = map[string]string{"error": v.Error.Message}
+			continue
+		}
+		busy := []Busy{}
+		for _, it := range v.Items {
+			if it.Status != "free" && it.Status != "workingElsewhere" {
+				busy = append(busy, Busy{Start: it.Start.short(), End: it.End.short(), Status: it.Status})
+			}
+		}
+		out[v.ID] = map[string]any{"busy": busy}
+	}
+	return out, nil
+}
+
+// respond answers an invitation, and tells the organiser.
+func (a *Adapter) respond(ctx context.Context, app microsoft.App, box string, in struct {
+	ID       string `json:"id"`
+	Response string `json:"response"`
+	Comment  string `json:"comment"`
+},
+) (any, error) {
+	eid, err := exchange.ID("event", in.ID)
+	if err != nil {
+		return nil, err
+	}
+	action, ok := map[string]string{"accepted": "/accept", "declined": "/decline", "tentative": "/tentativelyAccept"}[in.Response]
+	if !ok {
+		return nil, errors.New("response is accepted, declined or tentative")
+	}
+	req := map[string]any{"comment": strings.TrimSpace(in.Comment), "sendResponse": true}
+	if err := a.box.Call(ctx, app, box, http.MethodPost, "/events/"+eid+action, nil, req, nil); err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": in.ID, "response": in.Response}, nil
 }
 
 func (a *Adapter) createEvent(ctx context.Context, app microsoft.App, box string, in struct {

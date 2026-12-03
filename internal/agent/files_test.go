@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bespinian/keera-agents/internal/protocol"
 )
 
 func newWorkspace(t *testing.T) *workspace {
@@ -140,5 +142,45 @@ func TestMemoryOverTheCapSaysSo(t *testing.T) {
 		if len(head) > maxMemory || !strings.HasSuffix(head, "é") {
 			t.Errorf("%s: %d bytes, cut in a character", name, len(head))
 		}
+	}
+}
+
+// A tool call carries the workspace's files its argument names, which the
+// control plane cannot read itself.
+func TestWithFiles(t *testing.T) {
+	w := newWorkspace(t)
+	if err := w.writeFile("out/report.pdf", []byte("%PDF-1.4"), false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := w.withFiles(json.RawMessage(`{"to":["a@b.c"],"attachments":["out/report.pdf"]}`), "attachments")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		To          []string            `json:"to"`
+		Attachments []protocol.FileData `json:"attachments"`
+	}
+	if err := json.Unmarshal(got, &m); err != nil || len(m.To) != 1 || len(m.Attachments) != 1 ||
+		m.Attachments[0].Name != "report.pdf" || string(m.Attachments[0].Data) != "%PDF-1.4" {
+		t.Fatalf("withFiles = %s, %v", got, err)
+	}
+	// Without the argument, the call is as it was.
+	if got, err := w.withFiles(json.RawMessage(`{"to":["a@b.c"]}`), "attachments"); err != nil || string(got) != `{"to":["a@b.c"]}` {
+		t.Fatalf("none = %s, %v", got, err)
+	}
+	for args, want := range map[string]string{
+		`{"attachments":["../etc/passwd"]}`: "outside the workspace",
+		`{"attachments":["missing.pdf"]}`:   "missing.pdf",
+		`{"attachments":"report.pdf"}`:      "list of paths",
+	} {
+		if _, err := w.withFiles(json.RawMessage(args), "attachments"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", args, err, want)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, "big.bin"), make([]byte, protocol.MaxToolFileBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.withFiles(json.RawMessage(`{"attachments":["big.bin"]}`), "attachments"); err == nil || !strings.Contains(err.Error(), "MiB") {
+		t.Errorf("too large: %v", err)
 	}
 }

@@ -376,7 +376,25 @@ type ToolSpec struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`
+	// Files names the argument that lists files in the agent's own
+	// workspace by their paths, such as an email's attachments. The
+	// runtime reads them and sends each in its place, as a FileData: the
+	// control plane cannot reach the workspace.
+	Files string `json:"files,omitempty"`
 }
+
+// FileData is a file from an agent's workspace that a tool call carries.
+type FileData struct {
+	Name string `json:"name"`
+	Data []byte `json:"data"`
+}
+
+// Bounds on the files one tool call carries: in all, what Microsoft Graph
+// takes in one request, which keeps the call well within its body's limit.
+const (
+	MaxToolFiles     = 10
+	MaxToolFileBytes = 3 << 20
+)
 
 // ToolResult is what the model sees.
 type ToolResult struct {

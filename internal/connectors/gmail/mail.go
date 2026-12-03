@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"html"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net/http"
 	"net/mail"
+	"net/textproto"
 	"net/url"
 	"regexp"
 	"slices"
@@ -34,12 +36,17 @@ const (
 	// maxAttachment bounds an attachment read. Gmail sends it in JSON as
 	// base64, a third larger, which must fit in what the client reads.
 	maxAttachment = 23 << 20
+	// maxSend bounds the attachments of one message sent: what one
+	// request to Gmail's send carries without an upload of its own.
+	maxSend = 3 << 20
 )
 
 func (a *Adapter) toolSet() apitool.Set {
 	recipients := `"to":{"type":"array","items":{"type":"string"},"description":"Email addresses, such as Ada <ada@example.com>."},
 		"cc":{"type":"array","items":{"type":"string"}},
 		"bcc":{"type":"array","items":{"type":"string"}},`
+	attachments := `"attachments":{"type":"array","items":{"type":"string"},"description":"Paths of files in your workspace to attach, ` +
+		`such as out/offer.pdf; up to 3 MiB in all."}`
 	return apitool.Set{
 		{
 			Name: "search_messages",
@@ -83,11 +90,12 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "send_message",
-			Description: "Send a new email, as plain text.",
+			Description: "Send a new email, as plain text, with files from your workspace attached if given.",
 			Parameters: apitool.Schema(`{"type":"object","required":["to","subject","body"],"properties":{` + recipients + `
 				"subject":{"type":"string"},
-				"body":{"type":"string","description":"Plain text."}}}`),
+				"body":{"type":"string","description":"Plain text."},` + attachments + `}}`),
 			Write: true,
+			Files: "attachments",
 			Run:   run(a.send),
 		},
 		{
@@ -96,9 +104,21 @@ func (a *Adapter) toolSet() apitool.Set {
 			Parameters: apitool.Schema(`{"type":"object","required":["id","body"],"properties":{
 				"id":{"type":"string","description":"The message's id."},
 				"body":{"type":"string","description":"Plain text."},
-				"reply_all":{"type":"boolean","description":"Reply to everyone on the message, not only its sender."}}}`),
+				"reply_all":{"type":"boolean","description":"Reply to everyone on the message, not only its sender."},
+				"cc":{"type":"array","items":{"type":"string"},"description":"Others to copy, such as a colleague to bring in."},
+				"bcc":{"type":"array","items":{"type":"string"}},` + attachments + `}}`),
 			Write: true,
+			Files: "attachments",
 			Run:   run(a.reply),
+		},
+		{
+			Name:        "forward",
+			Description: "Forward a message, with its attachments, and a note above it.",
+			Parameters: apitool.Schema(`{"type":"object","required":["id","to"],"properties":{
+				"id":{"type":"string","description":"The message's id."},` + recipients + `
+				"body":{"type":"string","description":"A note above the forwarded message, in plain text."}}}`),
+			Write: true,
+			Run:   run(a.forward),
 		},
 		{
 			Name: "create_draft",
@@ -107,8 +127,9 @@ func (a *Adapter) toolSet() apitool.Set {
 			Parameters: apitool.Schema(`{"type":"object","required":["body"],"properties":{` + recipients + `
 				"subject":{"type":"string","description":"Needed unless it replies."},
 				"body":{"type":"string","description":"Plain text."},
-				"reply_to":{"type":"string","description":"The id of the message it answers."}}}`),
+				"reply_to":{"type":"string","description":"The id of the message it answers."},` + attachments + `}}`),
 			Write: true,
+			Files: "attachments",
 			Run:   run(a.draft),
 		},
 		{
@@ -274,12 +295,25 @@ func (a *Adapter) readAttachment(ctx context.Context, s workspace.Settings, in s
 	if at.Body.Size > maxAttachment {
 		return nil, web.FileTooLarge("gmail", at.Filename, maxAttachment)
 	}
+	content, err := a.attachmentData(ctx, s, m.ID, at)
+	if err != nil {
+		return nil, err
+	}
+	return connectors.Download{
+		File:    connectors.File{ID: at.PartID, Name: at.Filename, MimeType: at.MimeType, Size: int64(len(content))},
+		Content: content,
+	}, nil
+}
+
+// attachmentData is an attachment's content: in its part when it is small,
+// fetched by its id otherwise.
+func (a *Adapter) attachmentData(ctx context.Context, s workspace.Settings, mid string, at part) ([]byte, error) {
 	data := at.Body.Data
 	if at.Body.AttachmentID != "" {
 		var r struct {
 			Data string `json:"data"`
 		}
-		path := "/messages/" + m.ID + "/attachments/" + url.PathEscape(at.Body.AttachmentID)
+		path := "/messages/" + mid + "/attachments/" + url.PathEscape(at.Body.AttachmentID)
 		if err := a.call(ctx, s, http.MethodGet, path, nil, nil, &r); err != nil {
 			return nil, err
 		}
@@ -289,10 +323,7 @@ func (a *Adapter) readAttachment(ctx context.Context, s workspace.Settings, in s
 	if err != nil {
 		return nil, fmt.Errorf("could not read %s: Gmail sent it damaged", at.Filename)
 	}
-	return connectors.Download{
-		File:    connectors.File{ID: at.PartID, Name: at.Filename, MimeType: at.MimeType, Size: int64(len(content))},
-		Content: content,
-	}, nil
+	return content, nil
 }
 
 var (
@@ -437,6 +468,7 @@ type outgoing struct {
 	body        string
 	// inReplyTo, references and threadID put a reply in its thread.
 	inReplyTo, references, threadID string
+	files                           []connectors.Upload
 }
 
 // oneLine keeps a header's value to one line, so nothing can add headers.
@@ -467,13 +499,59 @@ func (o outgoing) raw() string {
 	head("In-Reply-To", oneLine(o.inReplyTo))
 	head("References", oneLine(o.references))
 	head("MIME-Version", "1.0")
-	head("Content-Type", `text/plain; charset="UTF-8"`)
-	head("Content-Transfer-Encoding", "quoted-printable")
+	text := func(b *bytes.Buffer) {
+		w := quotedprintable.NewWriter(b)
+		_, _ = w.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(o.body, "\r\n", "\n"), "\n", "\r\n")))
+		_ = w.Close()
+	}
+	if len(o.files) == 0 {
+		head("Content-Type", `text/plain; charset="UTF-8"`)
+		head("Content-Transfer-Encoding", "quoted-printable")
+		b.WriteString("\r\n")
+		text(&b)
+		return base64.URLEncoding.EncodeToString(b.Bytes())
+	}
+	mw := multipart.NewWriter(&b)
+	head("Content-Type", mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": mw.Boundary()}))
 	b.WriteString("\r\n")
-	w := quotedprintable.NewWriter(&b)
-	_, _ = w.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(o.body, "\r\n", "\n"), "\n", "\r\n")))
-	_ = w.Close()
+	part, _ := mw.CreatePart(textproto.MIMEHeader{
+		"Content-Type": {`text/plain; charset="UTF-8"`}, "Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	var body bytes.Buffer
+	text(&body)
+	_, _ = part.Write(body.Bytes())
+	for _, f := range o.files {
+		// FormatMediaType encodes a name that is not ASCII as RFC 2231 says.
+		part, _ := mw.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {mime.FormatMediaType(connectors.UploadType(f.Name), map[string]string{"name": f.Name})},
+			"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": f.Name})},
+			"Content-Transfer-Encoding": {"base64"},
+		})
+		enc := base64.StdEncoding.EncodeToString(f.Data)
+		for len(enc) > 76 {
+			_, _ = part.Write([]byte(enc[:76] + "\r\n"))
+			enc = enc[76:]
+		}
+		_, _ = part.Write([]byte(enc + "\r\n"))
+	}
+	_ = mw.Close()
 	return base64.URLEncoding.EncodeToString(b.Bytes())
+}
+
+// attach checks the files an agent attaches.
+func (o *outgoing) attach(files []connectors.Upload) error {
+	total := 0
+	for _, f := range files {
+		if strings.TrimSpace(f.Name) == "" || strings.ContainsAny(f.Name, "/\\\r\n") {
+			return fmt.Errorf("%q is not a file's name", web.Short(f.Name, 80))
+		}
+		total += len(f.Data)
+	}
+	if total > maxSend {
+		return fmt.Errorf("the attachments are larger than %d MiB in all", maxSend>>20)
+	}
+	o.files = append(o.files, files...)
+	return nil
 }
 
 // payload is the message as Gmail's send and drafts take it.
@@ -536,12 +614,13 @@ func quote(s string) string {
 }
 
 type newMessage struct {
-	To      []string `json:"to"`
-	Cc      []string `json:"cc"`
-	Bcc     []string `json:"bcc"`
-	Subject string   `json:"subject"`
-	Body    string   `json:"body"`
-	ReplyTo string   `json:"reply_to"`
+	To          []string            `json:"to"`
+	Cc          []string            `json:"cc"`
+	Bcc         []string            `json:"bcc"`
+	Subject     string              `json:"subject"`
+	Body        string              `json:"body"`
+	ReplyTo     string              `json:"reply_to"`
+	Attachments []connectors.Upload `json:"attachments"`
 }
 
 // compose checks a new message's addresses into o.
@@ -563,7 +642,7 @@ func (n newMessage) compose(o *outgoing) error {
 	if strings.TrimSpace(n.Subject) != "" {
 		o.subject = n.Subject
 	}
-	return nil
+	return o.attach(n.Attachments)
 }
 
 type sent struct {
@@ -591,9 +670,12 @@ func (a *Adapter) send(ctx context.Context, s workspace.Settings, in newMessage)
 }
 
 func (a *Adapter) reply(ctx context.Context, s workspace.Settings, in struct {
-	ID       string `json:"id"`
-	Body     string `json:"body"`
-	ReplyAll bool   `json:"reply_all"`
+	ID          string              `json:"id"`
+	Body        string              `json:"body"`
+	ReplyAll    bool                `json:"reply_all"`
+	Cc          []string            `json:"cc"`
+	Bcc         []string            `json:"bcc"`
+	Attachments []connectors.Upload `json:"attachments"`
 },
 ) (any, error) {
 	if err := apitool.Need("body", in.Body); err != nil {
@@ -601,6 +683,16 @@ func (a *Adapter) reply(ctx context.Context, s workspace.Settings, in struct {
 	}
 	o, err := a.replyTo(ctx, s, in.ID, in.ReplyAll, in.Body)
 	if err != nil {
+		return nil, err
+	}
+	// Others brought in, beside whom the reply goes to already.
+	extra := outgoing{}
+	if err := (newMessage{Cc: in.Cc, Bcc: in.Bcc}).compose(&extra); err != nil {
+		return nil, err
+	}
+	o.cc = joined(o.cc, extra.cc, o.to)
+	o.bcc = joined(o.bcc, extra.bcc, o.to, o.cc)
+	if err := o.attach(in.Attachments); err != nil {
 		return nil, err
 	}
 	if len(o.to) == 0 {
@@ -611,6 +703,87 @@ func (a *Adapter) reply(ctx context.Context, s workspace.Settings, in struct {
 		return nil, err
 	}
 	return map[string]any{"sent": true, "id": r.ID, "thread_id": r.ThreadID, "to": names(o.to), "cc": names(o.cc)}, nil
+}
+
+// joined adds to list the addresses of more that none of seen holds.
+func joined(list, more []*mail.Address, seen ...[]*mail.Address) []*mail.Address {
+	have := map[string]bool{}
+	for _, l := range append(seen, list) {
+		for _, a := range l {
+			have[strings.ToLower(a.Address)] = true
+		}
+	}
+	for _, a := range more {
+		if key := strings.ToLower(a.Address); !have[key] {
+			have[key] = true
+			list = append(list, a)
+		}
+	}
+	return list
+}
+
+// forward sends a message on, with its attachments, below a note.
+func (a *Adapter) forward(ctx context.Context, s workspace.Settings, in struct {
+	ID   string   `json:"id"`
+	To   []string `json:"to"`
+	Cc   []string `json:"cc"`
+	Bcc  []string `json:"bcc"`
+	Body string   `json:"body"`
+},
+) (any, error) {
+	var o outgoing
+	if err := (newMessage{To: in.To, Cc: in.Cc, Bcc: in.Bcc}).compose(&o); err != nil {
+		return nil, err
+	}
+	if len(o.to) == 0 {
+		return nil, errors.New("give to, at least one address")
+	}
+	m, err := a.get(ctx, s, in.ID, "full")
+	if err != nil {
+		return nil, err
+	}
+	h := m.Payload.header
+	o.subject = h("Subject")
+	if l := strings.ToLower(o.subject); !strings.HasPrefix(l, "fwd:") && !strings.HasPrefix(l, "fw:") {
+		o.subject = "Fwd: " + o.subject
+	}
+	var head strings.Builder
+	head.WriteString("---------- Forwarded message ---------\n")
+	for _, name := range []string{"From", "Date", "Subject", "To", "Cc"} {
+		if v := h(name); v != "" {
+			head.WriteString(name + ": " + oneLine(v) + "\n")
+		}
+	}
+	o.body = strings.TrimSpace(strings.TrimSpace(in.Body)+"\n\n"+head.String()) + "\n\n" + text(m.Payload)
+	var files []connectors.Upload
+	total := 0
+	var walkErr error
+	walk(m.Payload, func(p part) {
+		if p.Filename == "" || walkErr != nil {
+			return
+		}
+		if total += int(p.Body.Size); total > maxSend {
+			walkErr = fmt.Errorf("the message's attachments are larger than %d MiB in all, too large to forward here", maxSend>>20)
+			return
+		}
+		data, err := a.attachmentData(ctx, s, m.ID, p)
+		if err != nil {
+			walkErr = err
+			return
+		}
+		files = append(files, connectors.Upload{Name: p.Filename, Data: data})
+	})
+	if walkErr != nil {
+		return nil, walkErr
+	}
+	if err := o.attach(files); err != nil {
+		return nil, err
+	}
+	var r sent
+	if err := a.call(ctx, s, http.MethodPost, "/messages/send", nil, o.payload(), &r); err != nil {
+		return nil, err
+	}
+	return map[string]any{"sent": true, "id": r.ID, "thread_id": r.ThreadID, "to": names(o.to), "attachments": len(files)}, nil
 }
 
 func names(as []*mail.Address) []string {

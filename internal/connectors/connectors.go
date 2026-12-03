@@ -16,8 +16,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
+	"path"
+	"strings"
 	"sync"
 	"time"
 )
@@ -444,6 +447,36 @@ type Tool struct {
 	// Write changes something in the service. A read-only binding has no
 	// such tools.
 	Write bool `json:"write,omitempty"`
+	// Files names the argument that lists files in the agent's workspace,
+	// such as an email's attachments. The tool gets them as []Upload.
+	Files string `json:"-"`
+}
+
+// Upload is a file from an agent's workspace that a tool call carries.
+type Upload struct {
+	Name string `json:"name"`
+	Data []byte `json:"data"`
+}
+
+// officeTypes are the media types of files the standard library may not
+// know, as containers often have no mime.types.
+var officeTypes = map[string]string{
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".csv":  "text/csv",
+	".md":   "text/markdown",
+	".txt":  "text/plain",
+	".zip":  "application/zip",
+}
+
+// UploadType is a file's media type, by its name.
+func UploadType(name string) string {
+	ext := strings.ToLower(path.Ext(name))
+	if t, ok := officeTypes[ext]; ok {
+		return t
+	}
+	return cmp.Or(mime.TypeByExtension(ext), "application/octet-stream")
 }
 
 // Download is a file a tool fetched, such as an email's attachment. The

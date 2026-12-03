@@ -25,7 +25,7 @@ type sent struct {
 const eventJSON = `{"id":"ev1","status":"confirmed","summary":"Standup","htmlLink":"https://calendar.google.com/e/ev1",
 	"start":{"dateTime":"2026-11-05T09:00:00+01:00"},"end":{"dateTime":"2026-11-05T09:15:00+01:00"},
 	"organizer":{"email":"ada@acme.com"},"recurringEventId":"ev0",
-	"attendees":[{"email":"ada@acme.com","responseStatus":"accepted"},{"email":"bob@acme.com","responseStatus":"needsAction","optional":true}]}`
+	"attendees":[{"email":"ada@acme.com","responseStatus":"accepted","self":true},{"email":"bob@acme.com","responseStatus":"needsAction","optional":true}]}`
 
 func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]sent) {
 	f := workspacetest.New(t)
@@ -74,7 +74,9 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]sent) {
 	f.Handle("POST /calendar/v3/freeBusy", func(w http.ResponseWriter, r *http.Request) {
 		in := workspacetest.JSON(r)
 		calls = append(calls, sent{r.Method, r.URL.Path, "", in})
-		_, _ = w.Write([]byte(`{"calendars":{"` + cal + `":{"busy":[{"start":"2026-11-05T08:00:00Z","end":"2026-11-05T09:00:00Z"}]}}}`))
+		_, _ = w.Write([]byte(`{"calendars":{"` + cal + `":{"busy":[{"start":"2026-11-05T08:00:00Z","end":"2026-11-05T09:00:00Z"}]},
+			"bob@acme.com":{"busy":[{"start":"2026-11-05T10:00:00Z","end":"2026-11-05T11:00:00Z"}]},
+			"eve@other.com":{"errors":[{"domain":"global","reason":"notFound"}],"busy":[]}}}`))
 	})
 	a := New(f.Options())
 	a.now = func() time.Time { return time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC) }
@@ -147,6 +149,12 @@ func TestReads(t *testing.T) {
 	}
 	if items := (*calls)[2].body["items"].([]any); items[0].(map[string]any)["id"] != cal {
 		t.Errorf("free_busy asked for %v", items)
+	}
+	// Others' times, to find a slot with them; one not shared says so.
+	out, err = call(t, a, conn, cal, "free_busy", `{"from":"2026-11-05T00:00:00Z","to":"2026-11-06T00:00:00Z","people":["bob@acme.com","eve@other.com"]}`)
+	if err != nil || !strings.Contains(out, `"bob@acme.com":{"busy":[{"start":"2026-11-05T10:00:00Z"`) ||
+		!strings.Contains(out, `"eve@other.com":{"error":"notFound"}`) {
+		t.Errorf("free_busy with people = %s, %v", out, err)
 	}
 }
 
@@ -301,5 +309,27 @@ func TestMe(t *testing.T) {
 	}
 	if _, err := call(t, a, shared, "me", "list_events", `{}`); err == nil {
 		t.Error("shared me passed")
+	}
+}
+
+// An invitation is answered as the calendar's owner, keeping the rest of
+// the guest list as it was.
+func TestRespond(t *testing.T) {
+	f, a, calls := setup(t)
+	user := f.UserConn(connectors.GoogleCalendar, "ws-token")
+	if _, err := call(t, a, user, "me", "respond", `{"event_id":"ev1","response":"declined","comment":"Away"}`); err != nil {
+		t.Fatal(err)
+	}
+	c := (*calls)[len(*calls)-1]
+	if c.method != http.MethodPatch || c.query != "sendUpdates=all" {
+		t.Fatalf("sent %+v", c)
+	}
+	guests := c.body["attendees"].([]any)
+	ada, bob := guests[0].(map[string]any), guests[1].(map[string]any)
+	if ada["responseStatus"] != "declined" || ada["comment"] != "Away" || bob["responseStatus"] != "needsAction" || bob["optional"] != true {
+		t.Errorf("guests = %v", guests)
+	}
+	if _, err := call(t, a, user, "me", "respond", `{"event_id":"ev1","response":"maybe"}`); err == nil {
+		t.Error("an unknown response passed")
 	}
 }

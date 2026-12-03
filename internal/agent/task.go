@@ -358,6 +358,12 @@ func (r *runner) addPlatformTools(b *toolbox, boot protocol.Bootstrap, tools str
 			see: func(ctx context.Context, args json.RawMessage) (string, []string, error) {
 				ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 				defer cancel()
+				if spec.Files != "" {
+					var err error
+					if args, err = r.ws.withFiles(args, spec.Files); err != nil {
+						return "", nil, err
+					}
+				}
 				res, err := r.cp.tool(ctx, tools, spec.Name, args)
 				if err != nil {
 					return "", nil, err
