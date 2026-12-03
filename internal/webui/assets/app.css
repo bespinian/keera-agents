@@ -834,16 +834,19 @@ input[type="checkbox"]:disabled {
   margin-bottom: 0;
 }
 
-/* An API connector's tools, in its form. */
+/* What agents can do with a connector: its tools or its modes. */
 .tool-list {
   display: grid;
-  gap: 8px;
+  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .tool-list li .pill {
   margin-left: 6px;
+}
+.tool-list + .hint {
+  margin-top: 12px;
 }
 .tile-name {
   font-size: 13px;

@@ -281,7 +281,7 @@ export async function connectorView(ctx) {
 
   const uses = c.uses || [];
   const hiddenUses = c.bindings - uses.length;
-  const tools = toolList(kind);
+  const tools = toolList(kind, null);
 
   return h(
     "div",
@@ -476,43 +476,50 @@ function catalogueTile(r, kinds) {
 
 /** toolList says what agents can do with a kind, so an administrator
  *  knows before adding it: an API kind's tools, those that change something
- *  marked, and otherwise the ways an agent may use it. */
-function toolList(kind) {
-  if (!kind.api) return modeList(kind);
-  if (!(kind.tools || []).length) return null;
-  return field(
-    "What agents can do",
+ *  marked, and otherwise the ways an agent may use it. Under a card of that
+ *  title, label is null. */
+function toolList(kind, label = "What agents can do") {
+  if (!kind.api) return modeList(kind, label);
+  const tools = kind.tools || [];
+  if (!tools.length) return null;
+  return labelled(
+    label,
     h(
       "ul",
       { class: "tool-list" },
-      kind.tools.map((t) =>
-        // What it does first; the tool's own name, as agents and logs say
-        // it, after, faint.
+      // The tool's name, as agents and logs say it, then what it does.
+      tools.map((t) =>
         h(
           "li",
           {},
-          h("span", {}, t.description),
+          h("span", { class: "mono small" }, `${kind.kind}_${t.name}`),
           t.write ? pill("Writes", "warn") : null,
-          h("div", { class: "faint small mono" }, `${kind.kind}_${t.name}`),
+          h("div", { class: "faint small" }, t.description),
         ),
       ),
     ),
     [
-      "An agent that may only read never gets the tools that write. ",
+      "Agents that may only read get no tools that write. ",
       kind.target_label
-        ? `Adding it to an agent names one ${kind.target_label.toLowerCase()}, and its tools stay in it.`
+        ? `Each agent gets one ${kind.target_label.toLowerCase()} and stays in it.`
         : "The service's own permissions decide what it reaches.",
     ],
   );
 }
 
+/** labelled is a field, or without a label its body and hint alone. */
+function labelled(label, body, hint) {
+  if (label) return field(label, body, hint);
+  return h("div", {}, body, hint ? h("div", { class: "hint" }, hint) : null);
+}
+
 /** modeList says what agents do with a kind that has no tools: answer its
  *  chats, use its folders or work in its repositories. */
-function modeList(kind) {
+function modeList(kind, label) {
   const modes = modesFor(kind);
   if (!modes.length) return null;
-  return field(
-    "What agents can do",
+  return labelled(
+    label,
     h(
       "ul",
       { class: "tool-list" },
