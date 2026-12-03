@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -453,6 +454,87 @@ type Code interface {
 	Comment(ctx context.Context, conn Connection, path string, number int, change bool, body string) error
 	// OpenChange opens a pull or merge request.
 	OpenChange(ctx context.Context, conn Connection, path string, c Change) (Issue, error)
+	// CreateIssue opens an issue.
+	CreateIssue(ctx context.Context, conn Connection, path string, e IssueEdit) (Issue, error)
+	// EditIssue changes an issue, or a pull or merge request: what e gives.
+	EditIssue(ctx context.Context, conn Connection, path string, number int, change bool, e IssueEdit) (Issue, error)
+	// Review approves a pull or merge request, asks for changes to it, or
+	// comments on it as a review: verdict is approve, request_changes or
+	// comment.
+	Review(ctx context.Context, conn Connection, path string, number int, verdict, body string) error
+	// Checks reports the CI of a branch, or of a pull or merge request when
+	// change is not 0.
+	Checks(ctx context.Context, conn Connection, path, branch string, change int) (Checks, error)
+}
+
+// IssueEdit is what an agent sets on an issue. A nil field, or an empty
+// list or state, stays as it is.
+type IssueEdit struct {
+	Title, Body *string
+	// State is open or closed.
+	State                   string
+	AddLabels, RemoveLabels []string
+	// Assignees are usernames, and replace those there are.
+	Assignees *[]string
+}
+
+// Checks is the CI of one commit: each check or job, and the end of a
+// failed one's log, which says what went wrong.
+type Checks struct {
+	Commit string `json:"commit"`
+	// State is success, failure or pending: all of the checks at once.
+	State  string  `json:"state"`
+	Checks []Check `json:"checks"`
+}
+
+type Check struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	URL   string `json:"url,omitempty"`
+	// Log is the end of a failed check's log.
+	Log string `json:"log,omitempty"`
+}
+
+// Bounds on what Checks reads of failed checks' logs.
+const (
+	MaxFailedLogs = 3
+	MaxLogTail    = 6 << 10
+)
+
+// ansi are a terminal's colours and cursor moves, which CI logs are full
+// of and which say nothing to a model.
+var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\r`)
+
+// LogTail is the end of a CI log: its last lines, within MaxLogTail bytes,
+// without terminal codes.
+func LogTail(log []byte) string {
+	s := ansi.ReplaceAllString(strings.ToValidUTF8(string(log), "�"), "")
+	if len(s) <= MaxLogTail {
+		return s
+	}
+	s = s[len(s)-MaxLogTail:]
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[i+1:]
+	}
+	return "[…]\n" + s
+}
+
+// Overall is the state of a commit from its checks' states: failure if one
+// failed, pending if one is not done, success otherwise.
+func Overall(checks []Check) string {
+	state := "success"
+	for _, c := range checks {
+		switch c.State {
+		case "failure":
+			return "failure"
+		case "pending":
+			state = "pending"
+		}
+	}
+	if len(checks) == 0 {
+		return "none"
+	}
+	return state
 }
 
 // Tool is one thing an API kind lets agents do. Agents see it as

@@ -71,6 +71,48 @@ func codeTools(bindings []store.Binding) []protocol.ToolSpec {
 				"draft":{"type":"boolean","description":"Open it as a draft, for work that is not finished."}},
 				"required":["repository","branch","title"]}`),
 		},
+		{
+			Name:        "repo_create_issue",
+			Description: "Open an issue, in Markdown, such as for a bug you found or work to follow.",
+			Parameters: schema(`{"type":"object","properties":{
+				"repository":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"},
+				"labels":{"type":"array","items":{"type":"string"}},
+				"assignees":{"type":"array","items":{"type":"string"},"description":"Usernames."}},
+				"required":["repository","title"]}`),
+		},
+		{
+			Name: "repo_update_issue",
+			Description: "Change an issue, or a pull or merge request: close or reopen it, retitle it, change its text, " +
+				"add or take off labels, or say who works on it. Leave out what stays the same.",
+			Parameters: schema(`{"type":"object","properties":{
+				"repository":{"type":"string"},"number":{"type":"integer"},` + itemKind + `,
+				"state":{"type":"string","enum":["open","closed"]},
+				"title":{"type":"string"},"body":{"type":"string","description":"Replaces the text."},
+				"add_labels":{"type":"array","items":{"type":"string"}},
+				"remove_labels":{"type":"array","items":{"type":"string"}},
+				"assignees":{"type":"array","items":{"type":"string"},"description":"Usernames; replaces who works on it. An empty list unassigns."}},
+				"required":["repository","number","kind"]}`),
+		},
+		{
+			Name: "repo_review",
+			Description: "Review a pull or merge request: approve it, ask for changes, or comment, in Markdown. " +
+				"No one may approve their own. GitLab cannot mark a review as asking for changes, so that is a comment there.",
+			Parameters: schema(`{"type":"object","properties":{
+				"repository":{"type":"string"},"number":{"type":"integer"},
+				"verdict":{"type":"string","enum":["approve","request_changes","comment"]},
+				"body":{"type":"string","description":"What to change, or what you think. Needed unless you approve."}},
+				"required":["repository","number","verdict"]}`),
+		},
+		{
+			Name: "repo_checks",
+			Description: "Read the CI of a branch or of a pull or merge request: each check or job, whether it passed, " +
+				"and the end of a failed one's log, which says what went wrong.",
+			Parameters: schema(`{"type":"object","properties":{
+				"repository":{"type":"string"},
+				"branch":{"type":"string","description":"A branch, such as main or one you pushed."},
+				"number":{"type":"integer","description":"A pull or merge request's number, instead of a branch."}},
+				"required":["repository"]}`),
+		},
 	}
 }
 
@@ -181,6 +223,69 @@ func (d *Dispatcher) toolRepoComment(ctx context.Context, a store.Agent, t store
 		return nil, err
 	}
 	return "commented", nil
+}
+
+func (d *Dispatcher) toolRepoCreateIssue(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	if value(in.Title) == "" {
+		return nil, errors.New("give the issue a title")
+	}
+	b, adapter, conn, err := d.repo(ctx, a, t, in.Repo)
+	if err != nil {
+		return nil, err
+	}
+	return adapter.CreateIssue(ctx, conn, b.Target, connectors.IssueEdit{
+		Title: in.Title, Body: in.Body, AddLabels: in.Labels, Assignees: in.Assignees,
+	})
+}
+
+func (d *Dispatcher) toolRepoUpdateIssue(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	change, err := itemKind(in.Kind)
+	if err != nil {
+		return nil, err
+	}
+	if in.Number < 1 {
+		return nil, errors.New("give the number of the issue or change")
+	}
+	if in.State != "" && in.State != "open" && in.State != "closed" {
+		return nil, fmt.Errorf("state must be open or closed, not %q", in.State)
+	}
+	e := connectors.IssueEdit{
+		Title: in.Title, Body: in.Body, State: in.State,
+		AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels, Assignees: in.Assignees,
+	}
+	if e.Title == nil && e.Body == nil && e.State == "" && len(e.AddLabels) == 0 && len(e.RemoveLabels) == 0 && e.Assignees == nil {
+		return nil, errors.New("give something to change")
+	}
+	b, adapter, conn, err := d.repo(ctx, a, t, in.Repo)
+	if err != nil {
+		return nil, err
+	}
+	return adapter.EditIssue(ctx, conn, b.Target, in.Number, change, e)
+}
+
+func (d *Dispatcher) toolRepoReview(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	if in.Number < 1 {
+		return nil, errors.New("give the number of the pull or merge request")
+	}
+	b, adapter, conn, err := d.repo(ctx, a, t, in.Repo)
+	if err != nil {
+		return nil, err
+	}
+	if err := adapter.Review(ctx, conn, b.Target, in.Number, in.Verdict, value(in.Body)); err != nil {
+		return nil, err
+	}
+	return "reviewed: " + in.Verdict, nil
+}
+
+func (d *Dispatcher) toolRepoChecks(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	if (in.Branch == "") == (in.Number < 1) {
+		return nil, errors.New("give a branch or the number of a pull or merge request")
+	}
+	b, adapter, conn, err := d.repo(ctx, a, t, in.Repo)
+	if err != nil {
+		return nil, err
+	}
+	return adapter.Checks(ctx, conn, b.Target, in.Branch, in.Number)
 }
 
 func (d *Dispatcher) toolRepoOpenChange(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {

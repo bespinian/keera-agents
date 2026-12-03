@@ -249,7 +249,7 @@ func TestCodeTools(t *testing.T) {
 		t.Fatalf("tools without a repository: %v", tools)
 	}
 	tools := codeTools([]store.Binding{{ID: "bnd_2", Mode: store.ModeRepo, Kind: "gitlab", Target: "acme/apps/web"}})
-	if len(tools) != 4 {
+	if len(tools) != 8 {
 		t.Fatalf("tools = %v", tools)
 	}
 	// The model learns the id and where to clone from.

@@ -374,6 +374,11 @@ type toolArgs struct {
 	Files       []protocol.FileData `json:"files"`
 	ToSubfolder string              `json:"to_subfolder_id"`
 	NewName     string              `json:"new_name"`
+	// For issues: labels to add and take off, and who works on one.
+	AddLabels    []string  `json:"add_labels"`
+	RemoveLabels []string  `json:"remove_labels"`
+	Assignees    *[]string `json:"assignees"`
+	Verdict      string    `json:"verdict"`
 }
 
 // decodeArgs reads a tool's arguments and trims every string but a file's
@@ -495,6 +500,14 @@ func (d *Dispatcher) callTool(ctx context.Context, a store.Agent, t store.Task, 
 		out, err = d.toolRepoComment(ctx, a, t, in)
 	case "repo_open_change":
 		out, err = d.toolRepoOpenChange(ctx, a, t, in)
+	case "repo_create_issue":
+		out, err = d.toolRepoCreateIssue(ctx, a, t, in)
+	case "repo_update_issue":
+		out, err = d.toolRepoUpdateIssue(ctx, a, t, in)
+	case "repo_review":
+		out, err = d.toolRepoReview(ctx, a, t, in)
+	case "repo_checks":
+		out, err = d.toolRepoChecks(ctx, a, t, in)
 	default:
 		return failed("there is no tool called %s", name)
 	}

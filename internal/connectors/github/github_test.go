@@ -17,6 +17,10 @@ import (
 type fake struct {
 	srv   *httptest.Server
 	posts map[string]map[string]any
+	// logs is where GitHub sends a job's log, on another server.
+	logs string
+	// deleted are the paths DELETE was asked for.
+	deleted []string
 }
 
 func newFake(t *testing.T) (*fake, *Adapter) {
@@ -29,11 +33,17 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 				_, _ = w.Write([]byte(`{"message":"Bad credentials"}`))
 				return
 			}
-			if r.Method == http.MethodPost {
+			if r.Method == http.MethodPost || r.Method == http.MethodPatch {
 				var in map[string]any
 				_ = json.NewDecoder(r.Body).Decode(&in)
-				f.posts[r.URL.Path] = in
-				w.WriteHeader(http.StatusCreated)
+				f.posts[r.Method+" "+r.URL.Path] = in
+				if r.Method == http.MethodPost {
+					f.posts[r.URL.Path] = in
+					w.WriteHeader(http.StatusCreated)
+				}
+			}
+			if r.Method == http.MethodDelete {
+				f.deleted = append(f.deleted, r.URL.Path)
 			}
 			_, _ = w.Write([]byte(body))
 		}
@@ -47,7 +57,27 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		{"number":3,"title":"A pull request","state":"open","pull_request":{}}]`))
 	mux.HandleFunc("GET /api/repos/acme/web/issues/2", reply(`{"number":2,"title":"Fix login","body":"It fails.","state":"open"}`))
 	mux.HandleFunc("GET /api/repos/acme/web/issues/2/comments", reply(`[{"body":"Me too","user":{"login":"bob"}}]`))
-	mux.HandleFunc("GET /api/repos/acme/web/pulls/3", reply(`{"number":3,"title":"PR","state":"open","head":{"ref":"keera/fix"}}`))
+	mux.HandleFunc("GET /api/repos/acme/web/pulls/3", reply(`{"number":3,"title":"PR","state":"open","head":{"ref":"keera/fix","sha":"abc"}}`))
+	mux.HandleFunc("POST /api/repos/acme/web/issues", reply(`{"number":10,"title":"Flaky","state":"open","body":"long"}`))
+	mux.HandleFunc("PATCH /api/repos/acme/web/issues/2", reply(`{}`))
+	mux.HandleFunc("POST /api/repos/acme/web/issues/2/labels", reply(`[]`))
+	mux.HandleFunc("DELETE /api/repos/acme/web/issues/2/labels/bug", reply(``))
+	mux.HandleFunc("DELETE /api/repos/acme/web/issues/2/labels/gone", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"Label does not exist"}`))
+	})
+	mux.HandleFunc("POST /api/repos/acme/web/pulls/3/reviews", reply(`{}`))
+	mux.HandleFunc("GET /api/repos/acme/web/commits/abc/check-runs", reply(`{"check_runs":[
+		{"id":54,"name":"lint","status":"completed","conclusion":"success"},
+		{"id":55,"name":"test","status":"completed","conclusion":"failure","html_url":"https://github.com/acme/web/runs/55"}]}`))
+	mux.HandleFunc("GET /api/repos/acme/web/commits/abc/status", reply(`{"statuses":[{"context":"deploy/preview","state":"pending"}]}`))
+	mux.HandleFunc("GET /api/repos/acme/web/actions/jobs/55/logs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, f.logs+"/log?sig=1", http.StatusFound)
+	})
 	mux.HandleFunc("GET /api/repos/acme/web/issues/3/comments", reply(`[{"body":"Thanks","user":{"login":"ada"},"created_at":"2026-11-03T10:00:00Z"}]`))
 	mux.HandleFunc("GET /api/repos/acme/web/pulls/3/comments", reply(`[{"body":"Rename this","user":{"login":"bob"},
 		"created_at":"2026-11-02T10:00:00Z","path":"login.go","line":null,"original_line":12}]`))
@@ -234,5 +264,66 @@ func TestIssuesBusy(t *testing.T) {
 	i, err := a.Issue(ctx, conn("tok"), "acme/busy", 7, false)
 	if err != nil || len(i.Comments) != maxComments || i.Comments[0].Body != "c51" || i.Comments[99].Body != "c150" {
 		t.Fatalf("Issue = %d comments, %v", len(i.Comments), err)
+	}
+}
+
+// Issues are opened and changed, pull requests reviewed, and a failed
+// check's log read from where GitHub keeps it, without the token.
+func TestWork(t *testing.T) {
+	f, _ := newFake(t)
+	logs := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("the token went to the log's server")
+		}
+		_, _ = w.Write([]byte("\x1b[32mok\x1b[0m setup\r\n--- FAIL: TestLogin\n"))
+	}))
+	t.Cleanup(logs.Close)
+	f.logs = logs.URL
+	a := New(connectors.Options{HTTP: logs.Client(), Endpoints: map[string]string{"api": f.srv.URL + "/api", "git": "https://git.test"}})
+	ctx := context.Background()
+
+	title, labels := "Flaky", []string{"bug"}
+	i, err := a.CreateIssue(ctx, conn("tok"), "acme/web", connectors.IssueEdit{Title: &title, AddLabels: labels, Assignees: &[]string{"ada"}})
+	if err != nil || i.Number != 10 || i.Body != "" {
+		t.Fatalf("CreateIssue = %+v, %v", i, err)
+	}
+	if got := f.posts["/api/repos/acme/web/issues"]; got["title"] != "Flaky" || got["labels"].([]any)[0] != "bug" || got["assignees"].([]any)[0] != "ada" {
+		t.Errorf("created %v", got)
+	}
+
+	_, err = a.EditIssue(ctx, conn("tok"), "acme/web", 2, false, connectors.IssueEdit{
+		State: "closed", AddLabels: []string{"fixed"}, RemoveLabels: []string{"bug", "gone"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.posts["PATCH /api/repos/acme/web/issues/2"]; got["state"] != "closed" || len(got) != 1 {
+		t.Errorf("patched %v", got)
+	}
+	if got := f.posts["/api/repos/acme/web/issues/2/labels"]; got["labels"].([]any)[0] != "fixed" {
+		t.Errorf("labels %v", got)
+	}
+	// A label it did not have is no error.
+	if len(f.deleted) != 1 {
+		t.Errorf("deleted %v", f.deleted)
+	}
+
+	if err := a.Review(ctx, conn("tok"), "acme/web", 3, "request_changes", "Rename it."); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.posts["/api/repos/acme/web/pulls/3/reviews"]; got["event"] != "REQUEST_CHANGES" || got["body"] != "Rename it." {
+		t.Errorf("review %v", got)
+	}
+	if err := a.Review(ctx, conn("tok"), "acme/web", 3, "comment", " "); err == nil {
+		t.Error("an empty comment passed")
+	}
+
+	c, err := a.Checks(ctx, conn("tok"), "acme/web", "", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Commit != "abc" || c.State != "failure" || len(c.Checks) != 3 || c.Checks[1].Log != "ok setup\n--- FAIL: TestLogin\n" ||
+		c.Checks[0].Log != "" || c.Checks[2].State != "pending" {
+		t.Fatalf("Checks = %+v", c)
 	}
 }

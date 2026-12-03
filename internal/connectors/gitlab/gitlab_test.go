@@ -27,11 +27,13 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 				_, _ = w.Write([]byte(`{"message":"401 Unauthorized"}`))
 				return
 			}
-			if r.Method == http.MethodPost {
+			if r.Method == http.MethodPost || r.Method == http.MethodPut {
 				var in map[string]any
 				_ = json.NewDecoder(r.Body).Decode(&in)
 				f.posts[r.URL.EscapedPath()] = in
-				w.WriteHeader(http.StatusCreated)
+				if r.Method == http.MethodPost {
+					w.WriteHeader(http.StatusCreated)
+				}
 			}
 			_, _ = w.Write([]byte(body))
 		}
@@ -48,6 +50,13 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		})
 	}
 	route("GET", "/api/v4/user", reply(`{"username":"project_1_bot"}`))
+	route("GET", "/api/v4/users", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("username") == "ada" {
+			reply(`[{"id":41}]`)(w, r)
+			return
+		}
+		reply(`[]`)(w, r)
+	})
 	mux.HandleFunc("/api/v4/projects/", func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.EscapedPath()
 		switch key {
@@ -79,6 +88,23 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 			reply(`[{"body":"Looks good","author":{"username":"bob"},"position":{"new_path":"app.go","new_line":null,"old_path":"app.go","old_line":4}},
 				{"body":"changed the description","system":true},
 				{"body":"Please review","author":{"username":"ada"}}]`)(w, r)
+		case "POST " + web + "/issues":
+			reply(`{"iid":10,"title":"Flaky","state":"opened"}`)(w, r)
+		case "PUT " + web + "/issues/7":
+			reply(`{"iid":7,"title":"Fix login","state":"closed"}`)(w, r)
+		case "POST " + web + "/merge_requests/8/approve", "POST " + web + "/merge_requests/8/notes":
+			reply(`{}`)(w, r)
+		case "GET " + web + "/pipelines":
+			if r.URL.Query().Get("ref") != "keera/fix" {
+				t.Errorf("ref = %s", r.URL.Query().Get("ref"))
+			}
+			reply(`[{"id":300,"sha":"abc","status":"failed"}]`)(w, r)
+		case "GET " + web + "/pipelines/300/jobs":
+			reply(`[{"id":1,"name":"lint","stage":"test","status":"success"},
+				{"id":2,"name":"unit","stage":"test","status":"failed","web_url":"https://gitlab.test/j/2"},
+				{"id":3,"name":"optional","stage":"test","status":"failed","allow_failure":true}]`)(w, r)
+		case "GET " + web + "/jobs/2/trace":
+			reply("section_start:1700000000:step_script\r\x1b[0K\x1b[31m--- FAIL: TestLogin\x1b[0m\n")(w, r)
 		case "POST " + web + "/issues/7/notes", "POST " + web + "/merge_requests":
 			reply(`{"iid":9,"title":"Draft: Fix login","state":"opened","web_url":"https://gitlab.test/acme/apps/web/-/merge_requests/9"}`)(w, r)
 		default:
@@ -232,5 +258,44 @@ func TestPerUser(t *testing.T) {
 	u, err := a.SignInURL(user, "https://k/cb", "st", "ch")
 	if err != nil || !strings.HasPrefix(u, srv.URL+"/oauth/authorize?") || !strings.Contains(u, "scope=api+openid+email") {
 		t.Errorf("SignInURL = %s, %v", u, err)
+	}
+}
+
+// Issues are opened and changed by usernames, merge requests approved and
+// commented on, and a failed job's log read without its markers.
+func TestWork(t *testing.T) {
+	f, a := newFake(t)
+	ctx := context.Background()
+	const web = "/api/v4/projects/acme%2Fapps%2Fweb"
+	title := "Flaky"
+	if _, err := a.CreateIssue(ctx, conn("tok"), "acme/apps/web", connectors.IssueEdit{Title: &title, AddLabels: []string{"bug", "ci"}, Assignees: &[]string{"@ada"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.posts[web+"/issues"]; got["labels"] != "bug,ci" || got["assignee_ids"].([]any)[0] != 41.0 {
+		t.Errorf("created %v", got)
+	}
+	if _, err := a.CreateIssue(ctx, conn("tok"), "acme/apps/web", connectors.IssueEdit{Title: &title, Assignees: &[]string{"nobody"}}); err == nil {
+		t.Error("an unknown user passed")
+	}
+	i, err := a.EditIssue(ctx, conn("tok"), "acme/apps/web", 7, false, connectors.IssueEdit{State: "closed", RemoveLabels: []string{"bug"}})
+	if err != nil || i.State != "closed" {
+		t.Fatalf("EditIssue = %+v, %v", i, err)
+	}
+	if got := f.posts[web+"/issues/7"]; got["state_event"] != "close" || got["remove_labels"] != "bug" {
+		t.Errorf("edited %v", got)
+	}
+	if err := a.Review(ctx, conn("tok"), "acme/apps/web", 8, "approve", "Nice."); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.posts[web+"/merge_requests/8/notes"]; got["body"] != "Nice." {
+		t.Errorf("review note %v", got)
+	}
+	c, err := a.Checks(ctx, conn("tok"), "acme/apps/web", "keera/fix", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Commit != "abc" || c.State != "failure" || len(c.Checks) != 3 || c.Checks[1].Name != "test: unit" ||
+		c.Checks[1].Log != "--- FAIL: TestLogin\n" || c.Checks[2].State != "success" {
+		t.Fatalf("Checks = %+v", c)
 	}
 }

@@ -168,6 +168,34 @@ func (f *fakeTools) made() []string {
 type fakeCode struct {
 	mu      sync.Mutex
 	changes []connectors.Change
+	// did is what the issue, review and checks calls were asked.
+	did []string
+}
+
+func (f *fakeCode) note(s string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.did = append(f.did, s)
+}
+
+func (f *fakeCode) CreateIssue(_ context.Context, _ connectors.Connection, path string, e connectors.IssueEdit) (connectors.Issue, error) {
+	f.note(fmt.Sprintf("create %s %q %v", path, *e.Title, e.AddLabels))
+	return connectors.Issue{Number: 9, Title: *e.Title}, nil
+}
+
+func (f *fakeCode) EditIssue(_ context.Context, _ connectors.Connection, path string, n int, change bool, e connectors.IssueEdit) (connectors.Issue, error) {
+	f.note(fmt.Sprintf("edit %s %d %v %s +%v -%v", path, n, change, e.State, e.AddLabels, e.RemoveLabels))
+	return connectors.Issue{Number: n, State: e.State}, nil
+}
+
+func (f *fakeCode) Review(_ context.Context, _ connectors.Connection, path string, n int, verdict, body string) error {
+	f.note(fmt.Sprintf("review %s %d %s %q", path, n, verdict, body))
+	return nil
+}
+
+func (f *fakeCode) Checks(_ context.Context, _ connectors.Connection, path, branch string, change int) (connectors.Checks, error) {
+	f.note(fmt.Sprintf("checks %s %q %d", path, branch, change))
+	return connectors.Checks{Commit: "abc", State: "failure", Checks: []connectors.Check{{Name: "test", State: "failure", Log: "FAIL x"}}}, nil
 }
 
 const codeKind = "dispatchcode"
@@ -721,6 +749,27 @@ func TestRepoToolsCheckTheBinding(t *testing.T) {
 	e.call(t, scout, task, "repo_open_change", fmt.Sprintf(`{"repository":%q,"branch":"keera/fix","title":"Fix"}`, mine.ID), "ok")
 	if len(code.changes) != 1 || code.changes[0].Base != "main" {
 		t.Fatalf("changes = %+v", code.changes)
+	}
+
+	// Issues are opened and changed, changes reviewed, and CI read.
+	e.call(t, scout, task, "repo_create_issue", fmt.Sprintf(`{"repository":%q,"body":"x"}`, mine.ID), "title")
+	e.call(t, scout, task, "repo_create_issue", fmt.Sprintf(`{"repository":%q,"title":"Flaky test","labels":["bug"]}`, mine.ID), "ok")
+	e.call(t, scout, task, "repo_create_issue", fmt.Sprintf(`{"repository":%q,"title":"x"}`, theirs.ID), "not one of your repositories")
+	e.call(t, scout, task, "repo_update_issue", fmt.Sprintf(`{"repository":%q,"number":9,"kind":"issue"}`, mine.ID), "something to change")
+	e.call(t, scout, task, "repo_update_issue", fmt.Sprintf(`{"repository":%q,"number":9,"kind":"issue","state":"done"}`, mine.ID), "open or closed")
+	e.call(t, scout, task, "repo_update_issue",
+		fmt.Sprintf(`{"repository":%q,"number":9,"kind":"issue","state":"closed","add_labels":["fixed"],"remove_labels":["bug"]}`, mine.ID), "ok")
+	e.call(t, scout, task, "repo_review", fmt.Sprintf(`{"repository":%q,"number":7,"verdict":"request_changes","body":"Rename it."}`, mine.ID), "ok")
+	e.call(t, scout, task, "repo_checks", fmt.Sprintf(`{"repository":%q}`, mine.ID), "a branch or the number")
+	if got := e.call(t, scout, task, "repo_checks", fmt.Sprintf(`{"repository":%q,"number":7}`, mine.ID), "ok"); !strings.Contains(got, "FAIL x") {
+		t.Errorf("checks = %s", got)
+	}
+	want := []string{
+		`create acme/web "Flaky test" [bug]`, "edit acme/web 9 false closed +[fixed] -[bug]",
+		`review acme/web 7 request_changes "Rename it."`, `checks acme/web "" 7`,
+	}
+	if !slices.Equal(code.did, want) {
+		t.Fatalf("did %q", code.did)
 	}
 
 	if _, err := e.d.GitRemote(e.ctx, scout, task, theirs.ID); err == nil {

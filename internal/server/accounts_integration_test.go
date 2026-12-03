@@ -157,6 +157,22 @@ func (fakeCode) OpenChange(context.Context, connectors.Connection, string, conne
 	return connectors.Issue{}, nil
 }
 
+func (fakeCode) CreateIssue(context.Context, connectors.Connection, string, connectors.IssueEdit) (connectors.Issue, error) {
+	return connectors.Issue{}, nil
+}
+
+func (fakeCode) EditIssue(context.Context, connectors.Connection, string, int, bool, connectors.IssueEdit) (connectors.Issue, error) {
+	return connectors.Issue{}, nil
+}
+
+func (fakeCode) Review(context.Context, connectors.Connection, string, int, string, string) error {
+	return nil
+}
+
+func (fakeCode) Checks(context.Context, connectors.Connection, string, string, int) (connectors.Checks, error) {
+	return connectors.Checks{}, nil
+}
+
 // A connector people sign in to acts as whoever a task is for.
 func TestAccounts(t *testing.T) {
 	ta := startApp(t)
