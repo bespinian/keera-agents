@@ -31,14 +31,14 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		App:      true,
 		Fields: []connectors.Field{
 			{
-				Name: "key", Label: "Key", Secret: true, Required: true,
+				Name: "key", Label: "API key", Secret: true, Required: true,
 				Help: "A random key of at least 32 characters, such as from 'openssl rand -hex 32'. " +
 					"Open WebUI sends it with every request.",
 			},
 		},
 		Setup: "1. In Open WebUI, open **Admin Panel → Settings → Connections** and add an " +
 			"**OpenAI API** connection.\n" +
-			"2. Enter {url} as its **URL**, and the key above as its **Key**.\n" +
+			"2. Enter {url} as its **URL**, and the API key above as its **Key**.\n" +
 			"3. Turn on **Advanced**, and under **Headers** enter " +
 			"`{\"X-Keera-User\": \"{{USER_EMAIL}}\", \"X-Keera-Task\": \"{{TASK}}\"}`. " +
 			"The first says who is asking, so each agent's access rule applies to them.\n" +

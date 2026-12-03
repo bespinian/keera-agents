@@ -174,7 +174,7 @@ export function noRuntime(me) {
   if (me.runtime && me.runtime.driver) return null;
   return banner(
     "warn",
-    "This deployment has no machine runtime set up, so agents and workspaces cannot start yet. Its operator sets one up.",
+    "Agents and workspaces cannot start yet: nothing is set up to run them. Ask your operator.",
   );
 }
 
@@ -300,7 +300,7 @@ export async function agentForm(ctx, agent) {
   };
   mcpAll.input.addEventListener("change", syncServers);
   mcpGrid.hidden = mcpAll.input.checked;
-  const mcp = fold("MCP servers", field("MCP servers it may call", h("div", {}, mcpAll.el, mcpGrid), mcpHint));
+  const mcp = fold("MCP servers", field("It may call", h("div", {}, mcpAll.el, mcpGrid), mcpHint));
   mcp.open = a.mcp_servers != null;
 
   const { project, owner, rows } = projectOwnerRows({
@@ -358,7 +358,7 @@ export async function agentForm(ctx, agent) {
 
   const machine = machineFold(me, a.class || {}, {
     memory: "Such as 512Mi or 2Gi.",
-    disk: "Its workspace and memory. They survive restarts. Fixed once the agent exists.",
+    disk: "Its files and memory. They survive restarts. Fixed once the agent exists.",
     diskFixed: Boolean(agent),
   });
   const maxSteps = h("input", {
@@ -413,7 +413,7 @@ export async function agentForm(ctx, agent) {
       field(
         "Max steps per task",
         maxSteps,
-        "Each reply and tool call is a step. A task that reaches this stops. Empty means no limit; the task's time limit still applies.",
+        "Each reply and tool call is a step. A task that reaches this stops. The task's time limit still applies.",
       ),
     ),
   );

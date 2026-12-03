@@ -122,7 +122,7 @@ func TestReceiveRefusesWhoMayNotGiveWork(t *testing.T) {
 		msg   hookBody
 		reply string
 	}{
-		{"a guest from another workspace", hookBody{ID: "1", Channel: "open", Email: "ada@example.ch", Outside: true}, "own workspace"},
+		{"a guest from another workspace", hookBody{ID: "1", Channel: "open", Email: "ada@example.ch", Outside: true}, "not from guests"},
 		{"no email", hookBody{ID: "2", Channel: "open"}, "could not tell who you are"},
 		{"not in the organisation", hookBody{ID: "3", Channel: "open", Email: "eve@example.ch"}, "eve@example.ch is not one of them"},
 		{"a disabled account", hookBody{ID: "4", Channel: "open", Email: "dis@example.ch"}, "disabled"},

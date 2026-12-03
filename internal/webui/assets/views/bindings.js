@@ -97,7 +97,7 @@ export async function bindingsTab(ctx, agent) {
           cell: modePill,
         },
         {
-          label: "Task",
+          label: "What it does",
           cell: (b) =>
             b.mode === "watch" && b.prompt
               ? h("div", { class: "faint clamp-2" }, b.prompt)
@@ -140,7 +140,7 @@ export async function bindingsTab(ctx, agent) {
                             : b.mode === "read" || b.mode === "write"
                               ? `${agent.name} loses the tools of this connector. What it changed there stays.`
                               : `${agent.name} stops using this folder. Its files stay where they are.`,
-                      confirmLabel: "Remove",
+                      confirmLabel: "Remove connector",
                       danger: true,
                       onConfirm: () => api.deleteBinding(b.id),
                       done: "Connector removed",

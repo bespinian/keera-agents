@@ -218,14 +218,14 @@ func podmanState(in podmanInspect) (State, string) {
 		return Pending, "starting"
 	case s.Status == "exited" || s.Status == "stopped":
 		if s.OOMKilled {
-			return Failed, "the runtime ran out of memory"
+			return Failed, "the machine ran out of memory"
 		}
 		// A stop looks like this. A crash with on-failure is restarted, so a
 		// container that stays down with these codes was stopped.
 		if s.ExitCode == 0 || s.ExitCode == exitSIGTERM || s.ExitCode == exitSIGKILL {
 			return Suspended, "its files are kept"
 		}
-		detail := fmt.Sprintf("the runtime exited with status %d", s.ExitCode)
+		detail := fmt.Sprintf("the machine stopped with status %d", s.ExitCode)
 		if s.Error != "" {
 			detail += ": " + s.Error
 		}

@@ -96,7 +96,6 @@ function operatorKeyForm() {
     class: "input",
     type: "password",
     id: "operator-key",
-    placeholder: "keera operator key",
     autocomplete: "current-password",
   });
   const label = "Sign in with the operator key";

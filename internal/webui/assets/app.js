@@ -528,7 +528,7 @@ function creditNotice() {
   return banner(
     "bad",
     { style: { marginBottom: "16px" } },
-    `No agent or workspace starts: ${refusal.message}`,
+    `Agents and workspaces cannot start. ${refusal.message}`,
     isAdmin(shellCtx) ? gatewayBilling(state.me, "Open Billing in Keera Gateway", { marginLeft: "8px" }) : null,
   );
 }

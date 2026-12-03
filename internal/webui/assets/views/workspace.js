@@ -149,7 +149,7 @@ async function overviewTab(ctx, w) {
       // The coding agent can switch to any model its key may use.
       fact("Model", [gatewayModelLink(ctx, w.model), h("span", { class: "muted" }, " to start with")]),
       keyLink ? fact("API key", keyLink) : null,
-      fact("Experience", EXPERIENCES[w.experience]?.what || w.experience),
+      fact("Opens in", EXPERIENCES[w.experience]?.what || w.experience),
       fact("Budget", w.budget_micros ? `${money(w.budget_micros)} a month` : "None of its own"),
       fact("Machine", machineText(w.class)),
       fact("Created", date(w.created_at)),

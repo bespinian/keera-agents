@@ -211,7 +211,7 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request, p Principal)
 	// names them in this header. Each would be a task for the agent.
 	if r.Header.Get(taskHeader) != "" {
 		return refuse(http.StatusBadRequest, "not_a_chat_message", "agents answer chat messages only; "+
-			"for titles, tags and follow-ups, choose a model of Keera Gateway as Open WebUI's task model")
+			"for titles, tags and follow-ups, choose a model of Keera Gateway as Open WebUI's External Task Model")
 	}
 	a, err := s.agentNamed(r, p, in.Model)
 	if err != nil {

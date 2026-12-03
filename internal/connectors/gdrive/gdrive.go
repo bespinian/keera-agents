@@ -86,7 +86,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"A service account has no storage of its own, so agents can then add files only in a shared drive.", scope),
 		TargetLabel: "Folder",
 		TargetHelp: "A folder's ID, the last part of its URL, or root. On a connector people sign in to, " +
-			"root is the My Drive of whoever the agent works for.",
+			"enter root for the My Drive of whoever gives the agent work.",
 	}
 }
 

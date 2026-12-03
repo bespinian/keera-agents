@@ -45,7 +45,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "LinkedIn",
 		Vendor:   "LinkedIn",
 		Category: "Social",
-		Summary:  "Post to LinkedIn as a person, with text and a link, and delete those posts.",
+		Summary:  "Agents post to LinkedIn as a person, with text and a link, and delete those posts.",
 		Fields:   []connectors.Field{li.TokenField()},
 		Setup:    a.c.Setup(app, "the person agents post as"),
 	}

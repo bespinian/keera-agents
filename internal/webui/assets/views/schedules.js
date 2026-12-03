@@ -399,7 +399,7 @@ export function ruleToCron(rule) {
 export function ruleProblem(rule) {
   if (rule.repeat === "custom") return cronProblem(rule.cron);
   if ((rule.repeat === "week" || rule.repeat === "often") && !rule.days.length) return "Pick at least one day.";
-  if (rule.repeat === "often" && rule.to <= rule.from) return "The end of the day comes before its start.";
+  if (rule.repeat === "often" && rule.to <= rule.from) return "Until must be later than From.";
   if (rule.repeat !== "often" && !/^\d\d:\d\d$/.test(rule.time)) return "Say at what time it runs.";
   return "";
 }
@@ -673,8 +673,7 @@ export function openScheduleEditor(ctx, { schedule = null, agent = null, agents 
       field(
         "Send the result to",
         reply,
-        "A channel of the agent's, or your direct messages. Add one on the agent's Connectors tab. " +
-          "A chat set to * is not listed: it names no one place to post.",
+        "A channel of the agent's, or your direct messages. Add one on the agent's Connectors tab.",
       ),
       h("div", { class: "field" }, enabled.el),
     ),

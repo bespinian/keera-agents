@@ -53,8 +53,8 @@ func New(opts connectors.Options) *Adapter {
 		HTTP:    a.hc,
 		SignIn: connectors.SignIn{
 			Fields: []connectors.Field{
-				{Name: "client_id", Label: "Application ID", Required: true},
-				{Name: "client_secret", Label: "Secret", Secret: true, Required: true},
+				{Name: "client_id", Label: "Client ID", Required: true, Help: "The application's Application ID."},
+				{Name: "client_secret", Label: "Client secret", Secret: true, Required: true, Help: "The application's Secret."},
 				selfManaged,
 			},
 			Setup: "1. In your group's or instance's settings, under **Applications**, add an **OAuth application**.\n" +

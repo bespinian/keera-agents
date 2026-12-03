@@ -173,7 +173,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"A service account has no storage of its own, so agents can then change spreadsheets but not create new ones.",
 			scope, workspace.DriveMetadata, workspace.DriveFile),
 		TargetLabel: "Spreadsheet",
-		TargetHelp:  "A spreadsheet's link or id, or * for every spreadsheet the connector can see.",
+		TargetHelp:  "A spreadsheet's link or ID, or * for every spreadsheet the connector can see.",
 		AnyTarget:   true,
 	}
 }

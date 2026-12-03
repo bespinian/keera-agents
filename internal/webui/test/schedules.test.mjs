@@ -101,7 +101,7 @@ test("a rule with something missing says what", () => {
   assert.match(ruleProblem({ ...rule, days: [] }), /day/);
   assert.match(
     ruleProblem({ ...rule, repeat: "often", from: 10, to: 9 }),
-    /before/,
+    /later than/,
   );
   assert.match(ruleProblem({ ...rule, time: "" }), /time/);
   assert.match(

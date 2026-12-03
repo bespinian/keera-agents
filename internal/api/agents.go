@@ -777,7 +777,7 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 		// Both give work, and a workspace takes none.
 		return badRequest("a workspace takes no tasks, so it connects with files, repo, read or write")
 	case len(modes) == 0:
-		return badRequest(cmp.Or(desc.Label, c.Kind) + " connects to no agent")
+		return badRequest(cmp.Or(desc.Label, c.Kind) + " cannot be added to an agent")
 	case !slices.Contains(modes, in.Mode):
 		return badRequest(desc.Label + " takes the mode " + orList(modes))
 	case in.Target == "":
@@ -881,7 +881,7 @@ func mayNameMailbox(p Principal, desc connectors.Descriptor, c store.Connection,
 	if !desc.Mailbox || c.PerUser || p.CanAdmin() || strings.EqualFold(target, p.Email) {
 		return nil
 	}
-	return errors.New("only an administrator can connect an agent to someone other than yourself")
+	return errors.New("only an administrator can connect an agent to someone else's mailbox or meetings")
 }
 
 // heldByOther returns a chat binding of an agent someone other than a's

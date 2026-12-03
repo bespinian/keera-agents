@@ -280,7 +280,7 @@ export async function connectorView(ctx) {
     ),
     sectionHead(
       "Where agents use it",
-      hiddenUses > 0 ? `and in ${hiddenUses} ${plural(hiddenUses, "workspace")} of other people` : null,
+      hiddenUses > 0 ? `and in ${hiddenUses} other ${plural(hiddenUses, "person's", "people's")} ${plural(hiddenUses, "workspace")}` : null,
       { margin: "0" },
     ),
     table(
@@ -389,7 +389,7 @@ export async function catalogueView(ctx) {
       pick: admin ? (r) => openEditor(ctx, kinds, null, r.k) : (r) => showKind(r.k),
       pickTitle: admin ? "Add a connector to this service" : "What agents can do with it",
       emptyTitle: "No services",
-      emptyBody: "This build knows no connectors.",
+      emptyBody: "No services are available.",
       search: (r) =>
         [r.k.label, r.k.kind, r.k.vendor, r.k.category, r.k.summary, ...(r.k.tools || []).map((t) => t.name)].join(" "),
       searchLabel: "services",
@@ -624,9 +624,6 @@ function openEditor(ctx, kinds, conn, kind = null) {
               { class: "preview" },
               render(setupText(setup, !!(conn && (conn.webhook_url || conn.app_url)), callbackURL)),
             ),
-            (kind.chat || kind.app) && !conn
-              ? "The URL is known once the connector is saved. It shows then, and when you edit it."
-              : null,
           )
         : null,
     );
@@ -636,7 +633,7 @@ function openEditor(ctx, kinds, conn, kind = null) {
 
   formModal({
     title: conn ? `Edit ${conn.name}` : `Add ${kind.label}`,
-    subtitle: conn ? kindLabel(conn.kind, kinds) : `${kind.label}. It is checked with the service before it is saved.`,
+    subtitle: conn ? kindLabel(conn.kind, kinds) : "It is checked with the service before it is saved.",
     wide: true,
     body: h(
       "form",

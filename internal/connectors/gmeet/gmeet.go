@@ -104,11 +104,11 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Summary:  "Agents read a person's Google Meet meetings: who came, recordings and transcripts.",
 		Fields:   workspace.DelegationFields("Google Meet REST API"),
 		Setup: workspace.DelegationSetup("Google Meet REST API", scope, "read the meetings of anyone in your domain",
-			"Bind each agent to the person whose meetings it reads.",
+			"On each agent's **Connectors** tab, add this connector with the person whose meetings it reads.",
 			"In Meet, turn on transcripts or recordings in the meetings agents should read."),
 		TargetLabel: "Person",
 		TargetHelp: "The email of the person whose meetings agents read, such as ada@acme.com. On a connector people sign in to, " +
-			"me: whoever gives the agent work.",
+			"enter me for whoever gives the agent work.",
 		Mailbox: true,
 	}
 }

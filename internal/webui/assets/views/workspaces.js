@@ -74,7 +74,7 @@ function workspaceTable(ctx, workspaces, all) {
         sortKey: (w) => w.name,
       },
       {
-        label: "Experience",
+        label: "Opens in",
         shrink: true,
         cell: (w) => h("span", { class: "muted" }, EXPERIENCES[w.experience]?.name || w.experience),
         sortKey: (w) => w.experience,
@@ -239,7 +239,7 @@ export async function workspaceForm(ctx, workspace) {
         "form",
         {},
         field(
-          "What you work in",
+          "Opens in",
           [tiles.tiles, tiles.chosenRow],
           "Changing it restarts the machine. Your files stay.",
         ),
@@ -290,8 +290,8 @@ function sshKeysCard(ctx, keys) {
               () =>
                 confirm({
                   title: `Remove ${k.name || "this key"}?`,
-                  body: "It no longer lets you into your workspaces, from the next minutes on.",
-                  confirmLabel: "Remove",
+                  body: "Within a few minutes, it no longer lets you into your workspaces.",
+                  confirmLabel: "Remove key",
                   danger: true,
                   onConfirm: () => api.deleteSSHKey(k.id),
                   done: "Key removed",

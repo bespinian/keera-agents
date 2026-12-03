@@ -416,7 +416,7 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request, p Principal) er
 // members lists the people an administrator can create an agent for.
 func (s *Server) members(w http.ResponseWriter, r *http.Request, p Principal) error {
 	if !p.CanAdmin() {
-		return forbid("only administrators see the organisation's members")
+		return forbid("only an administrator can see the organisation's members")
 	}
 	users, err := s.gw.Members(r.Context(), p.Token, p.OrgID)
 	if err != nil {
@@ -429,7 +429,7 @@ func (s *Server) members(w http.ResponseWriter, r *http.Request, p Principal) er
 // its tasks this week.
 func (s *Server) orgs(w http.ResponseWriter, r *http.Request, p Principal) error {
 	if !p.Unrestricted {
-		return forbid("only an operator sees every organisation")
+		return forbid("only an operator can see every organisation")
 	}
 	ctx := r.Context()
 	orgs, err := s.orgList.get(ctx, p.Token, s.gw.Orgs)

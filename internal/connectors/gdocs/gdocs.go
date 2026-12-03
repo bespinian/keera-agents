@@ -109,7 +109,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"A service account has no storage of its own, so agents can then change documents but not create new ones.",
 			scope, workspace.DriveMetadata, workspace.DriveFile),
 		TargetLabel: "Document",
-		TargetHelp:  "A document's link or id, or * for every document the connector can see.",
+		TargetHelp:  "A document's link or ID, or * for every document the connector can see.",
 		AnyTarget:   true,
 	}
 }

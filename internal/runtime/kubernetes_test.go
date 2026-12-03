@@ -378,7 +378,7 @@ func TestStatus(t *testing.T) {
 		{
 			"no pod yet",
 			`{"spec":{"replicas":1},"status":{}}`,
-			"", Pending, "waiting for its pod; if it stays so, see the StatefulSet's events",
+			"", Pending, "waiting to start; if this lasts, ask your operator",
 		},
 	}
 	for _, tc := range cases {

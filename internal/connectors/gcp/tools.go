@@ -42,7 +42,7 @@ func (a *Adapter) toolSet() apitool.Set {
 	return apitool.Set{
 		{
 			Name:        "search_resources",
-			Description: "Searches the project's resources of every kind, such as VMs, buckets, clusters and databases, with Cloud Asset Inventory.",
+			Description: "Search the project's resources of every kind, such as VMs, buckets, clusters and databases, with Cloud Asset Inventory.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"query": {"type": "string", "description": "Cloud Asset search query, such as name:web or labels.env:prod or state:RUNNING. Empty finds all."},
 				"asset_types": {"type": "array", "items": {"type": "string"}, "description": "Only these types, such as compute.googleapis.com/Instance."},
@@ -52,7 +52,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "list_instances",
-			Description: "Lists the project's Compute Engine VMs in every zone, with status, machine type and IP addresses.",
+			Description: "List the project's Compute Engine VMs in every zone, with status, machine type and IP addresses.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"filter": {"type": "string", "description": "Compute Engine filter, such as status = RUNNING or labels.env = prod."},
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
@@ -61,7 +61,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "logs",
-			Description: "Reads the project's log entries from Cloud Logging, newest first.",
+			Description: "Read the project's log entries from Cloud Logging, newest first.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"filter": {"type": "string", "description": "Logging query, such as resource.type=\"k8s_container\" AND severity>=ERROR."},
 				` + sinceArg + `,
@@ -71,7 +71,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "metrics",
-			Description: "Reads time series from Cloud Monitoring, newest points first.",
+			Description: "Read time series from Cloud Monitoring, newest points first.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"filter": {"type": "string", "description": "Monitoring filter naming one metric type, such as metric.type = \"compute.googleapis.com/instance/cpu/utilization\"."},
 				` + sinceArg + `,
@@ -83,7 +83,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "list_buckets",
-			Description: "Lists the project's Cloud Storage buckets.",
+			Description: "List the project's Cloud Storage buckets.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
 			}}`),
@@ -91,7 +91,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "list_objects",
-			Description: "Lists the objects in a bucket of the project, one folder level at a time.",
+			Description: "List the objects in a bucket of the project, one folder level at a time.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"bucket": {"type": "string"},
 				"prefix": {"type": "string", "description": "Only objects whose names start with this, such as reports/2024/."},
@@ -101,7 +101,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "read_object",
-			Description: "Reads a text object in a bucket of the project, 48 KiB at a time. For the rest, read again from next_offset.",
+			Description: "Read a text object in a bucket of the project, 48 KiB at a time. For the rest, read again from next_offset.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"bucket": {"type": "string"},
 				"name": {"type": "string", "description": "The object's whole name, such as reports/2024/q1.csv."},
@@ -111,14 +111,14 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "instance_start",
-			Description: "Starts a stopped Compute Engine VM.",
+			Description: "Start a stopped Compute Engine VM.",
 			Parameters:  apitool.Schema(instanceArgs),
 			Write:       true,
 			Run:         a.instanceAction("start"),
 		},
 		{
 			Name:        "instance_stop",
-			Description: "Stops a running Compute Engine VM.",
+			Description: "Stop a running Compute Engine VM.",
 			Parameters:  apitool.Schema(instanceArgs),
 			Write:       true,
 			Run:         a.instanceAction("stop"),

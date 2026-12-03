@@ -32,7 +32,7 @@ const NAME = "name";
 const GROUPS = [
   { key: "project", label: "Project" },
   { key: "agent", label: "Agent" },
-  { key: "user", label: "User" },
+  { key: "user", label: "Owner" },
   { key: "day", label: "Day" },
 ];
 

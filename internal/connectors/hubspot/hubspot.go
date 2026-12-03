@@ -71,7 +71,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "HubSpot",
 		Vendor:   "HubSpot",
 		Category: "CRM",
-		Summary:  "Find, read, create and update contacts, companies, deals and tickets, and add notes to them.",
+		Summary:  "Agents find, read, create and update contacts, companies, deals and tickets, and add notes to them.",
 		Fields: []connectors.Field{{
 			Name: "access_token", Label: "Service key", Secret: true, Required: true,
 			Help: "A service key, or the access token of a legacy private app, starting with pat-.",

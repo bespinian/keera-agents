@@ -83,7 +83,7 @@ export async function skillsView(ctx) {
         search: (k) => `${k.name} ${k.description}`,
         searchLabel: "skills",
         sortBy: "Name",
-        emptyTitle: "No skill yet",
+        emptyTitle: "No skills yet",
         emptyBody: h(
           "span",
           {},
@@ -163,7 +163,7 @@ function skillForm(ctx, skill) {
 function uploadSkill(ctx, skill) {
   const file = h("input", { type: "file", class: "input", accept: ".md,.zip,.skill,text/markdown,application/zip" });
   formModal({
-    title: skill ? `Upload a new ${skill.name}` : "Upload a skill",
+    title: skill ? `Upload a new version of ${skill.name}` : "Upload a skill",
     body: h(
       "form",
       {},
@@ -172,7 +172,7 @@ function uploadSkill(ctx, skill) {
         "File",
         file,
         "A SKILL.md, or a zip of a skill's folder with its SKILL.md and other text files, " +
-          "as Claude, pi and Cline use them. A .skill file from Claude is such a zip.",
+          "as Claude, Pi and Cline use them. A .skill file from Claude is such a zip.",
       ),
     ),
     submitLabel: "Upload",
@@ -303,7 +303,7 @@ function usersCard(ctx, skill) {
     [
       rows.length ? h("div", { class: "mini-list" }, rows) : null,
       hidden > 0
-        ? h("div", { class: "card-body faint small" }, `And ${hidden} ${plural(hidden, "workspace")} of other members.`)
+        ? h("div", { class: "card-body faint small" }, `And ${hidden} other ${plural(hidden, "person's", "people's")} ${plural(hidden, "workspace")}.`)
         : null,
       !skill.used_by ? empty("Not given to any agent yet", "Give it to an agent on the agent's Skills tab.") : null,
     ],
@@ -453,7 +453,7 @@ export async function skillsTab(ctx, subject) {
           empty(
             "No skills yet",
             subject.can_edit
-              ? "Give it skills from the organisation's, with Choose skills."
+              ? "Choose skills to give it."
               : "Its owner or an administrator can give it skills.",
           ),
         ),

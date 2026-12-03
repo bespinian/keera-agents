@@ -40,8 +40,8 @@ var (
 )
 
 // TargetHelp explains a binding's target in the panel.
-const TargetHelp = "The mailbox's email address, such as assistant@example.com. On a connector people sign in to, " +
-	"me is the mailbox of whoever gives the agent work."
+const TargetHelp = "The mailbox's email address, such as assistant@acme.com. On a connector people sign in to, " +
+	"enter me for the mailbox of whoever gives the agent work."
 
 // Client calls Graph under one mailbox.
 type Client struct {

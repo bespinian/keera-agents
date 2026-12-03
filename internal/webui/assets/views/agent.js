@@ -197,8 +197,8 @@ async function overviewTab(ctx, agent) {
                   h(
                     "div",
                     { class: "wrap-chips" },
-                    agent.transcription_model ? pill(`${agent.transcription_model}, transcribes`) : null,
-                    (agent.ask_models || []).map((m) => pill(`${m}, to ask`)),
+                    agent.transcription_model ? pill(`${agent.transcription_model} (transcription)`) : null,
+                    (agent.ask_models || []).map((m) => pill(`${m} (to ask)`)),
                   ),
                 )
               : null,
@@ -226,7 +226,7 @@ async function overviewTab(ctx, agent) {
                 )
               : null,
             fact(
-              "Takes work from",
+              "Who may give it work",
               agent.access === "people"
                 ? `${ACCESS.people}: ${(agent.allowed_emails || []).join(", ")}`
                 : ACCESS[agent.access] || agent.access,
@@ -341,7 +341,7 @@ function takeOverCard(ctx, agent) {
   if (!isAdmin(ctx) || agent.owner_id === ctx.state.me.user_id) return null;
   return actionCard(
     "Take over this agent",
-    `Its owner is ${agent.owner_email}. Take it over when they left or can no longer look after it.`,
+    `Its owner is ${agent.owner_email}. Take it over if they have left or can no longer look after it.`,
     h(
       "button",
       {
@@ -350,7 +350,7 @@ function takeOverCard(ctx, agent) {
           confirm({
             title: `Take over ${agent.name}?`,
             body:
-              "You become its owner, and it gets a new gateway key in your name. " +
+              "You become its owner, and it gets a new API key in your name. " +
               "What it spends and does from now on counts as yours.",
             confirmLabel: "Take over",
             onConfirm: () => api.takeOverAgent(agent.id),

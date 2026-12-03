@@ -111,9 +111,9 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "Salesforce",
 		Vendor:   "Salesforce",
 		Category: "CRM",
-		Summary:  "Query, search, read, create and update records such as accounts, contacts, opportunities, leads and cases.",
+		Summary:  "Agents query, search, read, create and update records such as accounts, contacts, opportunities, leads and cases.",
 		Fields:   fields(),
-		Setup: "1. In Salesforce Setup, create a user for your agents, best with the **Salesforce Integration** user licence.\n" +
+		Setup: "1. In Salesforce Setup, create a user for your agents, ideally with the **Salesforce Integration** user licence.\n" +
 			"2. Give that user a permission set with **API Enabled** and access to only the objects and fields agents may read or change.\n" +
 			"3. Create an **External Client App** (or an existing Connected App) with OAuth enabled and the scope **Manage user data via APIs (api)**.\n" +
 			"4. In its policies, enable the **Client Credentials Flow** and set the user from step 1 as the run-as user.\n" +

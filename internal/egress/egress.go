@@ -127,7 +127,7 @@ func (p Policy) Dial() func(ctx context.Context, network, addr string) (net.Conn
 		why = "inside this network, connectors may only reach " + strings.Join(p.PrivateHosts, ", ")
 	}
 	closed := newDialer(denyDial(append(slices.Clone(p.Deny), insideNetwork...),
-		why+"; see KEERA_AGENTS_UPSTREAM_PRIVATE"))
+		why+"; ask your operator to allow it in KEERA_AGENTS_UPSTREAM_PRIVATE"))
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(addr)
 		if err == nil && slices.Contains(p.PrivateHosts, strings.ToLower(host)) {
@@ -162,7 +162,7 @@ func denyDial(deny []netip.Prefix, why string) func(network, address string, _ s
 		ip := ap.Addr().WithZone("").Unmap()
 		for _, p := range deny {
 			if p.Contains(ip) || p.Contains(embedded(ip)) {
-				return fmt.Errorf("keera-agents does not connect to %s; %s", ip, why)
+				return fmt.Errorf("Keera Agents does not connect to %s; %s", ip, why)
 			}
 		}
 		return nil

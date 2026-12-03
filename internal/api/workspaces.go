@@ -76,7 +76,7 @@ func (s *Server) listWorkspaces(w http.ResponseWriter, r *http.Request, p Princi
 	owner := p.UserID
 	if all, _ := strconv.ParseBool(r.URL.Query().Get("all")); all {
 		if !p.CanAdmin() {
-			return forbid("only an administrator sees other people's workspaces")
+			return forbid("only an administrator can see other people's workspaces")
 		}
 		owner = ""
 	}

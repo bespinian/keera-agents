@@ -113,7 +113,7 @@ func (d *Dispatcher) receive(ctx context.Context, adapter connectors.Chat, conn 
 		return
 	}
 	if msg.Sender.Outside {
-		reply("I only take work from people in this organisation's own workspace.")
+		reply("I only take work from people in this organisation, not from guests.")
 		return
 	}
 	if msg.Sender.Email == "" {

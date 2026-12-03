@@ -78,7 +78,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"the billing administrator must also let subscription users see charges.\n" +
 			"4. If agents may start and stop virtual machines, also assign it **Virtual Machine Contributor**, " +
 			"on the subscription or only on the resource groups they may touch.\n" +
-			"5. Bind each agent to a subscription by its ID.",
+			"5. On each agent's **Connectors** tab, add this connector with a subscription's ID.",
 		TargetLabel: "Subscription",
 		TargetHelp:  "The subscription's ID, such as 00000000-0000-0000-0000-000000000000.",
 	}

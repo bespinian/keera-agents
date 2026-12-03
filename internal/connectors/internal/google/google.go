@@ -47,10 +47,10 @@ func (a *Auth) Accounts(scope, apis string) oauth.Accounts {
 		SignIn: connectors.SignIn{
 			Fields: []connectors.Field{
 				{
-					Name: "client_id", Label: "OAuth client ID", Required: true,
+					Name: "client_id", Label: "Client ID", Required: true,
 					Help: "The client ID of an OAuth client of type Web application.",
 				},
-				{Name: "client_secret", Label: "OAuth client secret", Secret: true, Required: true},
+				{Name: "client_secret", Label: "Client secret", Secret: true, Required: true},
 			},
 			Setup: "1. In a Google Cloud project, enable the " + apis + " in the [API library](https://console.cloud.google.com/apis/library).\n" +
 				"2. In Google Auth Platform, set the [audience](https://console.cloud.google.com/auth/audience) to **Internal**, " +

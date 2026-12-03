@@ -60,10 +60,10 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Summary:  "Agents search, read, send, answer, draft and label mail in a Gmail mailbox.",
 		Fields:   workspace.DelegationFields("Gmail API"),
 		Setup: workspace.DelegationSetup("Gmail API", scope, "act as any mailbox in your domain",
-			"Bind each agent to one mailbox, best one made for it, such as assistant@acme.com."),
+			"On each agent's **Connectors** tab, add this connector with one mailbox, ideally one made for the agent, such as assistant@acme.com."),
 		TargetLabel: "Mailbox",
 		TargetHelp: "The mailbox's address, such as assistant@acme.com. On a connector people sign in to, " +
-			"me: the mailbox of whoever gives the agent work.",
+			"enter me for the mailbox of whoever gives the agent work.",
 		Mailbox: true,
 	}
 }

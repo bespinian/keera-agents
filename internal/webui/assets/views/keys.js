@@ -21,6 +21,6 @@ export async function keyView(ctx) {
     "/agents",
     "Agents",
     "No agent holds this key",
-    "The agent has a new key since, it was deleted, or you may not change it.",
+    "It has a new key, was deleted, or is not yours to see.",
   );
 }

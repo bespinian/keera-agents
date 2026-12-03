@@ -55,7 +55,7 @@ export function gatewayKeyLink(ctx, a) {
     ctx,
     `/keys/${encodeURIComponent(a.gateway_key_id)}`,
     a.gateway_key_id,
-    `The API key of ${a.name} in Keera Gateway, with its requests, usage and spend`,
+    `${a.name}'s API key in Keera Gateway`,
   );
 }
 
@@ -270,7 +270,7 @@ export const SOURCES = {
   // The API still calls a squad's board this source "board".
   board: { label: "Squad", icon: icons.squads },
   file: { label: "File", icon: icons.file },
-  manual: { label: "Panel", icon: icons.person },
+  manual: { label: "Keera Agents", icon: icons.person },
 };
 
 /** sourceCell names where a task came from, such as "Slack #sales". */
@@ -319,7 +319,7 @@ export function kindLabel(kind, kinds) {
 /** BUILTINS are the tools every agent may be given, each in one line. */
 export const BUILTINS = {
   memory: ["Memory", "Remembers notes between tasks."],
-  files: ["Files", "Reads and writes files in its own workspace."],
+  files: ["Files", "Reads and writes its own files."],
   shell: ["Shell", "Runs commands in its own machine."],
   web: ["Web", "Reads web pages."],
 };
@@ -334,7 +334,7 @@ export const ACCESS = {
 /** MODES are what an agent does with a connector. */
 export const MODES = {
   chat: ["Chat", "Answers messages in the chat."],
-  watch: ["Watch", "Each new file in the folder is a task."],
+  watch: ["Watch", "Each new file in the folder becomes a task."],
   files: ["Files", "May read and write files in the folder."],
   repo: ["Repository", "May clone it, push keera/ branches and open pull requests."],
   read: ["Read", "May look things up, never change them."],
@@ -351,9 +351,9 @@ export function gives(kind) {
 
 /** TIERS name the isolation tiers a deployment may offer. */
 const TIERS = {
-  standard: "Standard container",
-  isolated: "gVisor isolated container",
-  vm: "microVM",
+  standard: "Standard",
+  isolated: "Isolated",
+  vm: "VM",
 };
 
 /** machineFold is the Machine section of an agent's or a workspace's form.
@@ -398,7 +398,7 @@ export function machineFold(me, cls, hints) {
     isolationField,
     h("div", { class: "field-row" }, field("CPU cores", cpu), field("Memory", memory, hints.memory)),
     field("Disk", disk, hints.disk),
-    h("div", { class: "hint" }, "Leave a size empty for the deployment's default."),
+    h("div", { class: "hint" }, "Leave a size empty to use the default."),
   );
   const value = () => ({
     isolation: isolation.value,
@@ -411,7 +411,7 @@ export function machineFold(me, cls, hints) {
     cost = h("span", {
       class: "muted",
       style: { alignSelf: "center", fontSize: "13px" },
-      title: "While it runs: CPU, memory and its disk. The disk costs while it is stopped too.",
+      title: "CPU, memory and disk while it runs. The disk costs even when stopped.",
       "aria-live": "polite",
     });
     const estimate = () => {

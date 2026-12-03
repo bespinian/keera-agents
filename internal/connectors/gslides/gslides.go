@@ -121,7 +121,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"A service account has no storage of its own, so agents can then change presentations but not create new ones.",
 			scope, workspace.DriveMetadata, workspace.DriveFile),
 		TargetLabel: "Presentation",
-		TargetHelp:  "A presentation's link or id, or * for every presentation the connector can see.",
+		TargetHelp:  "A presentation's link or ID, or * for every presentation the connector can see.",
 		AnyTarget:   true,
 	}
 }

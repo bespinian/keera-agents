@@ -47,7 +47,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"run `New-ServicePrincipal` with the IDs from the app's page under **Enterprise applications**, " +
 			"create a management scope for the agents' mailboxes, and assign the app the roles " +
 			"`Application Mail.ReadWrite` and `Application Mail.Send` in that scope. It can take two hours to apply.\n" +
-			"3. Bind each agent to one mailbox, best one made for it.",
+			"3. On each agent's **Connectors** tab, add this connector with one mailbox, ideally one made for the agent.",
 		TargetLabel: "Mailbox",
 		TargetHelp:  exchange.TargetHelp,
 		Mailbox:     true,

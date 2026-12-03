@@ -195,7 +195,7 @@ export function giveTask(ctx, { agent, agents = [], pick = "" }) {
       "form",
       {},
       choose ? field("Agent", choose, hint) : null,
-      field("Task", prompt, "Ctrl+Enter gives it. You can follow it on the task's page."),
+      field("Task", prompt, "Ctrl+Enter gives it."),
     ),
     submitLabel: "Give task",
     submit: () => {
@@ -302,7 +302,7 @@ export async function taskView(ctx) {
                 ctx,
                 `/sessions?key_id=${encodeURIComponent(task.gateway_key_id)}` +
                   `&session=${encodeURIComponent(task.id)}`,
-                "Requests",
+                "Model calls",
                 "This task's requests to the models, in Keera Gateway",
               )
             : null,
@@ -337,7 +337,7 @@ export async function taskView(ctx) {
         h(
           "div",
           { class: "grid", style: { alignContent: "start" } },
-          card("Prompt", [
+          card("Task", [
             h("div", { class: "prompt-text" }, task.prompt || ""),
             task.attached ? h("p", { class: "muted small" }, "Attached: " + attachedText(task.attached)) : null,
             task.context
@@ -355,7 +355,7 @@ export async function taskView(ctx) {
           : empty("No steps recorded", "The agent left no messages or tool calls for this task."),
         {
           tools: isLive(task.state)
-            ? h("span", { class: "faint small row-tight" }, h("span", { class: "blip" }), "following")
+            ? h("span", { class: "faint small row-tight" }, h("span", { class: "blip" }), "Live")
             : h("span", { class: "faint small" }, `${events.length} ${plural(events.length, "step")}`),
           bodyClass: null,
         },

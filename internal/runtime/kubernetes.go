@@ -480,8 +480,8 @@ func (k *Kubernetes) podStatus(ctx context.Context, agentID string) Status {
 	}
 	if err := k.c.get(ctx, k.podPath(agentID), &pod); err != nil {
 		// A quota or pod security admission refusing the pod shows only in
-		// the StatefulSet's events.
-		return Status{State: Pending, Detail: "waiting for its pod; if it stays so, see the StatefulSet's events"}
+		// the StatefulSet's events, which the operator can read.
+		return Status{State: Pending, Detail: "waiting to start; if this lasts, ask your operator"}
 	}
 	if pod.Status.Phase == "Failed" {
 		return Status{State: Failed, Detail: cmp.Or(pod.Status.Message, "the pod failed")}

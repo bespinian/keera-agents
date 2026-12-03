@@ -178,12 +178,12 @@ func check(ctx context.Context, c connectors.Connection) error {
 	defer cancel()
 	a, ok := connectors.AdapterFor(c.Kind)
 	if !ok {
-		return errors.New("unknown kind of connector")
+		return errors.New("there is no kind of connector called " + string(c.Kind))
 	}
 	if c.PerUser {
 		p, ok := connectors.PerUserFor(c.Kind)
 		if !ok {
-			return errors.New("this kind of connector does not let people sign in")
+			return errors.New("this kind of connector does not let people sign in with their own accounts")
 		}
 		return p.CheckClient(ctx, c)
 	}
@@ -276,7 +276,7 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request, p Prin
 		return badRequest("a connector keeps its kind; create a new one")
 	}
 	if in.PerUser != nil && *in.PerUser != c.PerUser {
-		return badRequest("a connector keeps whom it acts as; create a new one")
+		return badRequest("a connector cannot switch between a shared sign-in and each person's own; create a new one")
 	}
 	d, _ := connectors.Describe(connectors.Kind(c.Kind))
 	secrets, err := s.disp.OpenSecrets(c)

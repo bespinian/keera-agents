@@ -61,15 +61,15 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			},
 			{
 				Name: "api_key", Label: "API key", Secret: true, Required: true,
-				Help: "The API key of the Freshdesk agent account Keera's agents work as.",
+				Help: "The API key of the Freshdesk agent account your agents work as.",
 			},
 		},
-		Setup: "1. In Freshdesk, add an agent account for Keera's agents to work as, in the groups they work in. " +
+		Setup: "1. In Freshdesk, add an agent account for your agents to work as, in the groups they work in. " +
 			"Give it a role that may do what they should, such as reply to tickets.\n" +
 			"2. Signed in as that account, open **Profile settings**, choose **View API key**, and copy it here.\n" +
 			"3. Enter your helpdesk's address, such as acme.freshdesk.com, not a custom domain.",
 		TargetLabel: "Group",
-		TargetHelp:  "The group's name or id, such as Billing.",
+		TargetHelp:  "The group's name or ID, such as Billing.",
 		AnyTarget:   true,
 	}
 }
@@ -205,7 +205,7 @@ func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target
 			return strconv.FormatInt(g.ID, 10), nil
 		}
 	}
-	return "", fmt.Errorf("there is no Freshdesk group called %q; give its name or id", web.Short(target, 80))
+	return "", fmt.Errorf("there is no Freshdesk group called %q; give its name or ID", web.Short(target, 80))
 }
 
 // run is apitool.Typed for a tool that calls the connection's helpdesk.

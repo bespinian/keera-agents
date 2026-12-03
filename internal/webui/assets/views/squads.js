@@ -125,7 +125,7 @@ export async function squadsView(ctx) {
       {
         ctx,
         open: (q) => squadPath(q.id),
-        emptyTitle: "No squad yet",
+        emptyTitle: "No squads yet",
         emptyBody: "A squad is agents that share a board. They hand each other work on it as cards.",
       },
     ),
@@ -491,7 +491,7 @@ export async function squadView(ctx) {
         "div",
         { class: "field-row" },
         field("Column", f.status),
-        field("Agent", f.agent, "In To do, a member picks it up on its own."),
+        field("Agent", f.agent, "Works on it once it is in To do. Without one, the lead picks a member."),
       ),
       h("div", { class: "field-row" }, field("Labels", f.labels, "Comma separated."), field("Due", f.due)),
     ];
@@ -516,7 +516,7 @@ export async function squadView(ctx) {
       subtitle: squad.name,
       wide: true,
       body: h("form", {}, f.el),
-      submitLabel: "Add card",
+      submitLabel: "Create card",
       done: "Card added",
       submit: async () => {
         const created = await api.createCard(squad.id, f.values());

@@ -37,7 +37,7 @@ func (a *Adapter) toolSet() apitool.Set {
 	return apitool.Set{
 		{
 			Name:        "list",
-			Description: "Lists objects of a kind in the namespace, with their age and a short status.",
+			Description: "List objects of a kind in the namespace, with their age and a short status.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {` + kindArgs + `,
 				"label_selector": {"type": "string", "description": "Only objects with these labels, such as app=web."},
 				"limit": {"type": "integer", "description": "How many to list, at most 100. Default 25."}
@@ -46,7 +46,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "get",
-			Description: "Reads one object in the namespace as JSON. A Secret's values are left out; only its keys are shown.",
+			Description: "Read one object in the namespace as JSON. A Secret's values are left out; only its keys are shown.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {` + kindArgs + `,
 				"name": {"type": "string"}
 			}, "required": ["kind", "name"]}`),
@@ -54,7 +54,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "logs",
-			Description: "Reads the last lines a pod's container logged.",
+			Description: "Read the last lines a pod's container logged.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"pod": {"type": "string"},
 				"container": {"type": "string", "description": "Needed when the pod has more than one container."},
@@ -66,7 +66,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "events",
-			Description: "Lists the namespace's recent events, newest first, such as failed scheduling or image pulls.",
+			Description: "List the namespace's recent events, newest first, such as failed scheduling or image pulls.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"name": {"type": "string", "description": "Only events about the object with this name."},
 				"limit": {"type": "integer", "description": "How many, at most 100. Default 25."}
@@ -75,7 +75,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name: "apply",
-			Description: "Creates or updates an object in the namespace with server-side apply. " +
+			Description: "Create or updates an object in the namespace with server-side apply. " +
 				"Give the manifest as a JSON object; YAML is not accepted.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"manifest": {"type": "object", "description": "The whole object, with apiVersion, kind and metadata.name."}
@@ -85,7 +85,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "delete",
-			Description: "Deletes one object in the namespace.",
+			Description: "Delete one object in the namespace.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {` + kindArgs + `,
 				"name": {"type": "string"}
 			}, "required": ["kind", "name"]}`),
@@ -94,7 +94,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "scale",
-			Description: "Sets how many replicas a Deployment or StatefulSet runs.",
+			Description: "Set how many replicas a Deployment or StatefulSet runs.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"kind": {"type": "string", "enum": ["Deployment", "StatefulSet"]},
 				"name": {"type": "string"},
@@ -105,7 +105,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "restart",
-			Description: "Restarts a Deployment's, StatefulSet's or DaemonSet's pods one by one, as kubectl rollout restart does.",
+			Description: "Restart a Deployment's, StatefulSet's or DaemonSet's pods one by one, as kubectl rollout restart does.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"kind": {"type": "string", "enum": ["Deployment", "StatefulSet", "DaemonSet"]},
 				"name": {"type": "string"}

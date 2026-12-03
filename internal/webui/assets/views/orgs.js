@@ -129,7 +129,7 @@ export async function orgsView(ctx) {
             h(
               "button",
               { class: "btn btn-sm", title: `Show ${o.name} on the other screens`, onClick: () => open(o) },
-              "Switch to",
+              "Open",
             ),
         },
       ],
@@ -198,8 +198,8 @@ export function chooseOrg(ctx, what) {
     h(
       "div",
       { class: "empty" },
-      h("strong", {}, "Pick an organisation"),
-      `${what} belong to one organisation. Pick one here or from the account menu.`,
+      h("strong", {}, "Choose an organisation"),
+      `${what} belong to one organisation. Choose one here or from the account menu.`,
       picker,
     ),
   );

@@ -53,7 +53,7 @@ type Adapter struct {
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{c: li.New(opts, "r_basicprofile", "r_organization_social", "w_organization_social", "rw_organization_admin")}
 	a.Set = a.toolSet()
-	a.Accounts = a.c.Accounts(app, "To bind the connector to a page, they must be its super admin or content admin.", a.who)
+	a.Accounts = a.c.Accounts(app, "To add the connector to an agent with a page, they must be its super admin or content admin.", a.who)
 	return a
 }
 
@@ -63,11 +63,11 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:       "LinkedIn Pages",
 		Vendor:      "LinkedIn",
 		Category:    "Social",
-		Summary:     "Post as a company page, read its posts and comments, reply as the page, and see its followers and reach.",
+		Summary:     "Agents post as a company page, read its posts and comments, reply as the page, and see its followers and reach.",
 		Fields:      []connectors.Field{li.TokenField()},
 		Setup:       a.c.Setup(app, "a super admin or content admin of the page"),
 		TargetLabel: "Company page",
-		TargetHelp:  "The page's address, such as https://www.linkedin.com/company/acme, or its id.",
+		TargetHelp:  "The page's address, such as https://www.linkedin.com/company/acme, or its ID.",
 	}
 }
 
@@ -165,7 +165,7 @@ func pageOf(s string) (id, vanity string, err error) {
 // page is the URN of the binding's page.
 func page(target string) (string, error) {
 	if !validID.MatchString(target) {
-		return "", errors.New("the binding names no company page; bind the connector to one")
+		return "", errors.New("no company page is named; add the connector to the agent with one")
 	}
 	return "urn:li:organization:" + target, nil
 }
