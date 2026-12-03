@@ -591,6 +591,10 @@ export function openScheduleEditor(ctx, { schedule = null, agent = null, agents 
     s.prompt || "",
   );
   const reply = h("select", { class: "select" });
+  // Until its options show the saved chat, or the user picks one, an edit
+  // leaves where the result goes as it is: an empty list would clear it.
+  let replyKnown = !s.reply_binding_id;
+  reply.addEventListener("change", () => (replyKnown = true));
   const enabled = checkRow("On", "Runs on schedule. Untick to keep it without running it.", s.enabled !== false);
 
   // Previews can overlap while typing, so only the newest is shown.
@@ -633,15 +637,18 @@ export function openScheduleEditor(ctx, { schedule = null, agent = null, agents 
   async function loadReplies() {
     const id = agent ? agent.id : schedule ? schedule.agent_id : agentSelect.value;
     let bindings = agent ? agent.bindings : null;
+    let loaded = true;
     if (!bindings && id) {
       try {
         bindings = (await api.agent(id)).bindings;
       } catch {
         bindings = [];
+        loaded = false;
       }
     }
     // A chat that takes every conversation names none to post in.
     const chats = (bindings || []).filter((b) => b.mode === "chat" && b.target !== "*");
+    if (loaded && chats.some((b) => b.id === s.reply_binding_id)) replyKnown = true;
     replace(
       reply,
       h("option", { value: "" }, "Nowhere: keep the result in Tasks"),
@@ -689,7 +696,7 @@ export function openScheduleEditor(ctx, { schedule = null, agent = null, agents 
         cron: when.cron(),
         timezone: tz.value,
         prompt: prompt.value.trim(),
-        reply_binding_id: reply.value,
+        reply_binding_id: replyKnown || !schedule ? reply.value : undefined,
         enabled: enabled.input.checked,
       };
       const res = schedule

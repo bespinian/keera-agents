@@ -85,7 +85,7 @@ export async function workspaceView(ctx) {
 function head(ctx, w, state) {
   // Only its owner and administrators can load a workspace, so whoever sees
   // it may change it.
-  const control = machineButtons(ctx, w, w.enabled !== false && isUp(w.state), "Its files are kept.");
+  const control = machineButtons(ctx, w, "Its files are kept.");
   // Connecting wakes a suspended workspace, but not a stopped one. Only its
   // owner gets in.
   const awake = w.enabled !== false && (isUp(w.state) || w.state === "suspended");
@@ -187,8 +187,11 @@ async function settingsTab(ctx, w) {
     ctx,
     form.el,
     async () => {
-      await api.updateWorkspace(w.id, form.values());
-      return "Changes saved";
+      const saved = await api.updateWorkspace(w.id, form.values());
+      // A new machine size or experience needs a new machine, at once.
+      return saved?.state === "starting" && w.state !== "starting"
+        ? "Changes saved. Its machine restarts now."
+        : "Changes saved";
     },
     form.cost,
   );

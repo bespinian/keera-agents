@@ -22,6 +22,7 @@ import {
   isAdmin,
   loading,
   num,
+  closeModals,
 } from "./ui.js";
 import { orgChoices, menuOrgs, orgCount, recentOrgs, noteRecent, pickOrg } from "./orgpicker.js";
 import { signIn } from "./views/signin.js";
@@ -538,6 +539,8 @@ function creditNotice() {
  *  as it would on a new page. */
 async function renderRoute({ moved = false } = {}) {
   tearDown();
+  // A dialog belongs to the screen it opened on, as after Back.
+  if (moved) closeModals();
   const gen = ++rendering;
   const available = visibleRoutes();
   const { route, param, sub } = matchRoute(available, location.pathname);

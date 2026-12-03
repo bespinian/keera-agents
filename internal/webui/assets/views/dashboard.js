@@ -99,10 +99,10 @@ export async function dashboardView(ctx) {
   );
 }
 
-// agentNote says how many agents there are, and those suspended or broken.
+// agentNote says how many agents there are, and those asleep or broken.
 function agentNote(agents) {
   const parts = [`of ${num(agents.total)} ${plural(agents.total, "agent")}`];
-  if (agents.suspended) parts.push(`${num(agents.suspended)} suspended`);
+  if (agents.suspended) parts.push(`${num(agents.suspended)} asleep`);
   if (agents.failed) parts.push(`${num(agents.failed)} failed`);
   return parts.join(", ");
 }

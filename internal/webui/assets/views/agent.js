@@ -37,7 +37,6 @@ import {
 } from "../ui.js";
 import {
   agentStatePill,
-  isUp,
   BUILTINS,
   ACCESS,
   taskStatePill,
@@ -92,8 +91,9 @@ export async function agentView(ctx) {
       { value: "connectors", label: "Connectors", count: (agent.bindings || []).length, view: bindingsTab },
       { value: "schedules", label: "Schedules", count: (agent.schedules || []).length, view: schedulesTab },
       { value: "tasks", label: "Tasks", view: (ctx) => h("div", {}, taskList(ctx, { agentID: ctx.param })) },
-      { value: "logs", label: "Logs", view: logPane },
-    ],
+      // Only its owner and administrators may read its logs.
+      agent.can_edit ? { value: "logs", label: "Logs", view: logPane } : null,
+    ].filter(Boolean),
     (tab) => agentPath(agent.id, tab),
     agent,
   );
@@ -110,7 +110,7 @@ function head(ctx, agent) {
       : null,
     agent.queued ? pill(`${num(agent.queued)} queued`) : null,
   ];
-  if (agent.can_edit) controls.push(...machineButtons(ctx, agent, isUp(agent.state), "Its files and memory are kept."));
+  if (agent.can_edit) controls.push(...machineButtons(ctx, agent, "Its files and memory are kept."));
   // Keera Chat lists only agents that take work from the person.
   const chatURL = ctx.state.me.chat_url;
   if (chatURL && agent.enabled !== false && agent.can_give) {
@@ -314,7 +314,13 @@ async function settingsTab(ctx, agent) {
     ctx,
     form.el,
     async () => {
-      await api.updateAgent(agent.id, form.values());
+      const saved = await api.updateAgent(agent.id, form.values());
+      // A new machine size or isolation needs a new machine, at once.
+      if (saved?.state === "starting" && agent.state !== "starting") {
+        return agent.running_task_id
+          ? "Changes saved. Its machine restarts now, and its task under way starts over."
+          : "Changes saved. Its machine restarts now.";
+      }
       return "Changes saved. A running agent picks them up with its next task.";
     },
     form.cost,

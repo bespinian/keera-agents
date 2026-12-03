@@ -184,7 +184,7 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request, p Princ
 	s.record(r.Context(), p, "workspace.create", out.ID, map[string]any{
 		"name": out.Name, "experience": out.Experience, "owner": out.OwnerEmail,
 	})
-	s.startLater(out)
+	out = s.startLater(r.Context(), out)
 	return writeJSON(w, http.StatusCreated, viewWorkspace(p, out))
 }
 

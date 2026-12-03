@@ -498,7 +498,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, p Principal
 	s.record(r.Context(), p, "agent.create", out.ID, map[string]any{
 		"name": out.Name, "model": out.Model, "owner": out.OwnerEmail,
 	})
-	s.startLater(out)
+	out = s.startLater(r.Context(), out)
 	// A new agent has no tasks and no bindings yet.
 	return writeJSON(w, http.StatusCreated, viewAgent(p, out, store.AgentLoad{}, 0))
 }
@@ -537,18 +537,29 @@ func (s *Server) rekeyIfChanged(ctx context.Context, a store.Agent) {
 }
 
 // startLater starts a new or changed agent's machine in the background:
-// pulling an image can take minutes.
-func (s *Server) startLater(a store.Agent) {
+// pulling an image can take minutes. It is marked starting at once, so the
+// panel shows that and watches it come up. It returns a as it now is.
+func (s *Server) startLater(ctx context.Context, a store.Agent) store.Agent {
 	if !s.fleet.Runs() || !a.Enabled {
-		return
+		return a
+	}
+	prev, prevDetail := a.State, a.StateDetail
+	if err := s.st.SetAgentState(ctx, a.ID, store.AgentStarting, ""); err == nil {
+		a.State, a.StateDetail = store.AgentStarting, ""
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if err := s.fleet.Start(ctx, a); err != nil {
 			s.log.Warn("could not start a machine", a.Kind, a.ID, "error", err)
+			// Refused before its machine was touched, as for credit: it
+			// is as it was.
+			if now, err := s.st.Agent(ctx, a.ID); err == nil && now.State == store.AgentStarting {
+				_ = s.st.SetAgentState(ctx, a.ID, prev, prevDetail)
+			}
 		}
 	}()
+	return a
 }
 
 func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, p Principal) error {
@@ -587,7 +598,7 @@ func (s *Server) saveMachine(r *http.Request, p Principal, before, a store.Agent
 	// A new image or machine needs a new container. So does a workspace's
 	// experience, which its runtime starts once. The volume stays.
 	if out.Enabled && (before.Image != out.Image || before.Class != out.Class || before.Experience != out.Experience) {
-		s.startLater(out)
+		out = s.startLater(r.Context(), out)
 	}
 	return out, nil
 }

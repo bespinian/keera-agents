@@ -397,6 +397,8 @@ func (m *Manager) start(ctx context.Context, a store.Agent) (err error) {
 			protocol.EnvWorkspace:    protocol.Workspace,
 		},
 	}
+	// Creating it can take minutes, as when the image is pulled first.
+	_ = m.st.SetAgentState(ctx, a.ID, store.AgentStarting, "")
 	st, err := m.driver.Create(ctx, spec)
 	if err != nil {
 		detail := "the agent's machine could not be started: " + err.Error()
@@ -714,6 +716,13 @@ func (m *Manager) reconcileOne(ctx context.Context, a store.Agent) {
 		return
 	}
 	if state != a.State || st.Detail != a.StateDetail {
+		// A start under way, as one pulling an image, has no machine to
+		// see yet: it says what came of it once it is done.
+		unlock, ok := m.tryLock(a.ID)
+		if !ok {
+			return
+		}
+		defer unlock()
 		_ = m.st.SetAgentState(ctx, a.ID, state, st.Detail)
 	}
 }

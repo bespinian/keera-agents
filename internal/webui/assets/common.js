@@ -22,6 +22,7 @@ import {
   actionCard,
   money,
   every,
+  plural,
 } from "./ui.js";
 import { api, found } from "./api.js";
 import { areaChart } from "./chart.js";
@@ -71,17 +72,34 @@ export function ownerLink(ctx, a) {
 }
 
 /** machineButtons start, stop and restart an agent's or a workspace's
- *  machine; kept says what a stop keeps. */
-export function machineButtons(ctx, m, up, kept) {
+ *  machine; kept says what a stop keeps. They go by whether it is turned on,
+ *  not by its state: one asleep or failed is still on, and can be stopped. */
+export function machineButtons(ctx, m, kept) {
   const act = (action, done) => async () => {
     await api.machineAction(m, action);
     toast(`${m.name} ${done}`, "good");
     ctx.reload();
   };
-  if (!up)
+  if (m.enabled === false)
     return [busyButton({ title: "Start its machine" }, [icon(icons.play), "Start"], act("start", "is starting"))];
+  // A stop cancels the agent's work, so it asks first when there is some.
+  const queued = m.queued || 0;
+  const work = [
+    m.running_task_id ? "its task under way" : null,
+    queued ? `${num(queued)} ${plural(queued, "task")} waiting` : null,
+  ].filter(Boolean);
+  const stop = work.length
+    ? () =>
+        confirm({
+          title: `Stop ${m.name}?`,
+          body: `This cancels ${work.join(" and ")}. ${kept}`,
+          confirmLabel: "Stop",
+          danger: true,
+          onConfirm: act("stop", "is stopping"),
+        })
+    : act("stop", "is stopping");
   return [
-    busyButton({ title: `Stop its machine. ${kept}` }, [icon(icons.stop), "Stop"], act("stop", "is stopping")),
+    busyButton({ title: `Stop its machine. ${kept}` }, [icon(icons.stop), "Stop"], stop),
     busyButton(
       { title: `Stop its machine and start it again. ${kept}` },
       [icon(icons.restart), "Restart"],
@@ -209,7 +227,8 @@ export function taskPath(id) {
 export const AGENT_STATES = {
   running: ["Running", "good"],
   starting: ["Starting", "accent"],
-  suspended: ["Suspended", "warn"],
+  // Idle machines sleep: nothing is wrong, so it is not a warning.
+  suspended: ["Asleep", ""],
   stopped: ["Stopped", ""],
   failed: ["Failed", "bad"],
 };
@@ -219,7 +238,8 @@ export const AGENT_STATES = {
 export function agentStatePill(state, detail) {
   const [label, tone] = AGENT_STATES[state] || [state || "Unknown", ""];
   const el = pill(label, tone, { dot: true });
-  if (detail) el.title = detail;
+  el.title = detail || (state === "suspended" ? "It wakes when it is next needed." : "");
+  if (!el.title) el.removeAttribute("title");
   return el;
 }
 
@@ -547,14 +567,16 @@ export function projectOwnerRows({ me, catalog, members, projectID, model, hints
 
 /** loadMachine fetches the agent or workspace a detail screen shows, with
  *  fetch, or returns null when it is not there. While its machine starts, it
- *  is watched, and the screen reloads once it is no longer starting. */
+ *  is watched, and the screen reloads once it is no longer starting, unless
+ *  that would throw away changes typed into its settings: saving them
+ *  reloads it anyway. */
 export async function loadMachine(ctx, fetch) {
   const item = await found(fetch(ctx.param));
   if (!item) return null;
   if (item.state === "starting") {
     every(ctx, 4000, async () => {
       const fresh = await fetch(item.id);
-      if (fresh.state !== "starting") ctx.reload();
+      if (fresh.state !== "starting" && !document.querySelector("form[data-changed]")) ctx.reload();
     });
   }
   return item;
@@ -572,11 +594,17 @@ export function settingsCard(ctx, form, save, lead) {
       said = await save();
     } catch (ex) {
       replace(err, banner("bad", ex.message || "That did not work."));
+      // The form can be long, and its top far from the button.
+      err.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
       return;
     }
     toast(said, "good");
     ctx.reload();
   });
+  // Marked, so a screen that reloads on its own leaves the form alone.
+  const changed = () => (form.dataset.changed = "");
+  form.addEventListener("input", changed);
+  form.addEventListener("change", changed);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     button.click();

@@ -515,6 +515,20 @@ func TestTheAgentsStateFollowsItsContainer(t *testing.T) {
 		t.Fatalf("failed agent = %q %q", got.State, got.StateDetail)
 	}
 
+	// A start under way, as one pulling an image, has no container yet: it
+	// stays starting, not stopped.
+	pulling := f.agent(t)
+	f.setState(t, pulling.ID, store.AgentStarting)
+	unlock, err := f.m.lock(ctx, pulling.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.m.Reconcile(ctx)
+	unlock()
+	if got := f.load(t, pulling.ID); got.State != store.AgentStarting {
+		t.Fatalf("state = %q during a start, want starting", got.State)
+	}
+
 	// A driver that cannot answer changes nothing.
 	f.driver.statusErr = errors.New("the cluster is down")
 	f.setState(t, failed.ID, store.AgentRunning)

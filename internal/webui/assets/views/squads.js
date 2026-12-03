@@ -674,8 +674,15 @@ export async function squadView(ctx) {
       done: "Card saved",
       submit: async () => {
         const values = f.values();
-        // A new column puts it at the bottom there.
+        // A column is sent only when the user picked a new one: the agent
+        // may have moved the card since the dialog opened, and sending the
+        // old column would move it back.
         if (values.status !== c.status) Object.assign(values, placeCard(cards, c.id, values.status, Infinity));
+        else delete values.status;
+        // A comment left in the box goes with the save, not lost.
+        const text = reply.value.trim();
+        if (text) await api.comment(c.id, text);
+        reply.value = "";
         const updated = await api.updateCard(c.id, values);
         const i = cards.findIndex((x) => x.id === c.id);
         if (i >= 0) cards[i] = { ...cards[i], ...updated };

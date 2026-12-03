@@ -1430,27 +1430,72 @@ function place(el, anchor, up) {
   el.style.left = left + "px";
 }
 
-/** modal opens a dialog and returns a close function. */
-export function modal({ title, subtitle, body, actions, wide }) {
+// openModals are the dialogs on screen, the top one last: keys go to it
+// alone, so Escape in a dialog over another closes only that one.
+const openModals = [];
+
+/** closeModals closes every dialog, as when the screen changes under them. */
+export function closeModals() {
+  for (const close of [...openModals].reverse().map((m) => m.close)) close();
+}
+
+/** modal opens a dialog and returns a close function. With guard, a dialog
+ *  whose fields were changed asks before Escape, a click beside it, Close or
+ *  Cancel throws the changes away. actions(close, dismiss) gets both: close
+ *  for after the work is done, dismiss for leaving it. */
+export function modal({ title, subtitle, body, actions, wide, guard }) {
   const overlay = h("div", { class: "overlay" });
   // Focus returns here on close, so a keyboard user keeps their place.
   const opener = document.activeElement;
   let open = true;
+  let changed = false;
+  const self = {};
   const close = () => {
     if (!open) return;
     open = false;
     overlay.remove();
+    openModals.splice(openModals.indexOf(self), 1);
     document.removeEventListener("keydown", onKey, true);
     if (opener && opener.isConnected) opener.focus();
   };
+  self.close = close;
+  const dismiss = () => {
+    if (!open) return;
+    if (!guard || !changed) return close();
+    modal({
+      title: "Discard your changes?",
+      body: h("div", { class: "muted" }, "What you typed in this dialog is not saved."),
+      actions: (closeAsk) => [
+        h("button", { class: "btn", onClick: closeAsk }, "Keep editing"),
+        h(
+          "button",
+          {
+            class: "btn btn-danger",
+            onClick: () => {
+              closeAsk();
+              close();
+            },
+          },
+          "Discard",
+        ),
+      ],
+    });
+  };
   const onKey = (e) => {
-    if (e.key === "Escape") return close();
+    if (openModals[openModals.length - 1] !== self) return;
+    if (e.key === "Escape") {
+      // A menu or a popup inside the dialog closes first, on its own.
+      if (openMenu || e.target.closest?.("[data-escape]")) return;
+      return dismiss();
+    }
     if (e.key === "Tab") trapTab(card, e);
   };
   document.addEventListener("keydown", onKey, true);
   overlay.addEventListener("mousedown", (e) => {
-    if (e.target === overlay) close();
+    if (e.target === overlay) dismiss();
   });
+  overlay.addEventListener("input", () => (changed = true));
+  overlay.addEventListener("change", () => (changed = true));
 
   const titleID = "modal-title-" + Math.random().toString(36).slice(2, 8);
   const card = h(
@@ -1476,7 +1521,7 @@ export function modal({ title, subtitle, body, actions, wide }) {
         {
           class: "btn btn-quiet btn-sm",
           "aria-label": "Close",
-          onClick: close,
+          onClick: dismiss,
         },
         icon(icons.close),
       ),
@@ -1485,11 +1530,12 @@ export function modal({ title, subtitle, body, actions, wide }) {
     h(
       "div",
       { class: "modal-foot" },
-      actions ? actions(close) : h("button", { class: "btn", onClick: close }, "Close"),
+      actions ? actions(close, dismiss) : h("button", { class: "btn", onClick: dismiss }, "Close"),
     ),
   );
   overlay.append(card);
   document.body.append(overlay);
+  openModals.push(self);
 
   // The actions are outside the body's form, so Enter is wired to the primary
   // action here.
@@ -1568,9 +1614,10 @@ export function formModal({
     subtitle,
     wide,
     body,
-    actions: (close) => [
+    guard: true,
+    actions: (close, dismiss) => [
       lead ? [lead(close), h("div", { class: "spacer" })] : null,
-      h("button", { class: "btn", onClick: close }, cancelLabel),
+      h("button", { class: "btn", onClick: dismiss }, cancelLabel),
       (button = h(
         "button",
         {
@@ -2095,7 +2142,12 @@ export function agentIconPicker(chosen = "") {
       icon(i.path),
     ),
   );
-  const grid = h("div", { class: "icon-grid", role: "group", "aria-label": "Icons", hidden: true }, choices);
+  // data-escape: Escape here closes the grid, not the dialog it is in.
+  const grid = h(
+    "div",
+    { class: "icon-grid", role: "group", "aria-label": "Icons", hidden: true, "data-escape": "" },
+    choices,
+  );
   grid.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       toggle(false);
