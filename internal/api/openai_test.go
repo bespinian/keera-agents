@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bespinian/keera-agents/internal/protocol"
 )
@@ -72,5 +73,28 @@ func TestChatHistory(t *testing.T) {
 	got, _ = chatHistory([]chatMessage{msg("user", `"oldest"`), msg("user", string(big)), msg("assistant", `"newest"`)})
 	if len(got) != 2 || got[1].Content != "newest" {
 		t.Errorf("over the size: %d turns, want the newest two, which fit", len(got))
+	}
+}
+
+// System messages are kept, as Open WebUI may put the text of attached files
+// there, and cut to the size of a file.
+func TestSystemText(t *testing.T) {
+	got, err := systemText([]chatMessage{
+		msg("system", `"Be brief."`),
+		msg("user", `"hi"`),
+		msg("system", `[{"type":"text","text":"<context>the PDF</context>"}]`),
+	})
+	if err != nil || got != "Be brief.\n\n<context>the PDF</context>" {
+		t.Errorf("system text = %q, %v", got, err)
+	}
+
+	if got, _ := systemText([]chatMessage{msg("user", `"hi"`)}); got != "" {
+		t.Errorf("without system messages: %q", got)
+	}
+
+	big, _ := json.Marshal(strings.Repeat("ä", protocol.MaxFileBytes))
+	got, _ = systemText([]chatMessage{msg("system", string(big))})
+	if len(got) > protocol.MaxFileBytes || !utf8.ValidString(got) || !strings.HasSuffix(got, "too long]") {
+		t.Errorf("too long: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }

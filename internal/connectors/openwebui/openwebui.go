@@ -47,7 +47,10 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"5. Let people sign in to Open WebUI only with your company's sign-in, or only with accounts " +
 			"you create. Keera trusts the email address Open WebUI sends.\n" +
 			"6. On each agent's **Connectors** tab, add this connector in the mode **Chat**. " +
-			"The agent then shows in Open WebUI to the people who may give it work.",
+			"The agent then shows in Open WebUI to the people who may give it work.\n" +
+			"7. Under **Admin Panel → Settings → Models**, edit each agent and, under **Capabilities**, turn on " +
+			"**Preload files** (in older versions **File Context**). Open WebUI then sends the text of attached files, " +
+			"such as PDFs: agents cannot use Open WebUI's tools to read them.",
 	}
 }
 

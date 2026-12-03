@@ -29,7 +29,9 @@ import (
 //
 // The app keeps the chat and sends all of it with each message, so the
 // agent gets the chat from the request, with people's edits and retries,
-// and keeps no copy of its own.
+// and keeps no copy of its own. Its system messages come as a file: they
+// hold the model's instructions set there, and may hold the text of
+// attached files.
 // https://docs.keera.ch/use/agents/#open-webui
 
 const (
@@ -216,6 +218,13 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request, p Principal)
 		return err
 	}
 	att := protocol.Attachments{Images: images}
+	sys, err := systemText(in.Messages)
+	if err != nil {
+		return err
+	}
+	if sys != "" {
+		att.Files = append(att.Files, protocol.File{Name: "Open WebUI system message", Text: sys})
+	}
 	if err := s.checkAttachments(r.Context(), p, a, att); err != nil {
 		return err
 	}
@@ -269,6 +278,27 @@ func (s *Server) agentNamed(r *http.Request, p Principal, model string) (store.A
 		return store.Agent{}, refuse(http.StatusNotFound, "model_not_found", "there is no agent "+model)
 	}
 	return s.givableAgent(r, p, bs[i].AgentID)
+}
+
+// systemText is the text of the chat's system messages. Open WebUI may put
+// the text of attached files there, so it is kept, cut to the size of a
+// file.
+func systemText(msgs []chatMessage) (string, error) {
+	var texts []string
+	for _, m := range msgs {
+		if m.Role != "system" {
+			continue
+		}
+		text, _, err := m.read()
+		if err != nil {
+			return "", err
+		}
+		if text = strings.TrimSpace(text); text != "" {
+			texts = append(texts, text)
+		}
+	}
+	const more = "\n\n[cut here: the rest was too long]"
+	return protocol.Cut(strings.Join(texts, "\n\n"), protocol.MaxFileBytes-len(more), more), nil
 }
 
 // chatHistory is the chat before the message, as the agent reads it: the

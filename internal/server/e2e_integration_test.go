@@ -781,7 +781,7 @@ func testOpenWebUI(t *testing.T, ta *testApp, agentID, agent string) {
 	}
 
 	// The whole chat comes with each message: the agent gets what came
-	// before as its history, and the app's own system prompt is left out.
+	// before as its history, and the app's system message as a file.
 	chat := `{"model":"` + agent + `","stream":%s,"messages":[
 		{"role":"system","content":"Be brief."},
 		{"role":"user","content":"Which order is mine?"},
@@ -824,8 +824,11 @@ func testOpenWebUI(t *testing.T, ta *testApp, agentID, agent string) {
 		task.RequestedBy != "ada@example.ch" || !strings.Contains(task.Context, "in Open WebUI") {
 		t.Fatalf("the task: %+v, %v", task, err)
 	}
-	_, history, err := ta.st.TaskInput(ctx, task.ID)
-	if err != nil || !slices.Equal(history, []protocol.Turn{
+	att, history, err := ta.st.TaskInput(ctx, task.ID)
+	if err != nil || !slices.Equal(att.Files, []protocol.File{{Name: "Open WebUI system message", Text: "Be brief."}}) {
+		t.Errorf("the task's files: %+v, %v", att.Files, err)
+	}
+	if !slices.Equal(history, []protocol.Turn{
 		{Role: "user", Content: "Which order is mine?"}, {Role: "assistant", Content: "Order 42."},
 	}) {
 		t.Errorf("the task's history: %+v, %v", history, err)
