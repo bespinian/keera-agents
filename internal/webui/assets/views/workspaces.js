@@ -145,7 +145,7 @@ async function openNewWorkspace(ctx) {
   }
   formModal({
     title: "New workspace",
-    subtitle: "A machine of your own, with a coding agent. Only you can get in.",
+    subtitle: "A machine with a coding agent. Only its owner can get in.",
     wide: true,
     body: form.el,
     submitLabel: "Create workspace",
@@ -241,7 +241,7 @@ export async function workspaceForm(ctx, workspace) {
         field(
           "What you work in",
           [tiles.tiles, tiles.chosenRow],
-          "Changing it later starts the machine again. Your files stay.",
+          "Changing it restarts the machine. Your files stay.",
         ),
         rest,
       )

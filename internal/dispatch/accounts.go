@@ -29,8 +29,14 @@ const AccountCallbackPath = "/auth/connector/callback"
 // AccountCallbackURL is the address to register with the service.
 func (d *Dispatcher) AccountCallbackURL() string { return d.opts.PublicURL + AccountCallbackPath }
 
-// errNoAccount is a person who has not signed in to a connector.
-var errNoAccount = errors.New("not signed in")
+// noAccountError is a person who has not signed in to a connector. It is a
+// type, not a wrapped sentinel, so its message reads as one sentence.
+type noAccountError struct{ who, name string }
+
+func (e noAccountError) Error() string {
+	return e.who + " has not connected their account to " + e.name +
+		" yet; they can under Connectors in Keera Agents"
+}
 
 func accountName(connectionID, userID string) string {
 	return "account:" + connectionID + ":" + userID
@@ -114,8 +120,7 @@ func (d *Dispatcher) asPerson(ctx context.Context, conn connectors.Connection, n
 	}
 	a, err := d.st.Account(ctx, conn.ID, userID)
 	if errors.Is(err, store.ErrNotFound) {
-		return conn, fmt.Errorf("%w: %s has not connected their account to %s yet. "+
-			"They can, under Connectors in Keera Agents", errNoAccount, who, name)
+		return conn, noAccountError{who, name}
 	}
 	if err != nil {
 		return conn, err
@@ -169,7 +174,7 @@ func (d *Dispatcher) ConnFor(ctx context.Context, c store.Connection, userID str
 		return conn, err
 	}
 	conn, err = d.asPerson(ctx, conn, c.Name, userID, "")
-	if errors.Is(err, errNoAccount) {
+	if errors.As(err, new(noAccountError)) {
 		return conn, fmt.Errorf("connect your own account to %s first, under Connectors: it acts as each person", c.Name)
 	}
 	return conn, err

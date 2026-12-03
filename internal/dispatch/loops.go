@@ -411,7 +411,7 @@ func (d *Dispatcher) mayPickUp(ctx context.Context, c store.Card) bool {
 	_, _ = d.st.AddComment(ctx, store.Comment{
 		ID: id.New("cmt"), CardID: c.ID, Author: a.Name, AgentID: &agentID,
 		Body: "I did not take this card: " + cmp.Or(c.RequestedBy, "whoever gave it to me") +
-			" may not give me work any more. Someone who may can move it back to To do.",
+			" may not give me work any more. Someone who may give me work can move it back to To do.",
 	})
 	return false
 }
@@ -493,7 +493,8 @@ func ResultText(t store.Task) string {
 		}
 		return t.Result
 	case store.TaskCancelled:
-		return "This task was cancelled: " + t.Error
+		// The error says by whom: "cancelled by ada@acme.com".
+		return "This task was " + cmp.Or(t.Error, "cancelled") + "."
 	default:
 		msg := "I could not finish this"
 		if t.Error != "" {

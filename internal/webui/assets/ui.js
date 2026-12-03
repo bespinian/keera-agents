@@ -83,6 +83,11 @@ export function plural(n, word, many = word + "s") {
   return n === 1 ? word : many;
 }
 
+/** lowerFirst puts a label mid-sentence: "Cost (CHF)" reads "cost (CHF)", "API key" stays. */
+export function lowerFirst(s) {
+  return /^\p{Lu}\p{Ll}/u.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+}
+
 /** personName is someone's name, or their address when they have none. */
 export function personName(u) {
   return u.name || u.email;
@@ -1029,7 +1034,7 @@ export function table(columns, rows, opts = {}) {
         "button",
         {
           class: "th-sort",
-          title: `Sort by ${c.label.toLowerCase()}`,
+          title: `Sort by ${lowerFirst(c.label)}`,
           onClick: () => {
             if (view.sort === c) view.dir = -view.dir;
             else {
@@ -1154,7 +1159,7 @@ export function table(columns, rows, opts = {}) {
               sorted();
             },
           },
-          sortCols.map((c, i) => h("option", { value: String(i) }, `Sort by ${c.label.toLowerCase()}`)),
+          sortCols.map((c, i) => h("option", { value: String(i) }, `Sort by ${lowerFirst(c.label)}`)),
         )
       : null;
   const sortDir = sortSelect
@@ -1206,7 +1211,7 @@ export function table(columns, rows, opts = {}) {
               draw();
             },
           },
-          h("option", { value: "" }, `All ${c.label.toLowerCase()}`),
+          h("option", { value: "" }, `All ${lowerFirst(c.label)}`),
           c.options.map((o) => h("option", { value: o.value }, o.label)),
         ),
       ),
@@ -1542,7 +1547,19 @@ function trapTab(card, e) {
  *  the dialog. On success it closes, toasts done (text, or a function of
  *  submit's result) and reloads ctx, each if given. lead(close) returns
  *  actions for the left of the footer, such as Delete. */
-export function formModal({ title, subtitle, wide, body, submitLabel = "Save", danger, submit, done, ctx, lead }) {
+export function formModal({
+  title,
+  subtitle,
+  wide,
+  body,
+  submitLabel = "Save",
+  cancelLabel = "Cancel",
+  danger,
+  submit,
+  done,
+  ctx,
+  lead,
+}) {
   const err = h("div");
   body.prepend(err);
   let button;
@@ -1553,7 +1570,7 @@ export function formModal({ title, subtitle, wide, body, submitLabel = "Save", d
     body,
     actions: (close) => [
       lead ? [lead(close), h("div", { class: "spacer" })] : null,
-      h("button", { class: "btn", onClick: close }, "Cancel"),
+      h("button", { class: "btn", onClick: close }, cancelLabel),
       (button = h(
         "button",
         {
@@ -1586,11 +1603,12 @@ export function formModal({ title, subtitle, wide, body, submitLabel = "Save", d
 
 /** confirm asks before something irreversible. A failure shows in the
  *  dialog. done and ctx work as in formModal. */
-export function confirm({ title, body, confirmLabel = "Confirm", danger, onConfirm, done, ctx }) {
+export function confirm({ title, body, confirmLabel = "Confirm", cancelLabel, danger, onConfirm, done, ctx }) {
   formModal({
     title,
     body: h("div", {}, h("div", { class: "muted" }, body)),
     submitLabel: confirmLabel,
+    cancelLabel,
     danger,
     submit: onConfirm,
     done,

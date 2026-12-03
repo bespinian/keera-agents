@@ -155,7 +155,7 @@ func fill(d connectors.Descriptor, config, secrets, in map[string]string, inSecr
 			if v := strings.TrimSpace(inSecrets[f.Name]); v != "" {
 				secrets[f.Name] = v
 			} else if moved != "" && secrets[f.Name] != "" {
-				return moved, errors.New("enter the " + strings.ToLower(f.Label) + " again: the " + moved + " changed")
+				return moved, errors.New("enter the " + lowerFirst(f.Label) + " again: the " + lowerFirst(moved) + " changed")
 			}
 			if f.Required && secrets[f.Name] == "" {
 				return moved, errors.New(f.Label + " is required")

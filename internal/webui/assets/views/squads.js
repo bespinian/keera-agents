@@ -756,9 +756,9 @@ export async function squadView(ctx) {
 function deleteSquad(ctx, squad, count) {
   confirm({
     title: `Delete ${squad.name}?`,
-    body: count
-      ? `Its ${count} ${plural(count, "card")} go with it. Their tasks stay in Tasks, and its agents stay.`
-      : "Its agents stay.",
+    body:
+      (count === 1 ? "Its card goes with it. " : count ? `Its ${count} cards go with it. ` : "") +
+      "Tasks and agents stay.",
     confirmLabel: "Delete squad",
     danger: true,
     onConfirm: async () => {

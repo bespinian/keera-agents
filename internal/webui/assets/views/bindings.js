@@ -22,6 +22,7 @@ import {
   plural,
   banner,
   isAdmin,
+  lowerFirst,
 } from "../ui.js";
 import { kindLabel, MODES } from "../common.js";
 
@@ -251,9 +252,9 @@ function addBinding(ctx, agent, connections, kinds) {
     replace(
       actsAs,
       c.per_user
-        ? "It acts as each person who gives the agent work, with their own account, and a folder watch as you. " +
-            "Each needs to connect theirs under Connectors" +
-            (c.account ? "." : ", you too, before adding it.")
+        ? "It acts as whoever gives the agent work, with their own account; a folder watch acts as you. " +
+            "Each person connects their account under Connectors." +
+            (c.account ? "" : " Connect yours before adding it.")
         : "",
     );
     const keep = mode.value;
@@ -445,7 +446,7 @@ function addBinding(ctx, agent, connections, kinds) {
     ctx,
     submit: () => {
       if (targetField.hidden) target.value = "*";
-      if (!target.value.trim()) fail(target, `Fill in ${targetLabel.textContent.toLowerCase()}.`);
+      if (!target.value.trim()) fail(target, `Fill in the ${lowerFirst(targetLabel.textContent)}.`);
       if (mode.value === "watch" && !prompt.value.trim()) {
         fail(prompt, "Say what the agent should do with each new file.");
       }

@@ -68,7 +68,7 @@ const LABELS = {
   "connection.sign_ins_forgotten": "Connector sign-ins forgotten",
   "account.connect": "Account connected",
   "account.disconnect": "Account disconnected",
-  "account.user_left": "Account's user left",
+  "account.user_left": "Sign-in removed: person left",
   "ssh_key.add": "SSH key added",
   "ssh_key.delete": "SSH key removed",
   "skill.create": "Skill added",
@@ -102,7 +102,7 @@ export async function auditView() {
         label: "Who",
         cell: (e) =>
           !e.actor || e.actor === SYSTEM
-            ? h("span", { class: "muted" }, e.actor || "-", h("span", { class: "faint" }, " (automatic)"))
+            ? h("span", { class: "muted" }, "Automatic")
             : h("strong", {}, e.actor),
       },
       {
@@ -121,7 +121,7 @@ export async function auditView() {
         `${e.actor} ${label(e.action)} ${e.action} ${e.target} ${e.detail ? JSON.stringify(e.detail) : ""}`,
       searchLabel: "the loaded entries",
       emptyTitle: "Nothing logged yet",
-      emptyBody: "Changes to agents, connectors, schedules and squads show here.",
+      emptyBody: "Changes in this organisation show here.",
       // An entry without details has nothing more to show.
       pickable: (e) => !!e.detail,
       pick: (e) =>
@@ -143,7 +143,7 @@ export async function auditView() {
     h(
       "div",
       { class: "muted", style: { marginBottom: "16px" } },
-      "Every change to agents, their connectors, schedules and squads, newest first.",
+      "Every change in this organisation, newest first.",
     ),
     list,
     rows.length === PAGE

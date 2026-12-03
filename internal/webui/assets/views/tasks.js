@@ -30,6 +30,7 @@ import {
   fail,
   field,
   listHead,
+  lowerFirst,
 } from "../ui.js";
 import { render } from "../markdown.js";
 import {
@@ -80,7 +81,7 @@ export function taskList(ctx, { agentID = "", agents = [] }) {
               load();
             },
           },
-          h("option", { value: "" }, `All ${label.toLowerCase()}`),
+          h("option", { value: "" }, `All ${lowerFirst(label)}`),
           options.map(([value, text]) => h("option", { value }, text)),
         )
       : null;
@@ -126,7 +127,7 @@ export function taskList(ctx, { agentID = "", agents = [] }) {
       emptyTitle: filter.state || filter.source || filter.agent_id ? "No tasks match" : "No tasks yet",
       emptyBody: agentID
         ? "Give it a task, add a connector, or put a card for it in To do on a squad's board."
-        : "Tasks come from chats, schedules, squads and folders, or from Give a task, above.",
+        : "Tasks come from chats, schedules, squads and folders.",
     });
     replace(
       host,
@@ -315,6 +316,8 @@ export async function taskView(ctx) {
                       title: "Cancel this task?",
                       body: "The agent stops working on it. This cannot be undone.",
                       confirmLabel: "Cancel task",
+                      // "Cancel" beside "Cancel task" would read as either.
+                      cancelLabel: "Keep running",
                       danger: true,
                       onConfirm: async () => {
                         task = { ...task, ...(await api.cancelTask(task.id)) };

@@ -275,7 +275,7 @@ async function overviewTab(ctx, agent) {
           ),
           rows: recent.map((t) => taskRow(ctx, t)),
           emptyTitle: "No tasks yet",
-          emptyBody: "Give it one with Give a task, above.",
+          emptyBody: "Tasks from chats, schedules, squads and folders show here.",
         }),
       ),
     ),

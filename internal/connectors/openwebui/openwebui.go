@@ -27,7 +27,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Label:    "Open WebUI",
 		Vendor:   "Open WebUI",
 		Category: "Chat",
-		Summary:  "People talk to agents in Open WebUI, each agent connected to it a model there.",
+		Summary:  "People talk to agents in Open WebUI, where each connected agent shows as a model.",
 		App:      true,
 		Fields: []connectors.Field{
 			{

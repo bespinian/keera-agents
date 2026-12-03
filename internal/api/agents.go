@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/dispatch"
@@ -780,9 +781,9 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 	case !slices.Contains(modes, in.Mode):
 		return badRequest(desc.Label + " takes the mode " + orList(modes))
 	case in.Target == "":
-		return badRequest("name the " + strings.ToLower(desc.TargetLabel))
+		return badRequest("name the " + lowerFirst(desc.TargetLabel))
 	case in.Target == store.AnyConversation && !anyAllowed:
-		return badRequest("name the " + strings.ToLower(cmp.Or(desc.TargetLabel, "target")) + "; * is not allowed here")
+		return badRequest("name the " + lowerFirst(cmp.Or(desc.TargetLabel, "target")) + "; * is not allowed here")
 	}
 	// All agents answer through the same bot, so people cannot tell whose
 	// agent picks up a message. A member may not join a conversation where
@@ -861,6 +862,16 @@ func orList(items []string) string {
 		return strings.Join(items, "")
 	}
 	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
+}
+
+// lowerFirst puts a label mid-sentence: "Channel ID" reads "channel ID",
+// and "API token" stays as it is.
+func lowerFirst(s string) string {
+	r := []rune(s)
+	if len(r) < 2 || !unicode.IsUpper(r[0]) || !unicode.IsLower(r[1]) {
+		return s
+	}
+	return string(unicode.ToLower(r[0])) + string(r[1:])
 }
 
 // mayNameMailbox stops a member from binding someone else's mailbox or

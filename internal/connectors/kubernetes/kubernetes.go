@@ -69,9 +69,9 @@ func New(opts connectors.Options) *Adapter {
 	}
 	a.Set = a.toolSet()
 	a.Accounts = oauth.NewOIDC(a.hc).Accounts(
-		"1. Configure the API server to trust your identity provider: `--oidc-issuer-url`, `--oidc-client-id` and "+
+		"1. In your identity provider, register a web app with the redirect URI {callback}, and create a secret.\n"+
+			"2. Configure the API server to trust the provider: `--oidc-issuer-url`, `--oidc-client-id` with the app's client ID, and "+
 			"`--oidc-username-claim=email`, or a structured AuthenticationConfiguration. On EKS, associate an OIDC identity provider.\n"+
-			"2. In the provider, register a web app for that client ID, with the redirect URI {callback}, and create a secret.\n"+
 			"3. Bind each person, or their groups, to roles in the namespaces agents work in, as for their own kubectl.\n"+
 			"4. Enter the API server, the issuer and the client here. Then each person connects their own account under Connectors.",
 		serverField, caField)

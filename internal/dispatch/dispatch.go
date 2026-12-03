@@ -283,7 +283,7 @@ func May(a store.Agent, u gateway.User) (bool, string) {
 				return true, ""
 			}
 		}
-		return false, "you are not on " + a.Name + "'s list of people it takes work from; ask " + a.OwnerEmail
+		return false, "you are not on " + a.Name + "'s list of people it takes work from; ask " + a.OwnerEmail + " to add you"
 	default:
 		return true, ""
 	}
