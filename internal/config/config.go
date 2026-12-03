@@ -39,8 +39,8 @@ type Config struct {
 	// GatewayURL.
 	GatewayInternalURL string
 	// ServiceKey is the gateway's KEERA_AGENTS_SERVICE_KEY. It mints and
-	// revokes agents' keys, looks people up and reads what an agent may use,
-	// and does nothing else.
+	// revokes agents' keys, looks people up, reads what an agent may use,
+	// reads credit and bills machine time, and does nothing else.
 	ServiceKey string
 
 	// DatabaseURL is the Postgres keera-agents keeps its state in.

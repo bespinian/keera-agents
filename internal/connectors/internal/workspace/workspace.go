@@ -183,7 +183,12 @@ func (c *Client) Check(ctx context.Context, conn connectors.Connection, api stri
 	if err := c.auth.Check(ctx, s.Creds, c.scope); err != nil {
 		return err
 	}
-	err = probe(ctx, s)
+	return SignedIn(probe(ctx, s), api)
+}
+
+// SignedIn explains err from the first call after signing in worked. A
+// refusal there most often means the API is not enabled.
+func SignedIn(err error, api string) error {
 	switch web.Status(err) {
 	case 0:
 		return err

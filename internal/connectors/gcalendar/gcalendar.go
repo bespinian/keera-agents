@@ -22,6 +22,7 @@ import (
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/mailtext"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/workspace"
 )
@@ -372,13 +373,17 @@ func (in writeArgs) body() (map[string]any, error) {
 		b[name] = t
 	}
 	if in.Attendees != nil {
+		addrs, err := mailtext.Addresses("attendees", *in.Attendees)
+		if err != nil {
+			return nil, err
+		}
 		list := []map[string]string{}
-		for _, e := range *in.Attendees {
-			e = strings.TrimSpace(e)
-			if !strings.Contains(e, "@") {
-				return nil, fmt.Errorf("%q is not an email", web.Short(e, 80))
+		for _, a := range addrs {
+			e := map[string]string{"email": a.Address}
+			if a.Name != "" {
+				e["displayName"] = a.Name
 			}
-			list = append(list, map[string]string{"email": e})
+			list = append(list, e)
 		}
 		b["attendees"] = list
 	}

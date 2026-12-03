@@ -175,10 +175,7 @@ func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
 	} else {
 		err = a.getJSON(ctx, s, "/drive/v3/about", url.Values{"fields": {"user"}}, &v)
 	}
-	if err != nil {
-		return fmt.Errorf("signed in, but %w", err)
-	}
-	return nil
+	return workspace.SignedIn(err, "Google Drive API")
 }
 
 func (a *Adapter) List(ctx context.Context, conn connectors.Connection, folder string) ([]connectors.File, error) {

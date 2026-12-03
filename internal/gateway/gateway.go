@@ -4,8 +4,8 @@
 // Three credentials are used. A person's sign-in, redeemed through the
 // gateway's sign-in hand-over, acts as that person: who they are, their
 // organisations. The service key (KEERA_AGENTS_SERVICE_KEY) works only on
-// /control/v1/service/: it mints and revokes agents' keys, looks people up and
-// reads what an agent may use. An agent's own key calls models for it, so
+// /control/v1/service/: it mints and revokes agents' keys, looks people up,
+// reads what an agent may use, reads credit and bills machine time. An agent's own key calls models for it, so
 // its budget and the gateway's rules apply. None is an operator credential.
 // The operator key only passes through OperatorSignIn, which trades it for
 // the gateway's sign-in, as a person's.

@@ -35,7 +35,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const (
@@ -433,10 +432,5 @@ func CutResult(s string) string {
 	}
 	note := fmt.Sprintf("\n[Cut at %d KiB of %d KiB. Ask for less, such as with a narrower query or a smaller limit.]",
 		MaxToolResult>>10, len(s)>>10)
-	// Not in the middle of a character.
-	n := MaxToolResult - len(note)
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n] + note
+	return Cut(s, MaxToolResult-len(note), note)
 }

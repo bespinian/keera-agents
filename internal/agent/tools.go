@@ -9,6 +9,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/bespinian/keera-agents/internal/protocol"
 )
 
 // tool is one function the model may call: a builtin, a platform tool or an
@@ -153,11 +155,7 @@ func truncate(s string, n int) string {
 		return s
 	}
 	const more = "…"
-	cut := max(n-len(more), 0)
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + more
+	return protocol.Cut(s, max(n-len(more), 0), more)
 }
 
 // tail keeps the last n bytes of s on a rune boundary.

@@ -90,7 +90,7 @@ function label(action) {
 }
 
 export async function auditView() {
-  const rows = (await api.audit()).data || [];
+  const rows = (await api.audit(PAGE)).data || [];
   const list = table(
     [
       {
@@ -150,7 +150,7 @@ export async function auditView() {
       ? loadMore(
           PAGE,
           async () => {
-            const more = (await api.audit(rows[rows.length - 1].id)).data || [];
+            const more = (await api.audit(PAGE, rows[rows.length - 1].id)).data || [];
             rows.push(...more);
             list.redraw();
             return more.length;

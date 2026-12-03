@@ -196,7 +196,7 @@ export const api = {
   connectAccount: (id) => post(V1 + path`/connections/${id}/account`),
   disconnectAccount: (id) => del(V1 + path`/connections/${id}/account`),
 
-  audit: (before) => get(V1 + "/audit" + query({ limit: 100, before })),
+  audit: (limit, before) => get(V1 + "/audit" + query({ limit, before })),
   // month is YYYY-MM; empty is this one.
   billing: (month) => get(V1 + "/billing" + query({ month })),
   usage: (groupBy, since) => get(V1 + "/usage" + query({ group_by: groupBy, since })),

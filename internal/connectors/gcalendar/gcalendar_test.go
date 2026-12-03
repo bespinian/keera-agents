@@ -153,14 +153,18 @@ func TestWrites(t *testing.T) {
 	f, a, calls := setup(t)
 	conn := f.Conn(connectors.GoogleCalendar, "")
 	out, err := call(t, a, conn, cal, "create_event",
-		`{"summary":"Lunch","start":"2026-11-06","end":"2026-11-07","attendees":["bob@acme.com"],"notify":true}`)
+		`{"summary":"Lunch","start":"2026-11-06","end":"2026-11-07","attendees":["Bob <bob@acme.com>"],"notify":true}`)
 	if err != nil || !strings.Contains(out, `"all_day":true`) {
 		t.Errorf("create_event = %s, %v", out, err)
 	}
 	c := (*calls)[0]
 	if c.query != "sendUpdates=all" || c.body["start"].(map[string]any)["date"] != "2026-11-06" ||
-		c.body["attendees"].([]any)[0].(map[string]any)["email"] != "bob@acme.com" {
+		c.body["attendees"].([]any)[0].(map[string]any)["email"] != "bob@acme.com" ||
+		c.body["attendees"].([]any)[0].(map[string]any)["displayName"] != "Bob" {
 		t.Errorf("create sent %+v", c)
+	}
+	if _, err := call(t, a, conn, cal, "create_event", `{"summary":"x","start":"2026-11-06","end":"2026-11-07","attendees":["bob"]}`); err == nil {
+		t.Error("a bad attendee passed")
 	}
 	if _, err := call(t, a, conn, cal, "create_event", `{"summary":"x","start":"tomorrow","end":"later"}`); err == nil {
 		t.Error("a bad time passed")

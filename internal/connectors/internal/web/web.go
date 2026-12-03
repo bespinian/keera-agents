@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/protocol"
 )
 
 // timeout bounds a call when the server passes no client of its own, so a
@@ -304,13 +305,7 @@ func Short(s string, n int) string {
 // did. It bounds a value a tool returns, so one long text does not fill the
 // model's context or the 64 KiB a tool may answer.
 func Cut(s string, n int, end string) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n] + end
+	return protocol.Cut(s, n, end)
 }
 
 // Cache keeps small lookups, such as a user's email, for a while, so a busy
