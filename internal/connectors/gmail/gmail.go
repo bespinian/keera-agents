@@ -34,6 +34,9 @@ const scope = "https://www.googleapis.com/auth/gmail.modify"
 // paths.
 var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
 
+// validToken is a page token a search returned.
+var validToken = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
+
 type Adapter struct {
 	client *workspace.Client
 	api    string

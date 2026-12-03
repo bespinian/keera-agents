@@ -165,6 +165,7 @@ func (a *Adapter) searchResources(ctx context.Context, conn connectors.Connectio
 			State       string            `json:"state"`
 			Labels      map[string]string `json:"labels"`
 		} `json:"results"`
+		Next string `json:"nextPageToken"`
 	}
 	// The scope in the path is what keeps the search in the project.
 	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.asset+"/v1/projects/"+id+":searchAllResources", q), nil, &r); err != nil {
@@ -177,7 +178,7 @@ func (a *Adapter) searchResources(ctx context.Context, conn connectors.Connectio
 			Location: x.Location, State: x.State, Labels: x.Labels,
 		})
 	}
-	return out, nil
+	return map[string]any{"resources": out, "more": r.Next != ""}, nil
 }
 
 type instance struct {
@@ -217,6 +218,7 @@ func (a *Adapter) listInstances(ctx context.Context, conn connectors.Connection,
 				} `json:"networkInterfaces"`
 			} `json:"instances"`
 		} `json:"items"`
+		Next string `json:"nextPageToken"`
 	}
 	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.compute+"/compute/v1/projects/"+id+"/aggregated/instances", q), nil, &r); err != nil {
 		return nil, err
@@ -241,7 +243,8 @@ func (a *Adapter) listInstances(ctx context.Context, conn connectors.Connection,
 	slices.SortFunc(out, func(x, y instance) int {
 		return cmp.Or(strings.Compare(x.Zone, y.Zone), strings.Compare(x.Name, y.Name))
 	})
-	return out[:min(len(out), limit)], nil
+	more := r.Next != "" || len(out) > limit
+	return map[string]any{"instances": out[:min(len(out), limit)], "more": more}, nil
 }
 
 // since is the start of a look back of minutes, by default an hour.
@@ -456,6 +459,7 @@ func (a *Adapter) listBuckets(ctx context.Context, conn connectors.Connection, i
 			StorageClass string `json:"storageClass"`
 			TimeCreated  string `json:"timeCreated"`
 		} `json:"items"`
+		Next string `json:"nextPageToken"`
 	}
 	if err := a.call(ctx, conn, http.MethodGet, web.WithQuery(a.storage+"/storage/v1/b", q), nil, &r); err != nil {
 		return nil, err
@@ -464,7 +468,7 @@ func (a *Adapter) listBuckets(ctx context.Context, conn connectors.Connection, i
 	for _, b := range r.Items {
 		out = append(out, bucket{Name: b.Name, Location: b.Location, StorageClass: b.StorageClass, Created: b.TimeCreated})
 	}
-	return out, nil
+	return map[string]any{"buckets": out, "more": r.Next != ""}, nil
 }
 
 type object struct {

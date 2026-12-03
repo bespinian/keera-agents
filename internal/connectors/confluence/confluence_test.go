@@ -17,7 +17,7 @@ type fake struct {
 	sent map[string]string
 }
 
-const storageBody = `<h2>Goals</h2><p>Ship &amp; learn.</p><ul><li><p>One</p></li><li>Two</li></ul>`
+const storageBody = `<h2>Goals</h2><p>Ship &amp; learn.</p><ul><li><p>One</p></li><li>Two for <ac:link><ri:user ri:account-id="u-1"/></ac:link></li></ul>`
 
 func newFake(t *testing.T) (*fake, *Adapter) {
 	f := &fake{sent: map[string]string{}}
@@ -32,10 +32,12 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 	}
 	routes := map[string]string{
 		"GET /wiki/rest/api/user/current": `{"type":"known","displayName":"Keera"}`,
+		"GET /wiki/rest/api/user":         `{"displayName":"Ada Muster"}`,
+		"GET /rest/api/user":              `{"displayName":"Ada Muster"}`,
 		"GET /rest/api/user/current":      `{"type":"known","displayName":"Keera"}`,
 		"GET /wiki/rest/api/space/DOCS":   `{"key":"DOCS","name":"Docs","type":"global","_links":{"webui":"/spaces/DOCS"}}`,
 		"GET /wiki/rest/api/space":        `{"results":[{"key":"DOCS","name":"Docs"},{"key":"OTHER","name":"Other"}]}`,
-		"GET /wiki/rest/api/search": `{"totalSize":3,"results":[
+		"GET /wiki/rest/api/search": `{"totalSize":10,"results":[
 			{"content":{"id":"1","type":"page","space":{"key":"DOCS"}},"title":"@@@hl@@@Plan@@@endhl@@@","excerpt":"the &amp; plan","url":"/spaces/DOCS/pages/1"},
 			{"content":{"id":"2","type":"page","space":{"key":"OTHER"}},"title":"Other","url":"/spaces/OTHER/pages/2"},
 			{"title":"Docs","url":"/spaces/DOCS"}]}`,
@@ -166,6 +168,14 @@ func TestSearch(t *testing.T) {
 	if _, err := call(t, a, f.cloud(), "DOCS", "search", `{}`); err == nil {
 		t.Fatal("an empty search passed")
 	}
+	// More is read on from where the last page ended.
+	if !strings.Contains(out, `"next_start":3`) {
+		t.Fatalf("no next_start: %s", out)
+	}
+	if out, err := call(t, a, f.cloud(), "DOCS", "search", `{"text":"plan","start":3}`); err != nil ||
+		!strings.Contains(f.sent["GET /wiki/rest/api/search"], "start=3") || !strings.Contains(out, `"next_start":6`) {
+		t.Fatalf("next page = %s, %v", out, err)
+	}
 }
 
 func TestGetPage(t *testing.T) {
@@ -176,8 +186,11 @@ func TestGetPage(t *testing.T) {
 	}
 	var p Page
 	_ = json.Unmarshal([]byte(out), &p)
-	if p.Title != "Plan" || p.Version != 7 || p.Body != "## Goals\n\nShip & learn.\n\n- One\n- Two" || p.URL != f.srv.URL+"/wiki/spaces/DOCS/pages/1" {
+	if p.Title != "Plan" || p.Version != 7 || p.Body != "## Goals\n\nShip & learn.\n\n- One\n- Two for @Ada Muster" || p.URL != f.srv.URL+"/wiki/spaces/DOCS/pages/1" {
 		t.Fatalf("page = %+v", p)
+	}
+	if q := f.sent["GET /wiki/rest/api/user"]; q != "accountId=u-1" {
+		t.Errorf("looked the person up with %q", q)
 	}
 	if _, err := call(t, a, f.cloud(), "DOCS", "get_page", `{"id":"2"}`); err == nil || !strings.Contains(err.Error(), "not in space DOCS") {
 		t.Fatalf("other space: %v", err)
@@ -305,6 +318,20 @@ y := 2]]></ac:plain-text-body></ac:structured-macro>` +
 	// What does not parse is kept as text.
 	if got := plainText(`<p>Fine</p><p a=">broken`); !strings.HasPrefix(got, "Fine") {
 		t.Fatalf("broken = %q", got)
+	}
+
+	// What a reader sees in meeting notes: tasks done or not, their dates and
+	// owners, statuses and Jira issues.
+	in = `<ac:task-list>` +
+		`<ac:task><ac:task-id>1</ac:task-id><ac:task-status>complete</ac:task-status><ac:task-body>Send the offer <time datetime="2026-11-05" /></ac:task-body></ac:task>` +
+		`<ac:task><ac:task-id>2</ac:task-id><ac:task-status>incomplete</ac:task-status><ac:task-body>Call <ac:link><ri:user ri:username="bob" /></ac:link></ac:task-body></ac:task>` +
+		`</ac:task-list>` +
+		`<p>State: <ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">Green</ac:parameter><ac:parameter ac:name="title">DONE</ac:parameter></ac:structured-macro>` +
+		` in <ac:structured-macro ac:name="jira"><ac:parameter ac:name="server">Jira</ac:parameter><ac:parameter ac:name="key">WEB-12</ac:parameter></ac:structured-macro>` +
+		` by <ac:link><ri:user ri:account-id="5b10ac8d82e05b22cc7d4ef5" /></ac:link></p>`
+	want = "- [x] Send the offer 2026-11-05\n- [ ] Call @bob\n\nState: [DONE] in WEB-12 by @" + userMark + "5b10ac8d82e05b22cc7d4ef5" + userMark
+	if got := plainText(in); got != want {
+		t.Fatalf("plainText =\n%q\nwant\n%q", got, want)
 	}
 }
 

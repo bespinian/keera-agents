@@ -30,8 +30,8 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		"GET /rest/api/2/project/search": `{"values":[{"key":"WEB","name":"Website"},{"key":"OPS","name":"Operations"}],"isLast":true}`,
 		"GET /rest/api/2/search/jql": `{"issues":[
 			{"key":"WEB-1","fields":{"summary":"Fix login","status":{"name":"To Do"},"issuetype":{"name":"Bug"},"project":{"key":"WEB"},"assignee":{"displayName":"Ada"}}},
-			{"key":"OPS-2","fields":{"summary":"Elsewhere","project":{"key":"OPS"}}}],"isLast":false}`,
-		"GET /rest/api/2/search": `{"issues":[],"total":0}`,
+			{"key":"OPS-2","fields":{"summary":"Elsewhere","project":{"key":"OPS"}}}],"isLast":false,"nextPageToken":"p2"}`,
+		"GET /rest/api/2/search": `{"issues":[{"key":"WEB-3","fields":{"project":{"key":"WEB"}}}],"total":30}`,
 		"GET /rest/api/2/issue/WEB-1": `{"key":"WEB-1","fields":{"summary":"Fix login","status":{"name":"To Do"},"issuetype":{"name":"Bug"},
 			"priority":{"name":"High"},"project":{"key":"WEB"},"labels":["auth"],"description":"It *fails*.",
 			"assignee":{"accountId":"a-1","displayName":"Ada"},
@@ -188,6 +188,20 @@ func TestSearch(t *testing.T) {
 	if !strings.Contains(f.sent["GET /rest/api/2/search"], "ORDER+BY+updated+DESC") {
 		t.Fatalf("data center query = %s", f.sent["GET /rest/api/2/search"])
 	}
+	// More is read on with next: Cloud's page token, or Data Center's count.
+	if !strings.Contains(out, `"next":"t:p2"`) {
+		t.Fatalf("no next: %s", out)
+	}
+	if _, err := call(t, a, f.cloud(), "WEB", "search_issues", `{"next":"t:p2"}`); err != nil || !strings.Contains(f.sent["GET /rest/api/2/search/jql"], "nextPageToken=p2") {
+		t.Fatalf("next page = %s, %v", f.sent["GET /rest/api/2/search/jql"], err)
+	}
+	out, err = call(t, a, f.dataCenter(), "WEB", "search_issues", `{"next":"s:10"}`)
+	if err != nil || !strings.Contains(f.sent["GET /rest/api/2/search"], "startAt=10") || !strings.Contains(out, `"next":"s:11"`) {
+		t.Fatalf("data center next page = %s, %v", out, err)
+	}
+	if _, err := call(t, a, f.cloud(), "WEB", "search_issues", `{"next":"x"}`); err == nil {
+		t.Fatal("a made-up next passed")
+	}
 }
 
 func TestGetIssue(t *testing.T) {
@@ -277,6 +291,22 @@ func TestUpdateIssue(t *testing.T) {
 	}
 	if _, err := call(t, a, f.cloud(), "WEB", "update_issue", `{"key":"WEB-1"}`); err == nil {
 		t.Fatal("an empty update passed")
+	}
+	// Priority and due date, as create_issue sets them.
+	if _, err := call(t, a, f.cloud(), "WEB", "update_issue", `{"key":"WEB-1","priority":"High","due_date":"2026-11-30"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sent["PUT /rest/api/2/issue/WEB-1"]; got != `{"fields":{"duedate":"2026-11-30","priority":{"name":"High"}}}` {
+		t.Fatalf("priority sent %s", got)
+	}
+	if _, err := call(t, a, f.cloud(), "WEB", "update_issue", `{"key":"WEB-1","due_date":"none"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sent["PUT /rest/api/2/issue/WEB-1"]; got != `{"fields":{"duedate":null}}` {
+		t.Fatalf("cleared due date sent %s", got)
+	}
+	if _, err := call(t, a, f.cloud(), "WEB", "update_issue", `{"key":"WEB-1","due_date":"next friday"}`); err == nil {
+		t.Fatal("a bad date passed")
 	}
 }
 

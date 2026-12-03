@@ -38,8 +38,9 @@ const constraints = `SELECT conname AS name, pg_get_constraintdef(oid) AS defini
 func (a *Adapter) toolSet() apitool.Set {
 	return apitool.Set{
 		{
-			Name:        "list_tables",
-			Description: "List the tables and views you may read, with their estimated row counts and comments.",
+			Name: "list_tables",
+			Description: "List the tables and views you may read, with their estimated row counts and comments. " +
+				"Past 1000, they come with more: true; name a schema to see the rest.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"schema":{"type":"string","description":"Only this schema, such as public."}}}`),
 			Run: apitool.Typed(a.listTables),
@@ -77,7 +78,14 @@ func (a *Adapter) listTables(ctx context.Context, conn connectors.Connection, _ 
 },
 ) (any, error) {
 	res, err := a.run(ctx, conn, false, tables, 1000, strings.TrimSpace(in.Schema))
-	return objects(res), err
+	if err != nil {
+		return nil, err
+	}
+	if res.More {
+		// Past 1000 tables, a schema narrows the list.
+		return map[string]any{"tables": objects(res), "more": true}, nil
+	}
+	return objects(res), nil
 }
 
 // objects are a result's rows as objects by column, for the catalogue's

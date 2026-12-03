@@ -149,25 +149,28 @@ func (r resource) brief() Resource {
 	return Resource{ID: r.ID, Name: r.Name, Type: r.Type, Location: r.Location, Kind: r.Kind, Tags: r.Tags}
 }
 
-// pages follows ARM's pages from u until it has limit items. Some lists
-// answer with empty pages before the full ones.
-func pages[T any](ctx context.Context, a *Adapter, app microsoft.App, u string, limit int) ([]T, error) {
+// pages follows ARM's pages from u until it has limit items, and says
+// whether there were more. Some lists answer with empty pages before the
+// full ones.
+func pages[T any](ctx context.Context, a *Adapter, app microsoft.App, u string, limit int) ([]T, bool, error) {
 	var out []T
+	more := false
 	for range maxPages {
 		var r struct {
 			Value    []T    `json:"value"`
 			NextLink string `json:"nextLink"`
 		}
 		if err := a.call(ctx, app, http.MethodGet, u, nil, &r); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		out = append(out, r.Value...)
+		more = len(out) > limit || r.NextLink != ""
 		if len(out) >= limit || r.NextLink == "" {
 			break
 		}
 		u = r.NextLink
 	}
-	return out[:min(len(out), limit)], nil
+	return out[:min(len(out), limit)], more, nil
 }
 
 func group(s string) (string, error) {
@@ -183,7 +186,7 @@ func (a *Adapter) listGroups(ctx context.Context, app microsoft.App, sub string,
 ) (any, error) {
 	limit := apitool.Limit(in.Limit, 50, 100)
 	q := map[string]string{"api-version": resourcesVersion, "$top": strconv.Itoa(limit)}
-	list, err := pages[resource](ctx, a, app, a.arm+"/subscriptions/"+sub+"/resourcegroups"+microsoft.Query(q), limit)
+	list, more, err := pages[resource](ctx, a, app, a.arm+"/subscriptions/"+sub+"/resourcegroups"+microsoft.Query(q), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +194,7 @@ func (a *Adapter) listGroups(ctx context.Context, app microsoft.App, sub string,
 	for i, r := range list {
 		out[i] = Resource{ID: r.ID, Name: r.Name, Location: r.Location, Tags: r.Tags}
 	}
-	return out, nil
+	return map[string]any{"resource_groups": out, "more": more}, nil
 }
 
 func (a *Adapter) listResources(ctx context.Context, app microsoft.App, sub string, in struct {
@@ -216,7 +219,7 @@ func (a *Adapter) listResources(ctx context.Context, app microsoft.App, sub stri
 		}
 		q["$filter"] = "resourceType eq '" + in.Type + "'"
 	}
-	list, err := pages[resource](ctx, a, app, a.arm+path+"/resources"+microsoft.Query(q), limit)
+	list, more, err := pages[resource](ctx, a, app, a.arm+path+"/resources"+microsoft.Query(q), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +227,7 @@ func (a *Adapter) listResources(ctx context.Context, app microsoft.App, sub stri
 	for i, r := range list {
 		out[i] = r.brief()
 	}
-	return out, nil
+	return map[string]any{"resources": out, "more": more}, nil
 }
 
 func (a *Adapter) getResource(ctx context.Context, app microsoft.App, sub string, in struct {
@@ -362,7 +365,7 @@ func (a *Adapter) activityLog(ctx context.Context, app microsoft.App, sub string
 		Level          string    `json:"level"`
 		ResourceID     string    `json:"resourceId"`
 	}
-	list, err := pages[event](ctx, a, app, u, limit)
+	list, more, err := pages[event](ctx, a, app, u, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +376,7 @@ func (a *Adapter) activityLog(ctx context.Context, app microsoft.App, sub string
 			Caller: e.Caller, Level: e.Level, ResourceID: e.ResourceID,
 		})
 	}
-	return out, nil
+	return map[string]any{"events": out, "more": more}, nil
 }
 
 // Series is one metric over time, in its chosen aggregation.

@@ -12,7 +12,16 @@ import (
 var (
 	blankLines = regexp.MustCompile(`\n{3,}`)
 	anyTag     = regexp.MustCompile(`<[^>]*>`)
+	// validAccount is an Atlassian account id, such as
+	// 5b10ac8d82e05b22cc7d4ef5 or 712020:2c5e….
+	validAccount = regexp.MustCompile(`^[0-9a-zA-Z:-]{1,128}$`)
+	// mentioned finds the account ids plainText marked for getPage.
+	mentioned = regexp.MustCompile(userMark + `([0-9a-zA-Z:-]{1,128})` + userMark)
 )
+
+// userMark wraps an account id in plainText's text, for getPage to put the
+// person's name in its place. It is a character no page holds.
+const userMark = "\uFFFF"
 
 // plainText turns a page's storage format, Confluence's XHTML, into text a
 // model reads easily: headings, lists, tables and code kept roughly as
@@ -72,6 +81,12 @@ type textWriter struct {
 	fresh bool
 	// linkTitle is what an ac:link shows when it has no text of its own.
 	linkTitle string
+	// macros are the names of the macros open around the text.
+	macros []string
+	// status is a task's status while it is read, for the task's box.
+	status    string
+	inStatus  bool
+	taskState string
 }
 
 func (w *textWriter) atSpace() bool {
@@ -92,6 +107,10 @@ func (w *textWriter) mark(s string) {
 }
 
 func (w *textWriter) text(s string) {
+	if w.inStatus {
+		w.status += s
+		return
+	}
 	if w.skip > 0 || s == "" {
 		return
 	}
@@ -213,12 +232,56 @@ func (w *textWriter) open(t xml.StartElement) func() {
 	case "pre":
 		return w.fence()
 	case "ac:structured-macro":
-		if m := attr(t, "name"); m == "code" || m == "noformat" {
-			return w.fence()
+		m := attr(t, "name")
+		w.macros = append(w.macros, m)
+		pop := func() { w.macros = w.macros[:len(w.macros)-1] }
+		switch m {
+		case "code", "noformat":
+			end := w.fence()
+			return func() { end(); pop() }
+		case "status", "jira":
+			// Inline: a status lozenge or an issue's key, in the line.
+			return pop
 		}
 		w.newline()
-		return w.newline
-	case "ac:parameter", "ac:task-id", "ac:task-status", "ac:placeholder", "ac:emoticon", "script", "style":
+		return func() { w.newline(); pop() }
+	case "ac:parameter":
+		// Most parameters are settings, but a status's title and a Jira
+		// issue's key are what the reader sees.
+		macro := ""
+		if n := len(w.macros); n > 0 {
+			macro = w.macros[n-1]
+		}
+		switch p := attr(t, "name"); {
+		case macro == "status" && p == "title":
+			if !w.atSpace() {
+				w.write(" ")
+			}
+			w.write("[")
+			return func() { w.write("]") }
+		case macro == "jira" && p == "key":
+			if !w.atSpace() {
+				w.write(" ")
+			}
+			return nil
+		}
+		w.skip++
+		return func() { w.skip-- }
+	case "ac:task-status":
+		w.inStatus, w.status = true, ""
+		return func() { w.inStatus, w.taskState = false, strings.TrimSpace(w.status) }
+	case "ac:task-body":
+		if w.taskState == "complete" {
+			w.mark("[x] ")
+		} else {
+			w.mark("[ ] ")
+		}
+		w.taskState = ""
+	case "time":
+		if d := attr(t, "datetime"); d != "" {
+			w.text(" " + d + " ")
+		}
+	case "ac:task-id", "ac:placeholder", "ac:emoticon", "script", "style":
 		w.skip++
 		return func() { w.skip-- }
 	case "code":
@@ -245,7 +308,16 @@ func (w *textWriter) open(t xml.StartElement) func() {
 	case "ri:page", "ri:blog-post":
 		w.linkTitle = attr(t, "content-title")
 	case "ri:user":
-		w.linkTitle = "@user"
+		// Data Center names the user; Cloud gives an account id, which
+		// getPage looks up.
+		switch id, name := attr(t, "account-id"), attr(t, "username"); {
+		case name != "":
+			w.linkTitle = "@" + name
+		case validAccount.MatchString(id):
+			w.linkTitle = "@" + userMark + id + userMark
+		default:
+			w.linkTitle = "@user"
+		}
 	case "ri:attachment", "ri:url":
 		v := attr(t, "filename")
 		if v == "" {

@@ -57,8 +57,9 @@ func New(opts connectors.Options) *Adapter {
 		{
 			Name:        "read",
 			Description: "Read a Google Slides presentation: each slide's number, id, title, text and speaker notes.",
-			Parameters:  apitool.Schema(`{"type":"object","properties":{` + idParam + `}}`),
-			Run:         apitool.Typed(a.read),
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
+				"from_slide":{"type":"integer","description":"For a long presentation, which says not all slides fit: the slide to read from."}}}`),
+			Run: apitool.Typed(a.read),
 		},
 		{
 			Name:        "replace_text",
@@ -241,6 +242,7 @@ type slideView struct {
 
 func (a *Adapter) read(ctx context.Context, conn connectors.Connection, target string, in struct {
 	PresentationID string `json:"presentation_id"`
+	FromSlide      int    `json:"from_slide"`
 },
 ) (any, error) {
 	s, id, err := a.Open(conn, target, in.PresentationID)
@@ -253,15 +255,23 @@ func (a *Adapter) read(ctx context.Context, conn connectors.Connection, target s
 	}
 	slides, size := []slideView{}, 0
 	out := map[string]any{"id": p.PresentationID, "title": p.Title, "url": slidesURL(p.PresentationID)}
+	from := max(in.FromSlide, 1)
+	if from > len(p.Slides) && from > 1 {
+		return nil, fmt.Errorf("the presentation has %d slides", len(p.Slides))
+	}
 	for i, sl := range p.Slides {
+		if i+1 < from {
+			continue
+		}
 		v := slideView{Number: i + 1, ID: sl.ObjectID, Notes: sl.notes()}
 		var lines []string
 		for _, e := range sl.PageElements {
 			collect(e, &v.Title, &lines)
 		}
 		v.Text = strings.Join(lines, "\n")
-		if size += len(v.Title) + len(v.Text) + len(v.Notes); size > maxText {
-			out["truncated"] = fmt.Sprintf("only the first %d of %d slides fit", i, len(p.Slides))
+		// At least one slide, however long, so reading on always moves.
+		if size += len(v.Title) + len(v.Text) + len(v.Notes); size > maxText && len(slides) > 0 {
+			out["truncated"] = fmt.Sprintf("only slides %d to %d of %d fit; read on with from_slide %d", from, i, len(p.Slides), i+1)
 			break
 		}
 		slides = append(slides, v)

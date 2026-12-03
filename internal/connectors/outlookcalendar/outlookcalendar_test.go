@@ -131,7 +131,11 @@ func TestTarget(t *testing.T) {
 
 func TestListEvents(t *testing.T) {
 	f, a := newFake(t)
-	list := call[[]Event](t, a, "list_events", `{"start":"2026-11-05","time_zone":"Europe/Zurich"}`)
+	events := call[EventList](t, a, "list_events", `{"start":"2026-11-05","time_zone":"Europe/Zurich"}`)
+	list := events.Events
+	if events.More {
+		t.Error("a short list says there is more")
+	}
 	if len(list) != 1 || list[0].Start != "2026-11-05T09:00:00" || list[0].Attendees[0] != "ada@example.com (accepted)" || list[0].SeriesID != "s1" {
 		t.Fatalf("events = %+v", list)
 	}
@@ -139,6 +143,11 @@ func TestListEvents(t *testing.T) {
 		t.Errorf("query %s, Prefer %q", f.last.URL.RawQuery, f.last.Header.Get("Prefer"))
 	}
 	fails(t, a, "list_events", `{"start":"2026-01-01","end":"2026-12-31"}`)
+	// A date as the end is all of that day, so one day is start and end alike.
+	call[EventList](t, a, "list_events", `{"start":"2026-11-05","end":"2026-11-05","time_zone":"Europe/Zurich"}`)
+	if q := f.last.URL.Query(); q.Get("endDateTime") != "2026-11-05T23:00:00Z" {
+		t.Errorf("one day ends at %s", q.Get("endDateTime"))
+	}
 	fails(t, a, "list_events", `{"time_zone":"Europe/Zurich\""}`)
 }
 
@@ -204,6 +213,16 @@ func TestCreateEvent(t *testing.T) {
 // Only the fields given are sent, so the rest of the event stays.
 func TestUpdateEvent(t *testing.T) {
 	f, a := newFake(t)
+	// A new start alone moves the event, which keeps its hour.
+	call[Event](t, a, "update_event", `{"id":"e2","start":"2026-11-06T09:30","time_zone":"Europe/Zurich"}`)
+	if start, end := f.body["start"].(map[string]any), f.body["end"].(map[string]any); start["dateTime"] != "2026-11-06T09:30:00" ||
+		end["dateTime"] != "2026-11-06T10:30:00" || end["timeZone"] != "Europe/Zurich" {
+		t.Errorf("moved = %v", f.body)
+	}
+	call[Event](t, a, "update_event", `{"id":"e2","start":"2026-11-06T08:30:00Z"}`)
+	if end := f.body["end"].(map[string]any); end["dateTime"] != "2026-11-06T09:30:00" {
+		t.Errorf("moved by an absolute time = %v", f.body)
+	}
 	call[Event](t, a, "update_event", `{"id":"e2","subject":"Review 2"}`)
 	if f.last.Method != http.MethodPatch || len(f.body) != 1 || f.body["subject"] != "Review 2" {
 		t.Errorf("sent %s %v", f.last.Method, f.body)

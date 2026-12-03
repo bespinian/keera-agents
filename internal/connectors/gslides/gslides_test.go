@@ -91,6 +91,14 @@ func TestRead(t *testing.T) {
 	if err != nil || !strings.Contains(out, want) {
 		t.Errorf("read = %s, %v", out, err)
 	}
+	// A long presentation is read on from a slide.
+	out, err = call(t, a, f.Conn(connectors.GoogleSlides, ""), "P1", "read", `{"from_slide":2}`)
+	if err != nil || !strings.Contains(out, `"slides":[{"number":2,"id":"s2"}]`) {
+		t.Errorf("from slide 2 = %s, %v", out, err)
+	}
+	if _, err := call(t, a, f.Conn(connectors.GoogleSlides, ""), "P1", "read", `{"from_slide":9}`); err == nil {
+		t.Error("a slide past the end passed")
+	}
 }
 
 func TestWrites(t *testing.T) {

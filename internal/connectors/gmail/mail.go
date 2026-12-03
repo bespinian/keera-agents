@@ -47,7 +47,8 @@ func (a *Adapter) toolSet() apitool.Set {
 				"from:ada@example.com is:unread newer_than:7d label:invoices. Without one, it lists the inbox.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"query":{"type":"string"},
-				"limit":{"type":"integer","description":"At most 50. Default 20."}}}`),
+				"limit":{"type":"integer","description":"At most 50. Default 20."},
+				"next":{"type":"string","description":"To read on: the next a search with the same query returned."}}}`),
 			Run: run(a.search),
 		},
 		{
@@ -334,6 +335,7 @@ func (a *Adapter) get(ctx context.Context, s workspace.Settings, mid, format str
 func (a *Adapter) search(ctx context.Context, s workspace.Settings, in struct {
 	Query string `json:"query"`
 	Limit int    `json:"limit"`
+	Next  string `json:"next"`
 },
 ) (any, error) {
 	query := strings.TrimSpace(in.Query)
@@ -344,11 +346,17 @@ func (a *Adapter) search(ctx context.Context, s workspace.Settings, in struct {
 		Messages []struct {
 			ID string `json:"id"`
 		} `json:"messages"`
-		Estimate int `json:"resultSizeEstimate"`
+		Estimate int    `json:"resultSizeEstimate"`
+		Next     string `json:"nextPageToken"`
 	}
-	err := a.call(ctx, s, http.MethodGet, "/messages", url.Values{
-		"q": {query}, "maxResults": {strconv.Itoa(apitool.Limit(in.Limit, 20, 50))},
-	}, nil, &list)
+	q := url.Values{"q": {query}, "maxResults": {strconv.Itoa(apitool.Limit(in.Limit, 20, 50))}}
+	if next := strings.TrimSpace(in.Next); next != "" {
+		if !validToken.MatchString(next) {
+			return nil, errors.New("next is not one a search returned")
+		}
+		q.Set("pageToken", next)
+	}
+	err := a.call(ctx, s, http.MethodGet, "/messages", q, nil, &list)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +368,11 @@ func (a *Adapter) search(ctx context.Context, s workspace.Settings, in struct {
 		}
 		out = append(out, m.brief())
 	}
-	return map[string]any{"messages": out, "estimated_total": list.Estimate}, nil
+	res := map[string]any{"messages": out, "estimated_total": list.Estimate}
+	if list.Next != "" {
+		res["next"] = list.Next
+	}
+	return res, nil
 }
 
 func (a *Adapter) readMessage(ctx context.Context, s workspace.Settings, in struct {

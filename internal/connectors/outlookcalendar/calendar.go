@@ -1,6 +1,7 @@
 package outlookcalendar
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,7 +30,7 @@ const (
 
 const (
 	rangeStart = `"start":{"type":"string","description":"RFC 3339 time or a date, such as 2026-11-05. Default now."}`
-	rangeEnd   = `"end":{"type":"string","description":"RFC 3339 time or a date. Default 7 days after start."}`
+	rangeEnd   = `"end":{"type":"string","description":"RFC 3339 time or a date, which is included. Default 7 days after start."}`
 	zoneShown  = `"time_zone":{"type":"string","description":"The time zone to show times in, such as Europe/Zurich. Default UTC."}`
 	timeHelp   = "Local time in time_zone, such as 2026-11-05T14:00, or RFC 3339 with an offset. " +
 		"Dates alone, such as 2026-11-05, make an all-day event."
@@ -40,6 +41,7 @@ func (a *Adapter) toolSet() apitool.Set {
 		{
 			Name: "list_events",
 			Description: "List calendar events in a time range, earliest first. Default the next 7 days. " +
+				"more says there were more than the limit. " +
 				"A recurring meeting is listed one occurrence at a time, each with its series_id: " +
 				"give that as id to change or delete every occurrence.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{` + rangeStart + `,` + rangeEnd + `,` + zoneShown + `,
@@ -82,7 +84,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"id":{"type":"string","description":"The event's id."},
 				"subject":{"type":"string"},
 				"start":{"type":"string","description":"` + timeHelp + `"},
-				"end":{"type":"string","description":"As start. For an all-day event, the day after the last day."},
+				"end":{"type":"string","description":"As start. For an all-day event, the day after the last day. Leave out to move the event, keeping its length."},
 				"time_zone":{"type":"string","description":"Such as Europe/Zurich. Needed for times without an offset."},
 				"attendees":{"type":"array","items":{"type":"string"},"description":"Email addresses."},
 				"body":{"type":"string","description":"Plain text."},
@@ -171,6 +173,10 @@ func timeRange(startText, endText, tz string) (start, end time.Time, err error) 
 	if endText != "" {
 		if end, _, err = parseTime(endText, loc); err != nil {
 			return start, end, err
+		}
+		// A date as the end means all of that day, as people say it.
+		if _, err := time.Parse(time.DateOnly, strings.TrimSpace(endText)); err == nil {
+			end = end.AddDate(0, 0, 1)
 		}
 	}
 	switch {
@@ -293,6 +299,7 @@ func (a *Adapter) listEvents(ctx context.Context, app microsoft.App, box string,
 	}
 	var r struct {
 		Value []event `json:"value"`
+		Next  string  `json:"@odata.nextLink"`
 	}
 	q := viewQuery(start, end, eventFields, apitool.Limit(in.Limit, 50, 100))
 	if err := a.box.Call(ctx, app, box, http.MethodGet, "/calendarView", q, nil, &r, showIn(tz)); err != nil {
@@ -302,7 +309,16 @@ func (a *Adapter) listEvents(ctx context.Context, app microsoft.App, box string,
 	for i, e := range r.Value {
 		out[i] = e.compact()
 	}
-	return out, nil
+	// A busy week can hold more than the limit; the model must know the
+	// list is not all there is.
+	return EventList{Events: out, More: r.Next != ""}, nil
+}
+
+// EventList is what list_events returns. More says there were more events
+// than the limit: ask for a shorter range or a higher limit.
+type EventList struct {
+	Events []Event `json:"events"`
+	More   bool    `json:"more,omitempty"`
 }
 
 func (a *Adapter) getEvent(ctx context.Context, app microsoft.App, box string, in struct {
@@ -326,6 +342,29 @@ func (a *Adapter) getEvent(ctx context.Context, app microsoft.App, box string, i
 	out := e.compact()
 	out.Preview, out.Body, out.WebLink = "", mailtext.Body(e.Body.Content, maxBody), e.WebLink
 	return out, nil
+}
+
+// movedEnd is when an event moved to start ends, as long as it was, written
+// as start is.
+func (a *Adapter) movedEnd(ctx context.Context, app microsoft.App, box, eid, start, tz string) (string, error) {
+	var e event
+	q := map[string]string{"$select": "start,end"}
+	if err := a.box.Call(ctx, app, box, http.MethodGet, "/events/"+eid, q, nil, &e, showIn("UTC")); err != nil {
+		return "", err
+	}
+	from, err1 := time.Parse(localTime, e.Start.short())
+	to, err2 := time.Parse(localTime, e.End.short())
+	if err1 != nil || err2 != nil {
+		return "", errors.New("the event's times cannot be read; give a new end too")
+	}
+	t, offset, err := parseTime(start, location(cmp.Or(strings.TrimSpace(tz), "UTC")))
+	if err != nil {
+		return "", err
+	}
+	if offset {
+		return t.Add(to.Sub(from)).Format(time.RFC3339), nil
+	}
+	return t.Add(to.Sub(from)).Format(localTime), nil
 }
 
 // Busy is a time the calendar is taken. Status is busy, tentative or oof
@@ -423,6 +462,13 @@ func (a *Adapter) updateEvent(ctx context.Context, app microsoft.App, box string
 	eid, err := exchange.ID("event", in.ID)
 	if err != nil {
 		return nil, err
+	}
+	// A new start time alone moves the event: it keeps its length. A date
+	// alone would make it all-day, which needs its end said.
+	if _, err := time.Parse(time.DateOnly, strings.TrimSpace(in.Start)); in.Start != "" && in.End == "" && err != nil {
+		if in.End, err = a.movedEnd(ctx, app, box, eid, in.Start, in.TimeZone); err != nil {
+			return nil, err
+		}
 	}
 	ev, tz, err := changes(eventChange{
 		Subject: in.Subject, Start: in.Start, End: in.End, TimeZone: in.TimeZone,

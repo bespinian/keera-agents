@@ -90,10 +90,18 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		f.deleted = append(f.deleted, r.PathValue("urn"))
 		reply(204, ``)(w, r)
 	})
-	mux.HandleFunc("GET /rest/socialActions/{urn}/comments", reply(200, `{"elements":[
-		{"commentUrn":"urn:li:comment:(urn:li:activity:5,6)","actor":"urn:li:person:p1","message":{"text":"Nice"},"created":{"time":1700000000000}},
-		{"commentUrn":"urn:li:comment:(urn:li:activity:5,7)","actor":"urn:li:organization:42","message":{"text":"Thanks"},
-		 "parentComment":"urn:li:comment:(urn:li:activity:5,6)"}]}`))
+	mux.HandleFunc("GET /rest/socialActions/{urn}/comments", func(w http.ResponseWriter, r *http.Request) {
+		// A comment's replies are listed under the comment.
+		if r.PathValue("urn") == "urn:li:comment:(urn:li:activity:5,6)" {
+			reply(200, `{"elements":[{"commentUrn":"urn:li:comment:(urn:li:activity:5,8)","actor":"urn:li:person:p1","message":{"text":"Still broken"}}]}`)(w, r)
+			return
+		}
+		reply(200, `{"elements":[
+			{"commentUrn":"urn:li:comment:(urn:li:activity:5,6)","actor":"urn:li:person:p1","message":{"text":"Nice"},"created":{"time":1700000000000},
+			 "commentsSummary":{"aggregatedTotalComments":2}},
+			{"commentUrn":"urn:li:comment:(urn:li:activity:5,7)","actor":"urn:li:organization:42","message":{"text":"Thanks"},
+			 "parentComment":"urn:li:comment:(urn:li:activity:5,6)"}]}`)(w, r)
+	})
 	mux.HandleFunc("POST /rest/socialActions/{urn}/comments", reply(201, ``))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected %s %s", r.Method, r.URL)
@@ -252,8 +260,10 @@ func TestComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := out.(Comments)
-	if len(r.Comments) != 2 || r.Next != 0 || r.Comments[0].FromPage || !r.Comments[1].FromPage ||
-		r.Comments[1].ReplyTo != "urn:li:comment:(urn:li:activity:5,6)" {
+	// The reply to the first comment comes after it.
+	if len(r.Comments) != 3 || r.Next != 0 || r.Comments[0].FromPage || !r.Comments[2].FromPage ||
+		r.Comments[1].Text != "Still broken" || r.Comments[1].ReplyTo != "urn:li:comment:(urn:li:activity:5,6)" ||
+		r.Comments[2].ReplyTo != "urn:li:comment:(urn:li:activity:5,6)" {
 		t.Fatalf("comments = %+v", r)
 	}
 

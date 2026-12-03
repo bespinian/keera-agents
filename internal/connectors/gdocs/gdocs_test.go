@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/workspace/workspacetest"
@@ -278,5 +279,24 @@ func TestAPIError(t *testing.T) {
 	_, err := call(t, a, f.Conn(connectors.GoogleDocs, ""), "*", "append", `{"document_id":"MISSING","text":"x"}`)
 	if err == nil || !strings.Contains(err.Error(), "Google answered 404 Not Found") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A long document is read in parts, cut at lines' ends and never inside a
+// character.
+func TestSplit(t *testing.T) {
+	text := strings.Repeat("line ü\n", 100) // 8 bytes a line
+	parts := split(text, 100)
+	if strings.Join(parts, "") != text || len(parts) != 9 || parts[0] != strings.Repeat("line ü\n", 12) {
+		t.Fatalf("parts = %q", parts)
+	}
+	long := strings.Repeat("ü", 80) // no line ends: cut at a character's start
+	for _, p := range split(long, 99) {
+		if !utf8.ValidString(p) {
+			t.Fatalf("cut inside a character: %q", p)
+		}
+	}
+	if got := split("short", 100); len(got) != 1 || got[0] != "short" {
+		t.Fatalf("short = %q", got)
 	}
 }

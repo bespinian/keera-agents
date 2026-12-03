@@ -121,9 +121,14 @@ func call[T any](t *testing.T, a *Adapter, tool, args string) T {
 	if err != nil {
 		t.Fatalf("%s: %v", tool, err)
 	}
-	v, ok := out.(T)
-	if !ok {
-		t.Fatalf("%s returned %T", tool, out)
+	if v, ok := out.(T); ok {
+		return v
+	}
+	// A result built as a map is read as the model reads it: as JSON.
+	var v T
+	b, _ := json.Marshal(out)
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("%s returned %T: %v", tool, out, err)
 	}
 	return v
 }
@@ -161,12 +166,18 @@ func TestTarget(t *testing.T) {
 
 func TestResources(t *testing.T) {
 	f, a := newFake(t)
-	groups := call[[]Resource](t, a, "list_resource_groups", `{}`)
-	if len(groups) != 1 || groups[0].Name != "web" {
+	groups := call[struct {
+		Groups []Resource `json:"resource_groups"`
+		More   bool       `json:"more"`
+	}](t, a, "list_resource_groups", `{}`)
+	if len(groups.Groups) != 1 || groups.Groups[0].Name != "web" || groups.More {
 		t.Fatalf("groups = %+v", groups)
 	}
-	list := call[[]Resource](t, a, "list_resources", `{"resource_group":"web","type":"Microsoft.Compute/virtualMachines","limit":1}`)
-	if len(list) != 1 || list[0].Tags["env"] != "prod" || list[0].Properties != nil {
+	list := call[struct {
+		Resources []Resource `json:"resources"`
+		More      bool       `json:"more"`
+	}](t, a, "list_resources", `{"resource_group":"web","type":"Microsoft.Compute/virtualMachines","limit":1}`)
+	if len(list.Resources) != 1 || list.Resources[0].Tags["env"] != "prod" || list.Resources[0].Properties != nil || !list.More {
 		t.Fatalf("resources = %+v", list)
 	}
 	if q := f.last.URL.Query(); q.Get("$filter") != "resourceType eq 'Microsoft.Compute/virtualMachines'" || q.Get("$top") != "1" {
@@ -234,8 +245,10 @@ func quote(s string) string {
 
 func TestMonitoring(t *testing.T) {
 	f, a := newFake(t)
-	events := call[[]Event](t, a, "activity_log", `{"resource_group":"web"}`)
-	if len(events) != 1 || events[0].Operation != "Deallocate Virtual Machine" || events[0].Caller != "ada@example.com" {
+	log := call[struct {
+		Events []Event `json:"events"`
+	}](t, a, "activity_log", `{"resource_group":"web"}`)
+	if events := log.Events; len(events) != 1 || events[0].Operation != "Deallocate Virtual Machine" || events[0].Caller != "ada@example.com" {
 		t.Fatalf("events = %+v", events)
 	}
 	if fl := f.last.URL.Query().Get("$filter"); !strings.Contains(fl, "eventTimestamp ge '") || !strings.HasSuffix(fl, "resourceGroupName eq 'web'") {

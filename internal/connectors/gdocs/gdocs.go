@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
@@ -55,7 +56,8 @@ func New(opts connectors.Options) *Adapter {
 			Description: "Read a Google Doc as text: headings start with #, list items with - or 1., " +
 				"and table rows are written | cell | cell |.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
-				"document_id":{"type":"string","description":"The document's id or link. Optional when the connector is bound to one document."}}}`),
+				"document_id":{"type":"string","description":"The document's id or link. Optional when the connector is bound to one document."},
+				"part":{"type":"integer","description":"For a long document, which says it has parts: the part to read, from 1."}}}`),
 			Run: apitool.Typed(a.read),
 		},
 		{
@@ -122,10 +124,14 @@ type docView struct {
 	URL       string `json:"url"`
 	Text      string `json:"text"`
 	Truncated bool   `json:"truncated,omitempty"`
+	// Part and Parts say which part of a long document this is.
+	Part  int `json:"part,omitempty"`
+	Parts int `json:"parts,omitempty"`
 }
 
 func (a *Adapter) read(ctx context.Context, conn connectors.Connection, target string, in struct {
 	DocumentID string `json:"document_id"`
+	Part       int    `json:"part"`
 },
 ) (any, error) {
 	s, id, err := a.Open(conn, target, in.DocumentID)
@@ -138,9 +144,34 @@ func (a *Adapter) read(ctx context.Context, conn connectors.Connection, target s
 	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS", nil, &d); err != nil {
 		return nil, fmt.Errorf("reading the document: %w", err)
 	}
-	full := d.text()
-	text := web.Cut(full, maxText, "")
-	return docView{ID: d.DocumentID, Title: d.Title, URL: docURL(d.DocumentID), Text: text, Truncated: len(text) < len(full)}, nil
+	parts := split(d.text(), maxText)
+	n := max(in.Part, 1)
+	if n > len(parts) {
+		return nil, fmt.Errorf("the document has %d parts", len(parts))
+	}
+	v := docView{ID: d.DocumentID, Title: d.Title, URL: docURL(d.DocumentID), Text: parts[n-1], Truncated: n < len(parts)}
+	if len(parts) > 1 {
+		v.Part, v.Parts = n, len(parts)
+	}
+	return v, nil
+}
+
+// split cuts text into parts of at most size bytes, at a line's end where
+// one is near, and never inside a character.
+func split(text string, size int) []string {
+	var parts []string
+	for len(text) > size {
+		cut := strings.LastIndexByte(text[:size], '\n') + 1
+		if cut < size/2 {
+			cut = size
+			for !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+		}
+		parts = append(parts, text[:cut])
+		text = text[cut:]
+	}
+	return append(parts, text)
 }
 
 func docURL(id string) string {

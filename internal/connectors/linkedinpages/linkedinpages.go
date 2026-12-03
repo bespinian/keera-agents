@@ -519,31 +519,72 @@ func (a *Adapter) listComments(ctx context.Context, conn connectors.Connection, 
 	if err != nil {
 		return nil, err
 	}
-	var r struct {
-		Elements []struct {
-			URN     string `json:"commentUrn"`
-			Actor   string `json:"actor"`
-			Parent  string `json:"parentComment"`
-			Message struct {
-				Text string `json:"text"`
-			} `json:"message"`
-			Created struct {
-				Time int64 `json:"time"`
-			} `json:"created"`
-		} `json:"elements"`
+	top, err := a.comments(ctx, conn, urn, in.query())
+	if err != nil {
+		return nil, err
 	}
-	path := web.WithQuery("/rest/socialActions/"+li.Escape(urn)+"/comments", in.query())
+	out := Comments{Comments: []Comment{}, Next: in.next(len(top))}
+	threads := 0
+	for _, c := range top {
+		out.Comments = append(out.Comments, c.view(org))
+		// LinkedIn lists a post's replies under the comment they answer,
+		// so a customer's answer to the page would be missed.
+		if c.Summary.Replies == 0 || threads == maxThreads {
+			continue
+		}
+		threads++
+		replies, err := a.comments(ctx, conn, c.URN, url.Values{"count": {strconv.Itoa(maxReplies)}})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range replies {
+			v := r.view(org)
+			v.ReplyTo = cmp.Or(v.ReplyTo, c.URN)
+			out.Comments = append(out.Comments, v)
+		}
+	}
+	return out, nil
+}
+
+// maxThreads bounds the comments whose replies one call reads, and
+// maxReplies the replies read for each.
+const (
+	maxThreads = 10
+	maxReplies = 20
+)
+
+type comment struct {
+	URN     string `json:"commentUrn"`
+	Actor   string `json:"actor"`
+	Parent  string `json:"parentComment"`
+	Message struct {
+		Text string `json:"text"`
+	} `json:"message"`
+	Created struct {
+		Time int64 `json:"time"`
+	} `json:"created"`
+	Summary struct {
+		Replies int `json:"aggregatedTotalComments"`
+	} `json:"commentsSummary"`
+}
+
+func (c comment) view(org string) Comment {
+	return Comment{
+		ID: c.URN, Author: c.Actor, FromPage: c.Actor == org,
+		Text: web.Cut(c.Message.Text, 2000, "…"), At: millis(c.Created.Time), ReplyTo: c.Parent,
+	}
+}
+
+// comments lists the comments on a post or a comment.
+func (a *Adapter) comments(ctx context.Context, conn connectors.Connection, on string, q url.Values) ([]comment, error) {
+	var r struct {
+		Elements []comment `json:"elements"`
+	}
+	path := web.WithQuery("/rest/socialActions/"+li.Escape(on)+"/comments", q)
 	if _, err := a.c.Call(ctx, conn, http.MethodGet, path, nil, &r); err != nil {
 		return nil, err
 	}
-	out := Comments{Comments: []Comment{}, Next: in.next(len(r.Elements))}
-	for _, c := range r.Elements {
-		out.Comments = append(out.Comments, Comment{
-			ID: c.URN, Author: c.Actor, FromPage: c.Actor == org,
-			Text: web.Cut(c.Message.Text, 2000, "…"), At: millis(c.Created.Time), ReplyTo: c.Parent,
-		})
-	}
-	return out, nil
+	return r.Elements, nil
 }
 
 func (a *Adapter) comment(ctx context.Context, conn connectors.Connection, target string, in struct {

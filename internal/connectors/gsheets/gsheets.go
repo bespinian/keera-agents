@@ -55,10 +55,11 @@ func New(opts connectors.Options) *Adapter {
 	a.Set = apitool.Set{
 		a.FindTool(),
 		{
-			Name:        "get",
-			Description: "Get a Google Sheet's title and its tabs, with how many rows and columns each has.",
-			Parameters:  apitool.Schema(`{"type":"object","properties":{` + idParam + `}}`),
-			Run:         apitool.Typed(a.get),
+			Name: "get",
+			Description: "Get a Google Sheet's title and its tabs, with how many rows and columns each has room for. " +
+				"That is often more than hold data: a new tab has 1000 rows; read_range shows what is filled.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `}}`),
+			Run:        apitool.Typed(a.get),
 		},
 		{
 			Name:        "read_range",

@@ -28,7 +28,11 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 		if r.URL.Query().Get("q") != "in:inbox" {
 			t.Errorf("q = %s", r.URL.Query().Get("q"))
 		}
-		_, _ = w.Write([]byte(`{"messages":[{"id":"m1"},{"id":"m2"}],"resultSizeEstimate":2}`))
+		if r.URL.Query().Get("pageToken") == "p2" {
+			_, _ = w.Write([]byte(`{"messages":[{"id":"m2"}],"resultSizeEstimate":3}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"messages":[{"id":"m1"},{"id":"m2"}],"resultSizeEstimate":3,"nextPageToken":"p2"}`))
 	})
 	m1 := map[string]any{
 		"id": "m1", "threadId": "t1", "labelIds": []string{"INBOX", "UNREAD"}, "snippet": "Please pay &amp; thanks",
@@ -164,7 +168,18 @@ func TestTarget(t *testing.T) {
 
 func TestRead(t *testing.T) {
 	f, a, _ := setup(t)
+	// A search reads on with the next it returned.
+	if out, err := call(t, a, shared(f), "ada@acme.com", "search_messages", `{"next":"p2"}`); err != nil || strings.Contains(out, `"next"`) ||
+		!strings.Contains(out, `"id":"m2"`) {
+		t.Fatalf("next page = %s, %v", out, err)
+	}
+	if _, err := call(t, a, shared(f), "ada@acme.com", "search_messages", `{"next":"a b"}`); err == nil {
+		t.Fatal("a made-up next passed")
+	}
 	out, err := call(t, a, shared(f), "ada@acme.com", "search_messages", `{}`)
+	if !strings.Contains(out, `"next":"p2"`) {
+		t.Errorf("no next: %s", out)
+	}
 	if err != nil || !strings.Contains(out, `"preview":"Please pay \u0026 thanks"`) || !strings.Contains(out, `"unread":true`) ||
 		!strings.Contains(out, `"subject":"News"`) {
 		t.Errorf("search = %s, %v", out, err)

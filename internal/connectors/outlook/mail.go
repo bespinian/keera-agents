@@ -40,9 +40,10 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "list_folders",
-			Description: "List the mailbox's top-level mail folders, with their ids and counts.",
-			Parameters:  apitool.Schema(`{"type":"object","properties":{}}`),
-			Run:         exchange.Run(a.listFolders),
+			Description: "List the mailbox's mail folders, with their ids and counts: those at the top, or those inside a folder.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{
+				"parent":{"type":"string","description":"A folder id, or a well-known folder such as inbox, to list the folders inside it."}}}`),
+			Run: exchange.Run(a.listFolders),
 		},
 		{
 			Name:        "read_message",
@@ -87,7 +88,7 @@ func (a *Adapter) toolSet() apitool.Set {
 			Description: "Move a message to another folder. Its id changes; the new one is returned.",
 			Parameters: apitool.Schema(`{"type":"object","required":["id","folder"],"properties":{
 				"id":{"type":"string","description":"The message's id."},
-				"folder":{"type":"string","description":"A well-known folder (inbox, archive, deleteditems, junkemail) or a folder id from list_folders."}}}`),
+				"folder":{"type":"string","description":"A well-known folder (inbox, archive, deleteditems, junkemail) or a folder id from list_folders, which also lists the folders inside others."}}}`),
 			Write: true,
 			Run:   exchange.Run(a.moveMessage),
 		},
@@ -160,8 +161,12 @@ func (a *Adapter) listMessages(ctx context.Context, app microsoft.App, box strin
 	switch search := strings.TrimSpace(searchUnsafe.Replace(in.Search)); {
 	case search != "":
 		// Graph sorts search results itself and takes no $filter with
-		// them, so unread is filtered here.
+		// them, so unread is filtered here, from as many results as a
+		// search gives, or the read ones would crowd the unread out.
 		q["$search"] = `"` + web.Cut(search, 200, "") + `"`
+		if in.UnreadOnly {
+			q["$top"] = strconv.Itoa(maxSearch)
+		}
 	case in.UnreadOnly:
 		// Graph wants the $orderby property in the $filter, first.
 		q["$filter"] = "receivedDateTime ge 1900-01-01T00:00:00Z and isRead eq false"
@@ -177,37 +182,54 @@ func (a *Adapter) listMessages(ctx context.Context, app microsoft.App, box strin
 	}
 	out := []Brief{}
 	for _, m := range r.Value {
-		if !in.UnreadOnly || !m.IsRead {
+		if (!in.UnreadOnly || !m.IsRead) && len(out) < limit {
 			out = append(out, m.brief())
 		}
 	}
 	return out, nil
 }
 
-// Folder is a mail folder.
+// maxSearch is the most results Graph's search of messages gives.
+const maxSearch = 250
+
+// Folder is a mail folder. Folders is how many folders are inside it,
+// which list_folders lists with it as the parent.
 type Folder struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Unread int    `json:"unread"`
-	Total  int    `json:"total"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Unread  int    `json:"unread"`
+	Total   int    `json:"total"`
+	Folders int    `json:"folders,omitempty"`
 }
 
-func (a *Adapter) listFolders(ctx context.Context, app microsoft.App, box string, _ struct{}) (any, error) {
+func (a *Adapter) listFolders(ctx context.Context, app microsoft.App, box string, in struct {
+	Parent string `json:"parent"`
+},
+) (any, error) {
 	var r struct {
 		Value []struct {
-			ID              string `json:"id"`
-			DisplayName     string `json:"displayName"`
-			UnreadItemCount int    `json:"unreadItemCount"`
-			TotalItemCount  int    `json:"totalItemCount"`
+			ID               string `json:"id"`
+			DisplayName      string `json:"displayName"`
+			UnreadItemCount  int    `json:"unreadItemCount"`
+			TotalItemCount   int    `json:"totalItemCount"`
+			ChildFolderCount int    `json:"childFolderCount"`
 		} `json:"value"`
 	}
-	q := map[string]string{"$select": "id,displayName,unreadItemCount,totalItemCount", "$top": "100"}
-	if err := a.box.Call(ctx, app, box, http.MethodGet, "/mailFolders", q, nil, &r); err != nil {
+	path := "/mailFolders"
+	if in.Parent != "" {
+		parent, err := exchange.ID("folder", in.Parent)
+		if err != nil {
+			return nil, err
+		}
+		path += "/" + parent + "/childFolders"
+	}
+	q := map[string]string{"$select": "id,displayName,unreadItemCount,totalItemCount,childFolderCount", "$top": "100"}
+	if err := a.box.Call(ctx, app, box, http.MethodGet, path, q, nil, &r); err != nil {
 		return nil, err
 	}
 	out := make([]Folder, len(r.Value))
 	for i, f := range r.Value {
-		out[i] = Folder{ID: f.ID, Name: f.DisplayName, Unread: f.UnreadItemCount, Total: f.TotalItemCount}
+		out[i] = Folder{ID: f.ID, Name: f.DisplayName, Unread: f.UnreadItemCount, Total: f.TotalItemCount, Folders: f.ChildFolderCount}
 	}
 	return out, nil
 }

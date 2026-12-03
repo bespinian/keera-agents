@@ -203,8 +203,11 @@ func (a *Adapter) searchTickets(ctx context.Context, s site, target string, in s
 	total := 0
 	if q == "" {
 		// The filter API needs a filter; every group's latest tickets come
-		// from the list instead.
+		// from the list instead. It lists only tickets created in the last
+		// 30 days unless told since when, so an old ticket a customer just
+		// answered would be missing.
 		err = a.call(ctx, s, http.MethodGet, "/tickets?"+query(
+			"updated_since", "2000-01-01T00:00:00Z",
 			"order_by", "updated_at", "order_type", "desc", "per_page", "30", "page", page), nil, &ts)
 	} else {
 		var res struct {

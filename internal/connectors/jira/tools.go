@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
@@ -25,7 +26,8 @@ func (a *Adapter) toolSet() apitool.Set {
 				"A connector limited to one project searches only that project.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"jql":{"type":"string","description":"A JQL query, such as status = \"In Progress\" AND assignee = currentUser()"},
-				"limit":{"type":"integer","description":"At most this many issues; default 25, up to 100"}}}`),
+				"limit":{"type":"integer","description":"At most this many issues; default 25, up to 100"},
+				"next":{"type":"string","description":"To read on: the next a search with the same jql returned"}}}`),
 			Run: atlassian.Run(a.c, a.searchIssues),
 		},
 		{
@@ -67,12 +69,14 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "update_issue",
-			Description: "Change an issue's summary, description, labels or assignee. Leave out what stays the same.",
+			Description: "Change an issue's summary, description, labels, priority, due date or assignee. Leave out what stays the same.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"key":{"type":"string","description":"The issue's key, such as WEB-12"},
 				"summary":{"type":"string"},
 				"description":{"type":"string","description":"Replaces the description; Jira wiki markup"},
 				"labels":{"type":"array","items":{"type":"string"},"description":"Replaces all labels"},
+				"priority":{"type":"string","description":"Such as High"},
+				"due_date":{"type":"string","description":"A date, such as 2026-11-30, or none to clear it"},
 				"assignee":{"type":"string","description":"A person's id from find_users or get_issue, or none to unassign"}},"required":["key"]}`),
 			Write: true,
 			Run:   atlassian.Run(a.c, a.updateIssue),
@@ -113,6 +117,7 @@ type Brief struct {
 type searchIn struct {
 	JQL   string `json:"jql"`
 	Limit int    `json:"limit"`
+	Next  string `json:"next"`
 }
 
 func (a *Adapter) searchIssues(ctx context.Context, s atlassian.Site, target string, in searchIn) (any, error) {
@@ -130,6 +135,21 @@ func (a *Adapter) searchIssues(ctx context.Context, s atlassian.Site, target str
 		"jql":        {jql},
 		"maxResults": {strconv.Itoa(apitool.Limit(in.Limit, 25, 100))},
 		"fields":     {"summary,status,issuetype,priority,assignee,updated,project"},
+	}
+	// next is where the last page ended: Cloud's page token, or for
+	// /search, how many issues came before.
+	start := 0
+	switch kind, v, _ := strings.Cut(in.Next, ":"); {
+	case in.Next == "":
+	case kind == "t" && v != "":
+		q.Set("nextPageToken", v)
+	case kind == "s":
+		if start, err = strconv.Atoi(v); err != nil || start < 0 {
+			return nil, errors.New("next is not one a search returned")
+		}
+		q.Set("startAt", v)
+	default:
+		return nil, errors.New("next is not one a search returned")
 	}
 	// Cloud removed /search for /search/jql, which Data Center does not
 	// have yet. Try the one the site most likely has first.
@@ -160,8 +180,16 @@ func (a *Adapter) searchIssues(ctx context.Context, s atlassian.Site, target str
 			Priority: i.priority(), Assignee: i.Fields.Assignee.name(), Updated: i.Fields.Updated, URL: browse(s, i.Key),
 		})
 	}
-	more := res.NextPageToken != "" || (res.IsLast != nil && !*res.IsLast) || res.Total > len(res.Issues)
-	return map[string]any{"issues": out, "more": more}, nil
+	result := map[string]any{"issues": out, "more": false}
+	switch {
+	case res.NextPageToken != "":
+		result["more"], result["next"] = true, "t:"+res.NextPageToken
+	case res.IsLast != nil:
+		result["more"] = !*res.IsLast
+	case res.Total > start+len(res.Issues):
+		result["more"], result["next"] = true, "s:"+strconv.Itoa(start+len(res.Issues))
+	}
+	return result, nil
 }
 
 // Issue is one issue in full.
@@ -368,6 +396,8 @@ type updateIn struct {
 	Summary     *string   `json:"summary"`
 	Description *string   `json:"description"`
 	Labels      *[]string `json:"labels"`
+	Priority    string    `json:"priority"`
+	DueDate     *string   `json:"due_date"`
 	Assignee    *string   `json:"assignee"`
 }
 
@@ -386,8 +416,22 @@ func (a *Adapter) updateIssue(ctx context.Context, s atlassian.Site, target stri
 	if in.Labels != nil {
 		fields["labels"] = *in.Labels
 	}
+	if p := strings.TrimSpace(in.Priority); p != "" {
+		fields["priority"] = map[string]string{"name": p}
+	}
+	if in.DueDate != nil {
+		switch d := strings.TrimSpace(*in.DueDate); {
+		case d == "" || strings.EqualFold(d, "none"):
+			fields["duedate"] = nil
+		default:
+			if _, err := time.Parse(time.DateOnly, d); err != nil {
+				return nil, fmt.Errorf("%q is not a date, such as 2026-11-30", web.Short(d, 40))
+			}
+			fields["duedate"] = d
+		}
+	}
 	if len(fields) == 0 && in.Assignee == nil {
-		return nil, errors.New("give at least one of summary, description, labels or assignee")
+		return nil, errors.New("give at least one of summary, description, labels, priority, due date or assignee")
 	}
 	changed := []string{}
 	if len(fields) > 0 {

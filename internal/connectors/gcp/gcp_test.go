@@ -51,7 +51,8 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 	mux.HandleFunc("GET /rm/v3/projects/other-proj", reply(403, denied))
 	mux.HandleFunc("GET /rm/v3/projects/old-project", reply(200, `{"name":"projects/222","state":"DELETE_REQUESTED"}`))
 	mux.HandleFunc("GET /asset/v1/projects/acme-prod:searchAllResources", reply(200, `{"results":[
-		{"name":"//storage.googleapis.com/acme-data","assetType":"storage.googleapis.com/Bucket","location":"eu","project":"projects/111","labels":{"env":"prod"}}]}`))
+		{"name":"//storage.googleapis.com/acme-data","assetType":"storage.googleapis.com/Bucket","location":"eu","project":"projects/111","labels":{"env":"prod"}}],
+		"nextPageToken":"p2"}`))
 	mux.HandleFunc("GET /compute/compute/v1/projects/acme-prod/aggregated/instances", reply(200, `{"items":{
 		"zones/us-east1-b":{"warning":{"code":"NO_RESULTS_ON_PAGE"}},
 		"zones/europe-west6-a":{"instances":[{"name":"web-1","status":"RUNNING",
@@ -172,7 +173,9 @@ func TestReadTools(t *testing.T) {
 	c := f.conn()
 
 	out, err := call(t, a, c, "acme-prod", "search_resources", `{"query":"labels.env:prod","asset_types":["storage.googleapis.com/Bucket"]}`)
-	if err != nil || !strings.Contains(out, `"name":"storage.googleapis.com/acme-data"`) || !strings.Contains(out, `"labels":{"env":"prod"}`) {
+	// A list cut at its limit says so.
+	if err != nil || !strings.Contains(out, `"name":"storage.googleapis.com/acme-data"`) || !strings.Contains(out, `"labels":{"env":"prod"}`) ||
+		!strings.Contains(out, `"more":true`) {
 		t.Fatalf("search_resources = %s, %v", out, err)
 	}
 	if q := f.got("GET /asset/v1/projects/acme-prod:searchAllResources"); !strings.Contains(q, "assetTypes=storage.googleapis.com%2FBucket") {
@@ -180,7 +183,7 @@ func TestReadTools(t *testing.T) {
 	}
 
 	out, err = call(t, a, c, "acme-prod", "list_instances", `{}`)
-	want := `[{"name":"web-1","zone":"europe-west6-a","status":"RUNNING","machine_type":"e2-small","internal_ips":["10.0.0.2"],"external_ips":["34.1.2.3"]}]`
+	want := `{"instances":[{"name":"web-1","zone":"europe-west6-a","status":"RUNNING","machine_type":"e2-small","internal_ips":["10.0.0.2"],"external_ips":["34.1.2.3"]}],"more":false}`
 	if err != nil || out != want {
 		t.Fatalf("list_instances = %s, %v", out, err)
 	}

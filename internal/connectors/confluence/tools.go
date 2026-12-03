@@ -26,7 +26,8 @@ func (a *Adapter) toolSet() apitool.Set {
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"text":{"type":"string","description":"Words to look for in pages and blog posts"},
 				"cql":{"type":"string","description":"A CQL query instead, such as type = page AND title ~ \"onboarding\""},
-				"limit":{"type":"integer","description":"At most this many results; default 25, up to 100"}}}`),
+				"limit":{"type":"integer","description":"At most this many results; default 25, up to 100"},
+				"start":{"type":"integer","description":"To read on: the next_start a search with the same query returned"}}}`),
 			Run: atlassian.Run(a.c, a.search),
 		},
 		{
@@ -96,6 +97,7 @@ type searchIn struct {
 	Text  string `json:"text"`
 	CQL   string `json:"cql"`
 	Limit int    `json:"limit"`
+	Start int    `json:"start"`
 }
 
 // highlight is how the search marks the words found.
@@ -129,6 +131,12 @@ func (a *Adapter) search(ctx context.Context, s atlassian.Site, target string, i
 		"cql":    {cql},
 		"limit":  {strconv.Itoa(apitool.Limit(in.Limit, 25, 100))},
 		"expand": {"content.space"},
+	}
+	if in.Start < 0 {
+		return nil, errors.New("start is how many results to skip, from 0")
+	}
+	if in.Start > 0 {
+		q.Set("start", strconv.Itoa(in.Start))
 	}
 	var res struct {
 		Results []struct {
@@ -166,7 +174,11 @@ func (a *Adapter) search(ctx context.Context, s atlassian.Site, target string, i
 		}
 		out = append(out, h)
 	}
-	return map[string]any{"results": out, "more": res.TotalSize > len(res.Results)}, nil
+	result := map[string]any{"results": out, "more": false}
+	if next := in.Start + len(res.Results); res.TotalSize > next {
+		result["more"], result["next_start"] = true, next
+	}
+	return result, nil
 }
 
 // Page is a page in full.
@@ -196,7 +208,7 @@ func (a *Adapter) getPage(ctx context.Context, s atlassian.Site, target string, 
 	if err != nil {
 		return nil, err
 	}
-	body := web.Cut(plainText(c.Body.Storage.Value), maxBody, atlassian.More)
+	body := web.Cut(a.names(ctx, s, plainText(c.Body.Storage.Value)), maxBody, atlassian.More)
 	if format == "storage" {
 		// Cut XHTML sent back whole would lose the rest of the page.
 		if len(c.Body.Storage.Value) > maxBody {
@@ -209,6 +221,32 @@ func (a *Adapter) getPage(ctx context.Context, s atlassian.Site, target string, 
 		Updated: c.Version.When, UpdatedBy: c.Version.By.DisplayName, URL: base(s) + c.Links.WebUI,
 		Body: body,
 	}, nil
+}
+
+// maxNames bounds the people one page's mentions are looked up for.
+const maxNames = 20
+
+// names puts people's names in place of the account ids plainText marked.
+// Someone who cannot be looked up stays "user".
+func (a *Adapter) names(ctx context.Context, s atlassian.Site, text string) string {
+	found := map[string]string{}
+	return mentioned.ReplaceAllStringFunc(text, func(m string) string {
+		id := mentioned.FindStringSubmatch(m)[1]
+		if name, ok := found[id]; ok {
+			return name
+		}
+		name := "user"
+		if len(found) < maxNames {
+			var u struct {
+				DisplayName string `json:"displayName"`
+			}
+			if a.call(ctx, s, http.MethodGet, web.WithQuery("/user", url.Values{"accountId": {id}}), nil, &u) == nil && u.DisplayName != "" {
+				name = u.DisplayName
+			}
+		}
+		found[id] = name
+		return name
+	})
 }
 
 // Space is a space in a list.

@@ -209,7 +209,8 @@ func TestSearchTickets(t *testing.T) {
 		t.Fatalf("query = %s", q)
 	}
 	ts = call(t, a, connectors.AnyTarget, "search_tickets", `{}`).(map[string]any)["tickets"].([]Brief)
-	if len(ts) != 2 || !strings.Contains(f.query["GET /api/v2/tickets"], "order_by=updated_at") {
+	if len(ts) != 2 || !strings.Contains(f.query["GET /api/v2/tickets"], "order_by=updated_at") ||
+		!strings.Contains(f.query["GET /api/v2/tickets"], "updated_since=2000-01-01") {
 		t.Fatalf("latest = %+v", ts)
 	}
 }

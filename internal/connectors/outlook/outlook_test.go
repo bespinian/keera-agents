@@ -55,7 +55,8 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		{"id":"m1","subject":"Invoice","from":{"emailAddress":{"name":"Bob","address":"bob@example.com"}},
 		 "toRecipients":[{"emailAddress":{"address":"ada@example.com"}}],"receivedDateTime":"2026-11-04T08:00:00Z","isRead":false,"bodyPreview":"Please pay"},
 		{"id":"m2","subject":"Lunch","isRead":true}]}`))
-	mux.HandleFunc("GET "+u+"/mailFolders", reply(200, `{"value":[{"id":"f1","displayName":"Inbox","unreadItemCount":1,"totalItemCount":2}]}`))
+	mux.HandleFunc("GET "+u+"/mailFolders", reply(200, `{"value":[{"id":"f1","displayName":"Inbox","unreadItemCount":1,"totalItemCount":2,"childFolderCount":1}]}`))
+	mux.HandleFunc("GET "+u+"/mailFolders/f1/childFolders", reply(200, `{"value":[{"id":"f2","displayName":"Invoices","totalItemCount":7}]}`))
 	mux.HandleFunc("GET "+u+"/messages/m1", reply(200, `{"id":"m1","subject":"Invoice",
 		"ccRecipients":[{"emailAddress":{"name":"Cy","address":"cy@example.com"}}],
 		"body":{"contentType":"text","content":"Hello\r\n\r\n\r\n\r\nPlease pay."},
@@ -144,15 +145,22 @@ func TestListMessages(t *testing.T) {
 	if len(list) != 1 || list[0].ID != "m1" {
 		t.Fatalf("unread search = %+v", list)
 	}
-	if q := f.last.URL.Query(); q.Get("$search") != `"in voice"` || q.Get("$top") != "100" || q.Get("$orderby") != "" {
+	// Unread is filtered from all a search gives, so read mail does not
+	// crowd it out.
+	if q := f.last.URL.Query(); q.Get("$search") != `"in voice"` || q.Get("$top") != "250" || q.Get("$orderby") != "" {
 		t.Errorf("query = %s", f.last.URL.RawQuery)
 	}
 	if strings.Contains(f.last.URL.RawQuery, "+") || strings.Contains(f.last.URL.RawQuery, "%24") {
 		t.Errorf("query not as Graph wants it: %s", f.last.URL.RawQuery)
 	}
 	folders := call[[]Folder](t, a, box, "list_folders", `{}`)
-	if len(folders) != 1 || folders[0].Unread != 1 {
+	if len(folders) != 1 || folders[0].Unread != 1 || folders[0].Folders != 1 {
 		t.Errorf("folders = %+v", folders)
+	}
+	// The folders inside one, to file mail into them.
+	folders = call[[]Folder](t, a, box, "list_folders", `{"parent":"f1"}`)
+	if len(folders) != 1 || folders[0].ID != "f2" || folders[0].Name != "Invoices" {
+		t.Errorf("subfolders = %+v", folders)
 	}
 }
 
