@@ -95,21 +95,21 @@ type Binding struct {
 	AgentID   string `json:"agent_id"`
 	AgentName string `json:"agent_name"`
 	// AgentKind is agent or workspace: a workspace is its owner's alone.
-	AgentKind      string     `json:"agent_kind"`
-	ConnectionID   string     `json:"connection_id"`
-	ConnectionName string     `json:"connection_name"`
-	Kind           string     `json:"kind"`
-	Target         string     `json:"target"`
-	Label          string     `json:"label"`
-	Mode           string     `json:"mode"`
-	Prompt         string     `json:"prompt"`
+	AgentKind      string `json:"agent_kind"`
+	ConnectionID   string `json:"connection_id"`
+	ConnectionName string `json:"connection_name"`
+	Kind           string `json:"kind"`
+	Target         string `json:"target"`
+	Label          string `json:"label"`
+	Mode           string `json:"mode"`
+	Prompt         string `json:"prompt"`
 	// Tools are the API connector's tools it may use, by name. nil is all.
-	Tools          []string   `json:"tools"`
-	Cursor         string     `json:"-"`
-	CheckedAt      *time.Time `json:"checked_at"`
-	CreatedBy      string     `json:"created_by"`
-	CreatedByID    string     `json:"-"`
-	CreatedAt      time.Time  `json:"created_at"`
+	Tools       []string   `json:"tools"`
+	Cursor      string     `json:"-"`
+	CheckedAt   *time.Time `json:"checked_at"`
+	CreatedBy   string     `json:"created_by"`
+	CreatedByID string     `json:"-"`
+	CreatedAt   time.Time  `json:"created_at"`
 	// OrgID is the connection's, and AgentOwnerID the agent's, for checks.
 	OrgID        string `json:"-"`
 	AgentOwnerID string `json:"-"`

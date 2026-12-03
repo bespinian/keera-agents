@@ -49,6 +49,40 @@ func TestModesOf(t *testing.T) {
 	}
 }
 
+// A binding names its kind's tools, in the kind's order, and only those its
+// mode allows.
+func TestPickTools(t *testing.T) {
+	desc := connectors.Descriptor{Label: "Jira", Tools: []connectors.Tool{
+		{Name: "search"}, {Name: "read"}, {Name: "create", Write: true},
+	}}
+	for _, c := range []struct {
+		mode  string
+		names []string
+		want  []string
+		err   string
+	}{
+		{store.ModeRead, nil, nil, ""},
+		{store.ModeWrite, []string{"create", "search", "search"}, []string{"search", "create"}, ""},
+		{store.ModeRead, []string{"read"}, []string{"read"}, ""},
+		{store.ModeRead, []string{"create"}, nil, "needs the mode write"},
+		{store.ModeWrite, []string{"nope"}, nil, "no tool called nope"},
+		{store.ModeWrite, []string{}, nil, "at least one"},
+		{store.ModeChat, []string{"search"}, nil, "read or write"},
+		{store.ModeChat, nil, nil, ""},
+	} {
+		got, err := pickTools(desc, c.mode, c.names)
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%s %v: err = %v, want %q", c.mode, c.names, err, c.err)
+			}
+			continue
+		}
+		if err != nil || !slices.Equal(got, c.want) || (got == nil) != (c.want == nil) {
+			t.Errorf("%s %v = %v, %v; want %v", c.mode, c.names, got, err, c.want)
+		}
+	}
+}
+
 func TestMayNameMailbox(t *testing.T) {
 	mail := connectors.Descriptor{Mailbox: true}
 	shared := store.Connection{}

@@ -719,6 +719,17 @@ func TestAPIToolsCheckTheBinding(t *testing.T) {
 	if got := api.made(); !slices.Equal(got, []string{`ACME find {"q":"x"}`}) {
 		t.Fatalf("calls = %q", got)
 	}
+
+	// A binding that names its tools runs only those.
+	picked, err := e.st.CreateBinding(e.ctx, store.Binding{
+		ID: id.New("bnd"), AgentID: scout.ID, ConnectionID: ac.ID, Target: "OPS", Mode: store.ModeWrite,
+		Tools: []string{"change"}, CreatedBy: "ada@example.ch", CreatedByID: "usr_ada",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.call(t, scout, task, apiKind+"_find", fmt.Sprintf(`{"connector":%q}`, picked.ID), "not allowed on")
+	e.call(t, scout, task, apiKind+"_change", fmt.Sprintf(`{"connector":%q}`, picked.ID), "ok")
 }
 
 func TestRepoToolsCheckTheBinding(t *testing.T) {

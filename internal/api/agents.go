@@ -760,6 +760,9 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 		Label        string `json:"label"`
 		Mode         string `json:"mode"`
 		Prompt       string `json:"prompt"`
+		// Tools are the API connector's tools it may use. Left out, it may
+		// use all of them, including tools added later.
+		Tools []string `json:"tools"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
@@ -795,6 +798,9 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 		return badRequest("name the " + lowerFirst(desc.TargetLabel))
 	case in.Target == store.AnyConversation && !anyAllowed:
 		return badRequest("name the " + lowerFirst(cmp.Or(desc.TargetLabel, "target")) + "; * is not allowed here")
+	}
+	if in.Tools, err = pickTools(desc, in.Mode, in.Tools); err != nil {
+		return badRequest(err.Error())
 	}
 	// All agents answer through the same bot, so people cannot tell whose
 	// agent picks up a message. A member may not join a conversation where
@@ -840,15 +846,17 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 	}
 	b, err := s.st.CreateBinding(r.Context(), store.Binding{
 		ID: id.New("bnd"), AgentID: a.ID, ConnectionID: c.ID, Target: in.Target,
-		Label: trim(in.Label, 200), Mode: in.Mode, Prompt: trim(in.Prompt, 8<<10),
+		Label: trim(in.Label, 200), Mode: in.Mode, Prompt: trim(in.Prompt, 8<<10), Tools: in.Tools,
 		CreatedBy: p.Email, CreatedByID: p.UserID,
 	})
 	if err = saved(err, "exists", a.Name+" is already connected there"); err != nil {
 		return err
 	}
-	s.record(r.Context(), p, "binding.create", b.ID, map[string]string{
-		"agent": a.Name, "connection": c.Name, "target": b.Target, "mode": b.Mode,
-	})
+	detail := map[string]string{"agent": a.Name, "connection": c.Name, "target": b.Target, "mode": b.Mode}
+	if b.Tools != nil {
+		detail["tools"] = strings.Join(b.Tools, ", ")
+	}
+	s.record(r.Context(), p, "binding.create", b.ID, detail)
 	return writeJSON(w, http.StatusCreated, b)
 }
 
@@ -869,6 +877,35 @@ func modesOf(d connectors.Descriptor) []string {
 		modes = append(modes, store.ModeRead, store.ModeWrite)
 	}
 	return modes
+}
+
+// pickTools checks the tools a binding names against its kind's, and puts
+// them in the kind's order. nil is all of them.
+func pickTools(desc connectors.Descriptor, mode string, names []string) ([]string, error) {
+	switch {
+	case names == nil:
+		return nil, nil
+	case mode != store.ModeRead && mode != store.ModeWrite:
+		return nil, errors.New("only the tools of a connector in the mode read or write can be chosen")
+	case len(names) == 0:
+		return nil, errors.New("choose at least one tool")
+	}
+	for _, n := range names {
+		if !slices.ContainsFunc(desc.Tools, func(t connectors.Tool) bool { return t.Name == n }) {
+			return nil, fmt.Errorf("%s has no tool called %s", desc.Label, n)
+		}
+	}
+	var out []string
+	for _, t := range desc.Tools {
+		if !slices.Contains(names, t.Name) {
+			continue
+		}
+		if t.Write && mode != store.ModeWrite {
+			return nil, fmt.Errorf("%s changes things, so it needs the mode write", t.Name)
+		}
+		out = append(out, t.Name)
+	}
+	return out, nil
 }
 
 // orList names the items as "a, b or c".

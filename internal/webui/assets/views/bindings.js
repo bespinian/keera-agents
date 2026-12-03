@@ -23,6 +23,9 @@ import {
   banner,
   isAdmin,
   lowerFirst,
+  fold,
+  checkRow,
+  ticked,
 } from "../ui.js";
 import { kindLabel, MODES } from "../common.js";
 
@@ -111,6 +114,9 @@ export async function bindingsTab(ctx, agent) {
                     : b.mode === "chat" && b.target === "*"
                       ? "Answers wherever it is asked, but cannot post on its own."
                     : (MODES[b.mode] || ["", ""])[1],
+                  b.tools
+                    ? h("span", { title: b.tools.join(", ") }, ` Only ${b.tools.length} ${plural(b.tools.length, "tool")}.`)
+                    : null,
                 ),
         },
         {
@@ -191,6 +197,11 @@ export function targetText(b, kinds) {
   return b.mode === "chat" ? "Every chat the bot is in" : `All of ${kindLabel(b.kind, kinds)}`;
 }
 
+/** firstSentence is what a tool does, from the description its model reads. */
+function firstSentence(text) {
+  return (text || "").split(/(?<=\.)\s/)[0];
+}
+
 /** lacksShell is true for an agent without a shell, which cannot clone a
  *  repository. A workspace's person has a terminal of their own. */
 function lacksShell(agent) {
@@ -247,6 +258,48 @@ function addBinding(ctx, agent, connections, kinds) {
   const promptField = field("What to do with each new file", prompt, "The file comes with the task.");
   const shellHint = banner("warn", NO_SHELL);
 
+  // The tools of an API connector it may use. All of them is the default,
+  // and takes tools the connector gains later too.
+  const toolsAll = checkRow("All its tools", "Also tools added to it later.", true);
+  const toolsGrid = h("div", { class: "check-grid" });
+  const toolsSummary = h("span", {});
+  const toolsFold = fold(toolsSummary, h("div", { class: "stack", style: { gap: "8px" } }, toolsAll.el, toolsGrid));
+  let toolRows = [];
+
+  /** syncTools lists the tools the chosen connector and mode give, keeping
+   *  what was ticked when only the mode changes. */
+  function syncTools() {
+    const kind = kindOf(chosen());
+    const write = mode.value === "write";
+    const was = new Map(toolRows.map((x) => [x.name, x.input.checked]));
+    // Only API kinds have tools, and only the modes read and write use them.
+    const tools = write || mode.value === "read" ? (kind.tools || []).filter((t) => write || !t.write) : [];
+    toolsFold.hidden = !tools.length;
+    toolRows = tools.map((t) => ({
+      name: t.name,
+      ...checkRow(
+        [firstSentence(t.description), t.write ? [" ", pill("Writes", "warn")] : null],
+        `${kind.kind}_${t.name}`,
+        was.get(t.name) ?? true,
+      ),
+    }));
+    toolRows.forEach((x) => x.input.addEventListener("change", syncPicked));
+    replace(
+      toolsGrid,
+      toolRows.map((x) => x.el),
+    );
+    syncPicked();
+  }
+
+  /** syncPicked shows the tools to pick unless all are, and counts them. */
+  function syncPicked() {
+    toolsGrid.hidden = toolsAll.input.checked;
+    toolsSummary.textContent = toolsAll.input.checked
+      ? `Tools: all ${toolRows.length}`
+      : `Tools: ${ticked(toolRows).length} of ${toolRows.length}`;
+  }
+  toolsAll.input.addEventListener("change", syncPicked);
+
   const chosen = () => connections.find((c) => c.id === connection.value);
 
   function syncConnection() {
@@ -301,10 +354,13 @@ function addBinding(ctx, agent, connections, kinds) {
     );
     if (chat && !target.value) target.value = "*";
     if (!any && target.value === "*") target.value = "";
+    syncTools();
   }
 
   connection.addEventListener("change", () => {
     target.value = "";
+    toolRows = [];
+    toolsAll.input.checked = true;
     syncConnection();
   });
   mode.addEventListener("change", syncMode);
@@ -444,6 +500,7 @@ function addBinding(ctx, agent, connections, kinds) {
       browser,
       field("Display name", label, "Optional. How it shows here, such as #sales or Invoices."),
       promptField,
+      toolsFold,
     ),
     submitLabel: "Connect",
     done: "Connected",
@@ -454,12 +511,16 @@ function addBinding(ctx, agent, connections, kinds) {
       if (mode.value === "watch" && !prompt.value.trim()) {
         fail(prompt, "Say what the agent should do with each new file.");
       }
+      // Left out, it may use all of them.
+      const tools = toolsFold.hidden || toolsAll.input.checked ? undefined : ticked(toolRows);
+      if (tools && !tools.length) fail(toolsAll.input, "Choose at least one tool, or all of them.");
       return api.addBinding(agent, {
         connection_id: connection.value,
         target: target.value.trim(),
         label: label.value.trim(),
         mode: mode.value,
         prompt: mode.value === "watch" ? prompt.value.trim() : "",
+        tools,
       });
     },
   });

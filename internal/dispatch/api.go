@@ -16,13 +16,22 @@ import (
 // API connectors, such as Jira or AWS, give agents typed tools. They run
 // here with the connector's credentials, or, for a connector people sign in
 // to, as the person the task is for. They stay within the binding's target,
-// and a read-only binding cannot call a tool that writes.
+// a read-only binding cannot call a tool that writes, and a binding that
+// names its tools can call only those.
 
 func isAPI(b store.Binding) bool { return b.Mode == store.ModeRead || b.Mode == store.ModeWrite }
 
+// allows reports whether a binding may use a tool.
+func allows(b store.Binding, t connectors.Tool) bool {
+	if t.Write && b.Mode != store.ModeWrite {
+		return false
+	}
+	return b.Tools == nil || slices.Contains(b.Tools, t.Name)
+}
+
 // apiTools lists the tools of each API kind the agent is bound to, as
-// <kind>_<tool>. Each takes a connector: the id of one of the bindings. A
-// tool that writes is listed only when a binding of its kind may write.
+// <kind>_<tool>. Each takes a connector: the id of one of the bindings that
+// allows it. A tool no binding allows is left out.
 func apiTools(bindings []store.Binding) []protocol.ToolSpec {
 	var kinds []string
 	byKind := map[string][]store.Binding{}
@@ -41,13 +50,17 @@ func apiTools(bindings []store.Binding) []protocol.ToolSpec {
 		if !ok {
 			continue
 		}
-		bs := byKind[kind]
-		writes := slices.ContainsFunc(bs, func(b store.Binding) bool { return b.Mode == store.ModeWrite })
 		for _, t := range api.Tools() {
-			if t.Write && !writes {
+			var bs []store.Binding
+			for _, b := range byKind[kind] {
+				if allows(b, t) {
+					bs = append(bs, b)
+				}
+			}
+			if len(bs) == 0 {
 				continue
 			}
-			params, err := withConnector(t.Parameters, connectorParam(kind, bs, t.Write))
+			params, err := withConnector(t.Parameters, connectorParam(kind, bs))
 			if err != nil {
 				continue
 			}
@@ -59,13 +72,10 @@ func apiTools(bindings []store.Binding) []protocol.ToolSpec {
 
 // connectorParam is the schema of the connector argument: the bindings a
 // tool may use, each with what it reaches.
-func connectorParam(kind string, bs []store.Binding, write bool) map[string]any {
+func connectorParam(kind string, bs []store.Binding) map[string]any {
 	label := serviceName(kind)
 	var ids, lines []string
 	for _, b := range bs {
-		if write && b.Mode != store.ModeWrite {
-			continue
-		}
 		ids = append(ids, b.ID)
 		reach := named(b)
 		if b.Mode == store.ModeRead {
@@ -139,8 +149,11 @@ func (d *Dispatcher) toolAPI(ctx context.Context, a store.Agent, t store.Task, n
 	if i < 0 {
 		return nil, fmt.Errorf("there is no tool called %s", name)
 	}
-	if api.Tools()[i].Write && b.Mode != store.ModeWrite {
+	switch tool := api.Tools()[i]; {
+	case tool.Write && b.Mode != store.ModeWrite:
 		return nil, fmt.Errorf("%s is read only, so %s is not allowed", connector, name)
+	case !allows(b, tool):
+		return nil, fmt.Errorf("%s is not allowed on %s; use one of the connectors the tool lists", name, connector)
 	}
 	rest, err := json.Marshal(args)
 	if err != nil {

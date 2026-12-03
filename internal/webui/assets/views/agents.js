@@ -19,6 +19,7 @@ import {
   replace,
   fold,
   checkRow,
+  ticked,
   francs,
   microsOf,
   splitList,
@@ -471,4 +472,3 @@ function aliasChecks(grid, allowed, keep) {
   return rows;
 }
 
-const ticked = (rows) => rows.filter((x) => x.input.checked).map((x) => x.name);

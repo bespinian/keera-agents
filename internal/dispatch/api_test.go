@@ -86,6 +86,25 @@ func TestAPITools(t *testing.T) {
 		t.Errorf("create's connector: %+v", create.Properties["connector"])
 	}
 
+	// A binding that names its tools offers only those.
+	picked := write
+	picked.ID, picked.Tools = "bnd_p", []string{"create"}
+	if got := names(picked); !slices.Equal(got, []string{"fakeapi_create"}) {
+		t.Errorf("picked: %v", got)
+	}
+	specs = apiTools([]store.Binding{read, picked})
+	_ = json.Unmarshal(specs[0].Parameters, &search)
+	_ = json.Unmarshal(specs[1].Parameters, &create)
+	if !slices.Equal(search.Properties["connector"].Enum, []string{"bnd_r"}) ||
+		!slices.Equal(create.Properties["connector"].Enum, []string{"bnd_p"}) {
+		t.Errorf("picked connectors: %s; %s", specs[0].Parameters, specs[1].Parameters)
+	}
+	// A read-only binding left with no tools gives none.
+	read.Tools = []string{"create"}
+	if got := names(read); got != nil {
+		t.Errorf("read only with a write tool picked: %v", got)
+	}
+
 	if k, ok := apiKindOf("fakeapi_search"); !ok || k != "fakeapi" {
 		t.Errorf("apiKindOf = %q, %v", k, ok)
 	}

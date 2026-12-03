@@ -2099,6 +2099,9 @@ export function checkRow(label, hint, checked, props = {}) {
   return { el, input };
 }
 
+/** ticked names the checkRows that are ticked. */
+export const ticked = (rows) => rows.filter((x) => x.input.checked).map((x) => x.name);
+
 /** AGENT_ICONS are what people choose from to tell their agents apart. The
  *  first is the default. The server keeps only the name, so a name dropped
  *  from here shows the default. */

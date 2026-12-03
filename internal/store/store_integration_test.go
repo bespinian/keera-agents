@@ -556,13 +556,22 @@ func TestBindingsAndWatches(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("repo binding: %v", err)
 	}
-	// The modes API connections use.
+	// The modes API connections use. A read binding may use all its tools;
+	// a write binding here names the ones it may use.
 	for _, mode := range []string{ModeRead, ModeWrite} {
-		if _, err := st.CreateBinding(ctx, Binding{
+		var tools []string
+		if mode == ModeWrite {
+			tools = []string{"search", "create"}
+		}
+		b, err := st.CreateBinding(ctx, Binding{
 			ID: id.New("bnd"), AgentID: a.ID, ConnectionID: c.ID,
-			Target: "ACME", Mode: mode, CreatedBy: "ada",
-		}); err != nil {
+			Target: "ACME", Mode: mode, Tools: tools, CreatedBy: "ada",
+		})
+		if err != nil {
 			t.Fatalf("%s binding: %v", mode, err)
+		}
+		if !slices.Equal(b.Tools, tools) || (b.Tools == nil) != (tools == nil) {
+			t.Fatalf("%s binding's tools = %#v, want %#v", mode, b.Tools, tools)
 		}
 	}
 	chats, err := st.ChatBindings(ctx, c.ID)
