@@ -57,8 +57,8 @@ func New(opts connectors.Options) *Adapter {
 				{Name: "client_secret", Label: "Secret", Secret: true, Required: true},
 				selfManaged,
 			},
-			Setup: "1. In your group's or instance's settings, under Applications, add an **OAuth application**.\n" +
-				"2. Set its redirect URI to {callback}, keep it confidential, and give it the scopes api, openid and email.\n" +
+			Setup: "1. In your group's or instance's settings, under **Applications**, add an **OAuth application**.\n" +
+				"2. Set its redirect URI to {callback}, keep **Confidential** on, and give it the scopes `api`, `openid` and `email`.\n" +
 				"3. Enter its application ID and secret here. Then each person connects their own GitLab account under Connectors. " +
 				"Agents reach what that person may, and push and open merge requests as them.",
 		},
@@ -100,9 +100,10 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			},
 			selfManaged,
 		},
-		Setup: "1. Create a group or project access token with the role Developer and the scopes api and " +
-			"write_repository. A personal access token of a user made for the agents works too.\n" +
-			"2. Agents push only to branches starting with keera/, so protect your main branches as you would for a person.",
+		Setup: "1. Create a group or project access token with the role **Developer** and the scopes `api` and " +
+			"`write_repository`. On gitlab.com, these need Premium or Ultimate; " +
+			"a personal access token of a user made for the agents works too.\n" +
+			"2. Agents push only to branches starting with `keera/`, so protect your main branches as you would for a person.",
 		TargetLabel: "Project",
 		TargetHelp:  "The project's path, such as acme/website or acme/apps/website.",
 	}

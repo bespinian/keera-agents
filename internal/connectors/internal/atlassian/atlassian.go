@@ -163,11 +163,11 @@ func (c *Client) Accounts(scopes ...string) oauth.Accounts {
 			},
 			Setup: "1. In the [Atlassian developer console](https://developer.atlassian.com/console/myapps/), " +
 				"create an **OAuth 2.0 integration**.\n" +
-				"2. Under Permissions, add the " + c.service + " API with the scopes " + strings.Join(scopes, ", ") +
-				", and the User identity API with read:me.\n" +
-				"3. Under Authorization, set the callback URL to {callback}.\n" +
-				"4. Under Distribution, set it to **Sharing**, so people other than you can sign in.\n" +
-				"5. Enter your site, and the app's client ID and secret from Settings, here. " +
+				"2. Under **Permissions**, add the " + c.service + " API with the scopes `" + strings.Join(scopes, "`, `") +
+				"`, and the User identity API with `read:me`.\n" +
+				"3. Under **Authorization**, set the callback URL to {callback}.\n" +
+				"4. Under **Distribution**, turn on sharing, so people other than you can sign in.\n" +
+				"5. Enter your site, and the app's client ID and secret from **Settings**, here. " +
 				"Then each person connects their own Atlassian account under Connectors. " +
 				"Only Atlassian Cloud signs people in.",
 		},

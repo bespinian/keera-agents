@@ -132,6 +132,10 @@ func Query(q map[string]string) string {
 	return "?" + strings.Join(parts, "&")
 }
 
+// RegisterApp links where an app is registered in Microsoft Entra, for the
+// setup steps.
+const RegisterApp = "[register an app](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)"
+
 // Accounts lets people sign in to a kind's connectors with their own
 // Microsoft accounts. scopes are the delegated permissions to ask for, and
 // permissions how the setup steps name them.
@@ -141,9 +145,9 @@ func (a *Auth) Accounts(scopes []string, permissions string) oauth.Accounts {
 		HTTP:    a.hc,
 		SignIn: connectors.SignIn{
 			Fields: Fields(),
-			Setup: "1. In Microsoft Entra, register an app for your tenant only, and create a client secret.\n" +
-				"2. Under Authentication, add the platform **Web** with the redirect URI {callback}.\n" +
-				"3. Under API permissions, add the **delegated** permissions " + permissions + ". " +
+			Setup: "1. In Microsoft Entra, " + RegisterApp + " for your tenant only, and create a client secret.\n" +
+				"2. Under **Authentication**, add the platform **Web** with the redirect URI {callback}.\n" +
+				"3. Under **API permissions**, add the **delegated** permissions " + permissions + ". " +
 				"Grant admin consent, unless people may consent for themselves.\n" +
 				"4. Enter the tenant ID, client ID and secret here. Then each person connects their own account under Connectors.",
 		},

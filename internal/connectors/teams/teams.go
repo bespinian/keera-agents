@@ -92,15 +92,16 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			},
 			{
 				Name: "allowed_tenants", Label: "Other tenants",
-				Help: "Only for an older multi-tenant bot: the Entra tenant IDs whose people may message it, separated by commas. " +
-					"Messages from any other tenant are refused.",
+				Help: "Only if the bot's app registration lets other tenants in: the other Entra tenant IDs whose people may " +
+					"message it, separated by commas. Messages from any other tenant are refused.",
 			},
 			{
 				Name: "app_password", Label: "App password", Secret: true, Required: true,
 				Help: "A client secret of the bot's app registration.",
 			},
 		},
-		Setup: "1. In the Azure portal, create an **Azure Bot** of the type **Single Tenant**, with a new Microsoft App ID.\n" +
+		Setup: "1. In the Azure portal, create an [Azure Bot](https://portal.azure.com/#create/Microsoft.AzureBot) " +
+			"of the type **Single Tenant**, with a new Microsoft App ID.\n" +
 			"2. Under **Settings → Configuration**, copy the **Microsoft App ID** and the **App Tenant ID** here, " +
 			"and set the **Messaging endpoint** to {webhook}.\n" +
 			"3. Next to the App ID, open **Manage Password** and create a client secret. Copy its value here as the App password.\n" +
@@ -109,7 +110,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"Under **App features**, add a **Bot**, choose this bot's App ID, turn on **Upload and download files**, " +
 			"and turn on the scopes **Personal**, **Team** and **Group chat**.\n" +
 			"6. Choose **Publish → Publish to your org**. A Teams administrator then allows the app in the " +
-			"[Teams admin center](https://admin.teams.microsoft.com) under **Teams apps → Manage apps**.\n" +
+			"Teams admin center under [Teams apps → Manage apps](https://admin.teams.microsoft.com/policies/manage-apps).\n" +
 			"7. People can now chat with the bot, and add it to their teams and chats. In a channel, they mention it.",
 		TargetLabel: "Conversation ID",
 		TargetHelp:  "A channel's ID, such as 19:…@thread.tacv2, or * for every chat and channel the bot is in.",

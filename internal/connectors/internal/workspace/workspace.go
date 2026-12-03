@@ -482,8 +482,8 @@ func Quote(s string) string {
 // scopes. share says what to share with the service account, and note what
 // agents then cannot do, if anything.
 func Setup(apis, share, note string, scopes ...string) string {
-	return "1. In a Google Cloud project, under **APIs & Services**, enable the " + apis + ".\n" +
-		"2. Create a service account with a JSON key.\n" +
+	return "1. In a Google Cloud project, enable the " + apis + " in the " + apiLibrary + ".\n" +
+		"2. " + serviceAccount + "\n" +
 		"3. Give it access in one of two ways:\n" +
 		"   - Share " + share + " with the service account's email. " + note + "\n" +
 		"   - Or, as a Workspace administrator, " + delegation(scopes...) + " Then enter the user to act as under Act as user."
@@ -503,7 +503,8 @@ func DelegationFields(api string) []connectors.Field {
 // follow as the kind's own.
 func DelegationSetup(api, scope, reach string, steps ...string) string {
 	lines := []string{
-		"In a Google Cloud project, under **APIs & Services**, enable the " + api + ", and create a service account with a JSON key.",
+		"In a Google Cloud project, enable the " + api + " in the " + apiLibrary + ".",
+		serviceAccount,
 		"As a Workspace administrator, " + delegation(scope) + " It may then " + reach + ", so keep its key here only.",
 	}
 	lines = append(lines, steps...)
@@ -521,6 +522,15 @@ func delegation(scopes ...string) string {
 	if len(scopes) > 1 {
 		word = "scopes"
 	}
-	return "in the Admin console under **Security → Access and data control → API controls → Domain-wide delegation**, " +
+	return "in the Admin console's [domain-wide delegation](https://admin.google.com/ac/owl/domainwidedelegation), " +
 		"add the service account's client ID with the " + word + " `" + strings.Join(scopes, ",") + "`."
 }
+
+const (
+	apiLibrary = "[API library](https://console.cloud.google.com/apis/library)"
+	// serviceAccount is the step that makes the key. Organisations made
+	// since May 2024 forbid keys until an administrator allows them.
+	serviceAccount = "Create a [service account](https://console.cloud.google.com/iam-admin/serviceaccounts) with a JSON key. " +
+		"If your organisation forbids keys, an administrator turns off the policy " +
+		"`iam.disableServiceAccountKeyCreation` for the project."
+)

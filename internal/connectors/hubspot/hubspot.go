@@ -79,8 +79,9 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Setup: "1. In HubSpot, go to **Development → Keys → Service keys** and choose **Create service key**. " +
 			"You need to be a super admin, or have the Developer tools permission.\n" +
 			"2. Add the scopes agents need. To read: `crm.objects.contacts.read`, `crm.objects.companies.read`, " +
-			"`crm.objects.deals.read`, `tickets` (which allows writing too) and `crm.objects.owners.read`. " +
-			"To write as well: `crm.objects.contacts.write`, `crm.objects.companies.write` and `crm.objects.deals.write`.\n" +
+			"`crm.objects.deals.read`, `crm.objects.tickets.read` and `crm.objects.owners.read`. " +
+			"To write as well: `crm.objects.contacts.write`, `crm.objects.companies.write`, `crm.objects.deals.write` " +
+			"and `crm.objects.tickets.write`.\n" +
 			"3. Choose **Show**, then **Copy**, and paste the key here.\n" +
 			"4. Agents reach every record those scopes allow, so grant only what they need. " +
 			"The access token of a legacy private app works too.",

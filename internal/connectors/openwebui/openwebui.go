@@ -36,13 +36,13 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 					"Open WebUI sends it with every request.",
 			},
 		},
-		Setup: "1. In Open WebUI, open **Admin Panel** › **Settings** › **Connections** and add an " +
+		Setup: "1. In Open WebUI, open **Admin Panel → Settings → Connections** and add an " +
 			"**OpenAI API** connection.\n" +
 			"2. Enter {url} as its **URL**, and the key above as its **Key**.\n" +
-			"3. Under **Headers**, enter " +
+			"3. Turn on **Advanced**, and under **Headers** enter " +
 			"`{\"X-Keera-User\": \"{{USER_EMAIL}}\", \"X-Keera-Task\": \"{{TASK}}\"}`. " +
 			"The first says who is asking, so each agent's access rule applies to them.\n" +
-			"4. Under **Settings** › **Interface**, choose a model of Keera Gateway as the **Task model**: " +
+			"4. Under **Admin Panel → Settings → Interface**, choose a model of Keera Gateway as the **External Task Model**: " +
 			"agents do not write titles, tags or follow-ups.\n" +
 			"5. Let people sign in to Open WebUI only with your company's sign-in, or only with accounts " +
 			"you create. Keera trusts the email address Open WebUI sends.\n" +

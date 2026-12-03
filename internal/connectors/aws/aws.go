@@ -92,9 +92,10 @@ func New(opts connectors.Options) *Adapter {
 	}
 	a.Set = a.toolSet()
 	a.Accounts = oauth.NewOIDC(a.hc).Accounts(
-		"1. In IAM, add your identity provider as an **OpenID Connect** provider, with the client ID as its audience.\n" +
+		"1. In IAM, add your [identity provider](https://console.aws.amazon.com/iam/home#/identity_providers) as an " +
+			"**OpenID Connect** provider, with the client ID as its audience.\n" +
 			"2. Create a role for web identity from that provider, with the permissions agents may use, as listed for a shared key. " +
-			"Its trust policy decides who may assume it: narrow it with conditions on the token's sub or email.\n" +
+			"Its trust policy decides who may assume it: narrow it with conditions on the token's `sub` or `email`.\n" +
 			"3. In the provider, register a web app for that client ID, with the redirect URI {callback}, and create a secret.\n" +
 			"4. Enter the issuer, the client and the role's ARN here. Then each person connects their own account under Connectors. " +
 			"Each assumes the role in a session named after them, so CloudTrail shows who did what.",
@@ -125,13 +126,15 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 					"Then the user needs only sts:AssumeRole.",
 			},
 		},
-		Setup: "1. In IAM, create a user for your agents, without console access, and an access key for it.\n" +
+		Setup: "1. In IAM, create a [user](https://console.aws.amazon.com/iam/home#/users) for your agents, " +
+			"without console access, and an access key for it.\n" +
 			"2. Give it what agents read: the AWS managed policy **ReadOnlyAccess**, or a narrower one allowing " +
 			"`ec2:DescribeRegions`, `ec2:DescribeInstances`, `s3:ListAllMyBuckets`, `s3:ListBucket`, `s3:GetObject`, " +
 			"`cloudwatch:DescribeAlarms`, `cloudwatch:GetMetricStatistics` and `logs:FilterLogEvents`.\n" +
 			"3. Only if agents may change things, also allow `ec2:StartInstances`, `ec2:StopInstances`, " +
 			"`ec2:RebootInstances` and `s3:PutObject`, on just the instances and buckets they may change.\n" +
-			"4. For costs, allow `ce:GetCostAndUsage`, and open Cost Explorer once in the Billing console to turn it on.\n" +
+			"4. For costs, allow `ce:GetCostAndUsage`, and launch Cost Explorer once in " +
+			"[Billing and Cost Management](https://console.aws.amazon.com/costmanagement/) to turn it on. Costs show a day later.\n" +
 			"5. Optional: put these permissions on a role instead, trust the user in the role's trust policy, " +
 			"allow the user only `sts:AssumeRole` on it, and enter the role's ARN.",
 		TargetLabel: "Region",

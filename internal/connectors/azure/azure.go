@@ -59,7 +59,7 @@ func New(opts connectors.Options) *Adapter {
 	}
 	a.Set = a.toolSet()
 	a.Accounts = a.auth.Accounts([]string{"https://management.azure.com/user_impersonation"},
-		"Azure Service Management user_impersonation")
+		"**Azure Service Management** → `user_impersonation`")
 	return a
 }
 
@@ -71,10 +71,12 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Category: "Cloud",
 		Summary:  "Agents look into an Azure subscription's resources, activity log, metrics and costs, and start and stop its virtual machines.",
 		Fields:   microsoft.Fields(),
-		Setup: "1. In Microsoft Entra, register an app and create a client secret.\n" +
-			"2. In each subscription agents work in, open Access control (IAM) and assign the app the Reader role.\n" +
-			"3. For costs, also assign it Cost Management Reader.\n" +
-			"4. If agents may start and stop virtual machines, also assign it Virtual Machine Contributor, " +
+		Setup: "1. In Microsoft Entra, " + microsoft.RegisterApp + " and create a client secret.\n" +
+			"2. In each of your [subscriptions](https://portal.azure.com/#view/Microsoft_Azure_Billing/SubscriptionsBlade) " +
+			"agents work in, open **Access control (IAM)** and assign the app the role **Reader**.\n" +
+			"3. For costs, also assign it **Cost Management Reader**. On an Enterprise or Microsoft Customer Agreement, " +
+			"the billing administrator must also let subscription users see charges.\n" +
+			"4. If agents may start and stop virtual machines, also assign it **Virtual Machine Contributor**, " +
 			"on the subscription or only on the resource groups they may touch.\n" +
 			"5. Bind each agent to a subscription by its ID.",
 		TargetLabel: "Subscription",

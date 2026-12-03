@@ -74,7 +74,7 @@ func steps(lines ...string) string {
 // make the LinkedIn app, then making a token as owner.
 func (c *Client) Setup(app []string, owner string) string {
 	return steps(append(slices.Clone(app),
-		"Open the [OAuth token tool](https://www.linkedin.com/developers/tools/oauth), choose the app and the scopes "+
+		"Open the [OAuth token tool](https://www.linkedin.com/developers/tools/oauth/token-generator), choose the app and the scopes "+
 			c.scopeList()+", and sign in as "+owner+".",
 		"Paste the access token here. It lasts 60 days; then make a new one and paste it again.")...)
 }

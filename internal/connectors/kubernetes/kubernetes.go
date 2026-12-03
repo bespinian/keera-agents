@@ -69,8 +69,8 @@ func New(opts connectors.Options) *Adapter {
 	}
 	a.Set = a.toolSet()
 	a.Accounts = oauth.NewOIDC(a.hc).Accounts(
-		"1. Configure the API server to trust your identity provider: --oidc-issuer-url, --oidc-client-id and "+
-			"--oidc-username-claim=email, or a structured AuthenticationConfiguration. On EKS, associate an OIDC identity provider.\n"+
+		"1. Configure the API server to trust your identity provider: `--oidc-issuer-url`, `--oidc-client-id` and "+
+			"`--oidc-username-claim=email`, or a structured AuthenticationConfiguration. On EKS, associate an OIDC identity provider.\n"+
 			"2. In the provider, register a web app for that client ID, with the redirect URI {callback}, and create a secret.\n"+
 			"3. Bind each person, or their groups, to roles in the namespaces agents work in, as for their own kubectl.\n"+
 			"4. Enter the API server, the issuer and the client here. Then each person connects their own account under Connectors.",
@@ -109,14 +109,14 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 					"has a certificate from a public CA.",
 			},
 		},
-		Setup: "1. In each namespace agents work in, create a ServiceAccount, such as keera-agents.\n" +
-			"2. Bind it to a role there with a RoleBinding: the ClusterRole view for read-only agents, " +
-			"or edit for agents that apply, scale, restart and delete.\n" +
-			"3. Create a long-lived token for it: a Secret of type kubernetes.io/service-account-token with the annotation " +
-			"kubernetes.io/service-account.name set to the ServiceAccount's name.\n" +
-			"4. Copy the Secret's token, and its ca.crt if the API server's certificate is not from a public CA.\n" +
+		Setup: "1. In each namespace agents work in, create a ServiceAccount, such as `keera-agents`.\n" +
+			"2. Bind it to a role there with a RoleBinding: the ClusterRole `view` for read-only agents, " +
+			"or `edit` for agents that apply, scale, restart and delete.\n" +
+			"3. Create a long-lived token for it: a Secret of type `kubernetes.io/service-account-token` with the annotation " +
+			"`kubernetes.io/service-account.name` set to the ServiceAccount's name.\n" +
+			"4. Copy the Secret's `token`, and its `ca.crt` if the API server's certificate is not from a public CA.\n" +
 			"5. If the API server is inside your network, ask your operator to name its host in " +
-			"KEERA_AGENTS_UPSTREAM_PRIVATE.",
+			"`KEERA_AGENTS_UPSTREAM_PRIVATE`.",
 		TargetLabel: "Namespace",
 		TargetHelp:  "The namespace agents work in, such as shop. Everything they do stays in it.",
 	}

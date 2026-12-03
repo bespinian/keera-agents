@@ -66,7 +66,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		},
 		Setup: "1. In Freshdesk, add an agent account for Keera's agents to work as, in the groups they work in. " +
 			"Give it a role that may do what they should, such as reply to tickets.\n" +
-			"2. Signed in as that account, open **Profile settings** and copy the **API key** here.\n" +
+			"2. Signed in as that account, open **Profile settings**, choose **View API key**, and copy it here.\n" +
 			"3. Enter your helpdesk's address, such as acme.freshdesk.com, not a custom domain.",
 		TargetLabel: "Group",
 		TargetHelp:  "The group's name or id, such as Billing.",

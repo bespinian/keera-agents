@@ -115,7 +115,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Fields:   fields(),
 		Setup: "1. In Salesforce Setup, create a user for your agents, best with the **Salesforce Integration** user licence.\n" +
 			"2. Give that user a permission set with **API Enabled** and access to only the objects and fields agents may read or change.\n" +
-			"3. Create an **External Client App** (or a Connected App) with OAuth enabled and the scope **Manage user data via APIs (api)**.\n" +
+			"3. Create an **External Client App** (or an existing Connected App) with OAuth enabled and the scope **Manage user data via APIs (api)**.\n" +
 			"4. In its policies, enable the **Client Credentials Flow** and set the user from step 1 as the run-as user.\n" +
 			"5. Copy the app's consumer key and secret, and your org's My Domain URL, here.\n" +
 			"6. Agents can do whatever that user may, so its permissions are the limit.",

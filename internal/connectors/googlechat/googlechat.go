@@ -92,12 +92,16 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 					"(recommended), or the HTTP endpoint URL.",
 			},
 		},
-		Setup: "1. In a Google Cloud project, under **APIs & Services**, enable the Google Chat API.\n" +
-			"2. Create a service account with a JSON key.\n" +
-			"3. In the Chat API's Configuration, give the app a name and turn on 1:1 messages and joining spaces.\n" +
-			"4. Choose HTTP endpoint URL, enter {webhook}, and set the authentication audience to the project number " +
-			"(found on the project's dashboard).\n" +
-			"5. Choose who in your domain can use the app.",
+		Setup: "1. In a Google Cloud project, enable the Google Chat API in the [API library](https://console.cloud.google.com/apis/library).\n" +
+			"2. Create a [service account](https://console.cloud.google.com/iam-admin/serviceaccounts) with a JSON key. " +
+			"If your organisation forbids keys, an administrator turns off the policy `iam.disableServiceAccountKeyCreation` for the project.\n" +
+			"3. On the Chat API's [Configuration](https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat) page, " +
+			"give the app a name, turn on **Enable interactive features**, and clear **Build this Chat app as a Google Workspace add-on**.\n" +
+			"4. Under **Functionality**, choose **Join spaces and group conversations**.\n" +
+			"5. Under **Connection settings**, choose **HTTP endpoint URL** and enter {webhook}. " +
+			"Set **Authentication Audience** to **Project Number**, and enter that number here, from the " +
+			"[project's dashboard](https://console.cloud.google.com/home/dashboard).\n" +
+			"6. Under **Visibility**, choose the people and groups in your domain who may use the app.",
 		TargetLabel: "Space",
 		TargetHelp:  "A space's resource name, such as spaces/AAAA…, or * for every space and direct message.",
 	}

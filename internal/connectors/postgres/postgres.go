@@ -92,10 +92,10 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		},
 		Setup: "1. Create a role for your agents, such as `CREATE ROLE keera_agents LOGIN PASSWORD '…'`.\n" +
 			"2. Grant it only what agents may see: `GRANT USAGE ON SCHEMA shop TO keera_agents` and " +
-			"`GRANT SELECT ON ALL TABLES IN SCHEMA shop TO keera_agents`. Grant INSERT, UPDATE or DELETE " +
+			"`GRANT SELECT ON ALL TABLES IN SCHEMA shop TO keera_agents`. Grant `INSERT`, `UPDATE` or `DELETE` " +
 			"only on the tables agents may change. Never make it a superuser.\n" +
 			"3. Best, point the connector at a read replica, so a heavy query does not slow the primary.\n" +
-			"4. If the server is inside your network, ask your operator to name its host in KEERA_AGENTS_UPSTREAM_PRIVATE.\n" +
+			"4. If the server is inside your network, ask your operator to name its host in `KEERA_AGENTS_UPSTREAM_PRIVATE`.\n" +
 			"5. A binding that may only read runs every query read-only. The role's grants are the limit for the rest.",
 	}
 }

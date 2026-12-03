@@ -62,7 +62,7 @@ func New(opts connectors.Options) *Adapter {
 		graph: web.Endpoint(opts, "graph", "https://graph.microsoft.com/v1.0"),
 	}
 	a.Accounts = a.auth.Accounts([]string{"https://graph.microsoft.com/Files.ReadWrite.All"},
-		"Files.ReadWrite.All").WithFields(driveField)
+		"`Files.ReadWrite.All`").WithFields(driveField)
 	return a
 }
 
@@ -82,12 +82,12 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Category: "Files",
 		Summary:  "Agents watch folders in OneDrive or a SharePoint library, search them, and read and write files in them.",
 		Fields:   append(microsoft.Fields(), driveField),
-		Setup: "1. In Microsoft Entra, register an app and create a client secret.\n" +
+		Setup: "1. In Microsoft Entra, " + microsoft.RegisterApp + " and create a client secret.\n" +
 			"2. Under **API permissions**, add the Microsoft Graph application permission `Files.ReadWrite.All` or `Sites.ReadWrite.All`, " +
 			"and grant admin consent.\n" +
 			"3. Or, to reach one SharePoint site only, add `Sites.Selected` instead, grant admin consent, and then give the app " +
-			"write access to the site: as a SharePoint administrator, in Graph Explorer, " +
-			"`POST /sites/{site-id}/permissions` with the role `write` and the app's client ID. " +
+			"write access to the site: as a SharePoint administrator, in [Graph Explorer](https://developer.microsoft.com/graph/graph-explorer), " +
+			"consent to `Sites.FullControl.All`, then `POST /sites/{site-id}/permissions` with the role `write` and the app's client ID. " +
 			"Agents cannot search with `Sites.Selected`: Microsoft's search does not support it.\n" +
 			"4. Look up the ID of the drive to use, as the Drive ID field says.",
 		TargetLabel: "Folder",

@@ -66,7 +66,7 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Summary:  "Agents search, read, create and update issues, comment on them and move them through the workflow.",
 		Fields:   atlassian.Fields("Jira"),
 		Setup: "1. Create an Atlassian account for your agents and add it to the projects they work in. " +
-			"To read, it needs Browse projects; to write, also Create, Edit, Assign and Transition issues and Add comments.\n" +
+			"To read, it needs **Browse projects**; to write, also **Create**, **Edit**, **Assign** and **Transition issues** and **Add comments**.\n" +
 			"2. On Atlassian Cloud, sign in as that account and create an API token, without scopes, " +
 			"under [API tokens](https://id.atlassian.com/manage-profile/security/api-tokens). Enter it with the account's email.\n" +
 			"3. On Jira Data Center, sign in as that account and create a personal access token in your profile. " +

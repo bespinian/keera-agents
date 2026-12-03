@@ -86,12 +86,14 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 				Help: "The JSON key file of a service account with access to the projects agents work in.",
 			},
 		},
-		Setup: "1. In the project agents work in, under **APIs & Services**, enable the Cloud Resource Manager, Cloud Asset, Compute Engine, " +
-			"Cloud Logging and Cloud Monitoring APIs.\n" +
-			"2. Create a service account there, such as keera-agents.\n" +
-			"3. Grant it the roles **Viewer**, **Logs Viewer**, **Monitoring Viewer** and **Cloud Asset Viewer** on the project. " +
+		Setup: "1. In the project agents work in, enable the Cloud Resource Manager, Cloud Asset, Compute Engine, " +
+			"Cloud Logging and Cloud Monitoring APIs in the [API library](https://console.cloud.google.com/apis/library).\n" +
+			"2. Create a [service account](https://console.cloud.google.com/iam-admin/serviceaccounts) there, such as `keera-agents`.\n" +
+			"3. In [IAM](https://console.cloud.google.com/iam-admin/iam), grant it the roles **Viewer**, **Logs Viewer**, " +
+			"**Monitoring Viewer** and **Cloud Asset Viewer** on the project. " +
 			"Add **Compute Instance Admin (v1)** only if agents may start and stop VMs.\n" +
-			"4. Create a JSON key for it and paste the whole file here.\n" +
+			"4. Create a JSON key for it and paste the whole file here. If your organisation forbids keys, " +
+			"an administrator turns off the policy `iam.disableServiceAccountKeyCreation` for the project.\n" +
 			"5. For more projects, grant the same roles there; one connector can serve them all.",
 		TargetLabel: "Project",
 		TargetHelp:  "The project ID, such as acme-prod-1234. Everything agents do stays in it.",
