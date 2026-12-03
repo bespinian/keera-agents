@@ -327,6 +327,14 @@ func (a *Adapter) Issue(ctx context.Context, conn connectors.Connection, path st
 		Author    struct {
 			Username string `json:"username"`
 		} `json:"author"`
+		// Position places a note on a merge request's code: a new line,
+		// or a removed one.
+		Position *struct {
+			NewPath string `json:"new_path"`
+			NewLine int    `json:"new_line"`
+			OldPath string `json:"old_path"`
+			OldLine int    `json:"old_line"`
+		} `json:"position"`
 	}
 	// The newest, so a long thread keeps its end; shown oldest first.
 	q := url.Values{"sort": {"desc"}, "order_by": {"created_at"}, "per_page": {strconv.Itoa(maxComments)}}
@@ -336,9 +344,14 @@ func (a *Adapter) Issue(ctx context.Context, conn connectors.Connection, path st
 	slices.Reverse(notes)
 	for _, n := range notes {
 		// System notes are GitLab's own, such as "changed the description".
-		if !n.System {
-			out.Comments = append(out.Comments, connectors.Comment{Author: n.Author.Username, Body: n.Body, At: n.CreatedAt})
+		if n.System {
+			continue
 		}
+		c := connectors.Comment{Author: n.Author.Username, Body: n.Body, At: n.CreatedAt}
+		if p := n.Position; p != nil {
+			c.Path, c.Line = cmp.Or(p.NewPath, p.OldPath), cmp.Or(p.NewLine, p.OldLine)
+		}
+		out.Comments = append(out.Comments, c)
 	}
 	return out, nil
 }

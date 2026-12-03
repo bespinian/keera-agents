@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +125,7 @@ func TestReads(t *testing.T) {
 	conn := f.Conn(connectors.GoogleCalendar, "")
 	out, err := call(t, a, conn, cal, "list_events", `{"query":"standup"}`)
 	if err != nil || !strings.Contains(out, `"summary":"Standup"`) || !strings.Contains(out, `{"email":"bob@acme.com","response":"needsAction","optional":true}`) ||
-		!strings.Contains(out, `"recurring":true`) || !strings.Contains(out, `"more"`) {
+		!strings.Contains(out, `"series_id":"ev0"`) || !strings.Contains(out, `"more"`) {
 		t.Errorf("list_events = %s, %v", out, err)
 	}
 	q := (*calls)[0].query
@@ -169,12 +170,30 @@ func TestWrites(t *testing.T) {
 	if _, err := call(t, a, conn, cal, "create_event", `{"summary":"x","start":"tomorrow","end":"later"}`); err == nil {
 		t.Error("a bad time passed")
 	}
+	// A recurring event needs its zone, and real rules.
+	for _, bad := range []string{
+		`"recurrence":["RRULE:FREQ=WEEKLY"]`,
+		`"recurrence":["every monday"],"time_zone":"Europe/Zurich"`,
+		`"recurrence":["RRULE:FREQ=WEEKLY\nATTENDEE:x"],"time_zone":"Europe/Zurich"`,
+	} {
+		if _, err := call(t, a, conn, cal, "create_event", `{"summary":"x","start":"2026-11-06T09:00:00","end":"2026-11-06T09:15:00",`+bad+`}`); err == nil {
+			t.Errorf("%s passed", bad)
+		}
+	}
 
 	if _, err := call(t, a, conn, cal, "update_event",
 		`{"event_id":"ev1","start":"2026-11-05T10:00:00","end":"2026-11-05T10:15:00","time_zone":"Europe/Zurich"}`); err != nil {
 		t.Fatal(err)
 	}
 	c = (*calls)[1]
+	if _, err := call(t, a, conn, cal, "update_event",
+		`{"event_id":"ev0","recurrence":["RRULE:FREQ=WEEKLY;BYDAY=MO"],"time_zone":"Europe/Zurich"}`); err != nil {
+		t.Fatal(err)
+	}
+	if r := (*calls)[2].body["recurrence"].([]any); len(r) != 1 || r[0] != "RRULE:FREQ=WEEKLY;BYDAY=MO" {
+		t.Errorf("recurrence sent %v", (*calls)[2].body)
+	}
+	*calls = slices.Delete(*calls, 2, 3)
 	start := c.body["start"].(map[string]any)
 	if c.method != http.MethodPatch || c.query != "sendUpdates=none" || start["timeZone"] != "Europe/Zurich" || c.body["summary"] != nil {
 		t.Errorf("update sent %+v", c)

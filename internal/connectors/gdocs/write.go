@@ -138,6 +138,20 @@ func units(s string) int {
 	return n
 }
 
+// inTab makes requests, which work on the first tab, work on another.
+func inTab(reqs []any, tabID string) []any {
+	for _, r := range reqs {
+		for _, op := range r.(map[string]any) {
+			for _, k := range []string{"location", "range"} {
+				if at, ok := op.(map[string]any)[k].(map[string]any); ok {
+					at["tabId"] = tabID
+				}
+			}
+		}
+	}
+	return reqs
+}
+
 // requests insert paras at index, after lead, and give them their styles.
 // They must end the body, as the paragraphs added at its end or to an empty
 // document do: the last uses the body's final newline, which no range may

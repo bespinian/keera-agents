@@ -159,9 +159,10 @@ type activity struct {
 // download it from.
 const fileDownload = "application/vnd.microsoft.teams.file.download.info"
 
-// files are the attachments of a message the bot can download: files sent
-// in a one-to-one chat, and pasted pictures. The message's own HTML and
-// cards come as attachments too, and are left out.
+// files are the attachments of a message: files sent in a one-to-one chat
+// and pasted pictures, which the bot can download, and files shared in a
+// channel or group chat, which live in SharePoint and are only named. The
+// message's own HTML and cards come as attachments too, and are left out.
 func files(act activity) []connectors.Attachment {
 	var out []connectors.Attachment
 	for i, at := range act.Attachments {
@@ -177,6 +178,11 @@ func files(act activity) []connectors.Attachment {
 		case strings.HasPrefix(at.ContentType, "image/") && at.ContentURL != "":
 			name := cmp.Or(at.Name, fmt.Sprintf("picture %d", i+1))
 			out = append(out, connectors.Attachment{Name: name, MimeType: at.ContentType, Ref: at.ContentURL})
+		case at.ContentType == "reference":
+			out = append(out, connectors.Attachment{
+				Name:    cmp.Or(at.Name, "file"),
+				Skipped: "Teams lets the bot read files only in a one-to-one chat with it, so ask for it to be sent there",
+			})
 		}
 	}
 	return out

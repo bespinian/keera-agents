@@ -361,3 +361,26 @@ func TestScheduleTaskSaysWhereTheResultGoes(t *testing.T) {
 		t.Errorf("kept: %q", kept)
 	}
 }
+
+// files_write writes text, so a name or type of a binary file is refused
+// rather than written broken.
+func TestTextFile(t *testing.T) {
+	for _, c := range []struct {
+		name, mime string
+		ok         bool
+	}{
+		{"notes.txt", "text/plain", true},
+		{"list.csv", "text/csv; charset=utf-8", true},
+		{"data.json", "application/json", true},
+		{"logo.svg", "image/svg+xml", true},
+		{"report.pdf", "text/plain", false},
+		{"Budget.XLSX", "text/csv", false},
+		{"report", "application/pdf", false},
+		{"doc", "application/vnd.google-apps.document", false},
+		{"x", "not a type", false},
+	} {
+		if got := textFile(c.name, c.mime); got != c.ok {
+			t.Errorf("textFile(%q, %q) = %v", c.name, c.mime, got)
+		}
+	}
+}

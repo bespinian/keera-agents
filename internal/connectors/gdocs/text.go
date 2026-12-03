@@ -17,6 +17,7 @@ type document struct {
 
 type tab struct {
 	TabProperties struct {
+		TabID string `json:"tabId"`
 		Title string `json:"title"`
 	} `json:"tabProperties"`
 	DocumentTab struct {
@@ -31,6 +32,7 @@ type body struct {
 }
 
 type element struct {
+	EndIndex  int        `json:"endIndex"`
 	Paragraph *paragraph `json:"paragraph"`
 	Table     *struct {
 		TableRows []struct {
@@ -80,6 +82,20 @@ type list struct {
 var headings = map[string]string{
 	"TITLE": "# ", "HEADING_1": "# ", "HEADING_2": "## ", "HEADING_3": "### ",
 	"HEADING_4": "#### ", "HEADING_5": "##### ", "HEADING_6": "###### ",
+}
+
+// findTab finds a tab, or one inside another, by its title.
+func findTab(tabs []tab, title string) (tab, bool) {
+	title = strings.TrimSpace(title)
+	for _, t := range tabs {
+		if strings.EqualFold(t.TabProperties.Title, title) {
+			return t, true
+		}
+		if t, ok := findTab(t.ChildTabs, title); ok {
+			return t, true
+		}
+	}
+	return tab{}, false
 }
 
 // text writes the document as plain text, each tab under its title when

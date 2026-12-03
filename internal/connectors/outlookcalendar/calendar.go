@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	eventFields = "id,subject,start,end,isAllDay,isCancelled,location,organizer,attendees,onlineMeeting,bodyPreview"
+	eventFields = "id,subject,start,end,isAllDay,isCancelled,location,organizer,attendees,onlineMeeting,bodyPreview,seriesMasterId"
 	// maxRange bounds list_events and free_busy, so a year of meetings does
 	// not fill the model's context.
 	maxRange = 93 * 24 * time.Hour
@@ -31,14 +31,17 @@ const (
 	rangeStart = `"start":{"type":"string","description":"RFC 3339 time or a date, such as 2026-11-05. Default now."}`
 	rangeEnd   = `"end":{"type":"string","description":"RFC 3339 time or a date. Default 7 days after start."}`
 	zoneShown  = `"time_zone":{"type":"string","description":"The time zone to show times in, such as Europe/Zurich. Default UTC."}`
-	timeHelp   = "Local time in time_zone, such as 2026-11-05T14:00, or RFC 3339 with an offset."
+	timeHelp   = "Local time in time_zone, such as 2026-11-05T14:00, or RFC 3339 with an offset. " +
+		"Dates alone, such as 2026-11-05, make an all-day event."
 )
 
 func (a *Adapter) toolSet() apitool.Set {
 	return apitool.Set{
 		{
-			Name:        "list_events",
-			Description: "List calendar events in a time range, earliest first. Default the next 7 days.",
+			Name: "list_events",
+			Description: "List calendar events in a time range, earliest first. Default the next 7 days. " +
+				"A recurring meeting is listed one occurrence at a time, each with its series_id: " +
+				"give that as id to change or delete every occurrence.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{` + rangeStart + `,` + rangeEnd + `,` + zoneShown + `,
 				"limit":{"type":"integer","description":"At most 100. Default 50."}}}`),
 			Run: exchange.Run(a.listEvents),
@@ -62,7 +65,7 @@ func (a *Adapter) toolSet() apitool.Set {
 			Parameters: apitool.Schema(`{"type":"object","required":["subject","start","end"],"properties":{
 				"subject":{"type":"string"},
 				"start":{"type":"string","description":"` + timeHelp + `"},
-				"end":{"type":"string","description":"As start."},
+				"end":{"type":"string","description":"As start. For an all-day event, the day after the last day."},
 				"time_zone":{"type":"string","description":"Such as Europe/Zurich. Needed for times without an offset."},
 				"attendees":{"type":"array","items":{"type":"string"},"description":"Email addresses to invite."},
 				"body":{"type":"string","description":"Plain text."},
@@ -79,7 +82,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"id":{"type":"string","description":"The event's id."},
 				"subject":{"type":"string"},
 				"start":{"type":"string","description":"` + timeHelp + `"},
-				"end":{"type":"string","description":"As start."},
+				"end":{"type":"string","description":"As start. For an all-day event, the day after the last day."},
 				"time_zone":{"type":"string","description":"Such as Europe/Zurich. Needed for times without an offset."},
 				"attendees":{"type":"array","items":{"type":"string"},"description":"Email addresses."},
 				"body":{"type":"string","description":"Plain text."},
@@ -226,7 +229,8 @@ type event struct {
 	Body        struct {
 		Content string `json:"content"`
 	} `json:"body"`
-	WebLink string `json:"webLink"`
+	WebLink        string `json:"webLink"`
+	SeriesMasterID string `json:"seriesMasterId"`
 }
 
 // Event is a calendar event. Start and end are local times in TimeZone.
@@ -245,13 +249,16 @@ type Event struct {
 	Preview   string   `json:"preview,omitempty"`
 	Body      string   `json:"body,omitempty"`
 	WebLink   string   `json:"web_link,omitempty"`
+	// SeriesID is a recurring meeting's: the event to change for every
+	// occurrence.
+	SeriesID string `json:"series_id,omitempty"`
 }
 
 func (e event) compact() Event {
 	out := Event{
 		ID: e.ID, Subject: e.Subject, Start: e.Start.short(), End: e.End.short(),
 		TimeZone: e.Start.TimeZone, AllDay: e.IsAllDay, Cancelled: e.IsCancelled,
-		Location: e.Location.DisplayName, Preview: e.BodyPreview,
+		Location: e.Location.DisplayName, Preview: e.BodyPreview, SeriesID: e.SeriesMasterID,
 	}
 	if e.Organizer != nil {
 		out.Organizer = e.Organizer.String()
@@ -464,6 +471,25 @@ func changes(f eventChange, create bool) (map[string]any, string, error) {
 		return nil, "", err
 	}
 	ev := map[string]any{}
+	allDay, err := allDayEvent(f.Start, f.End)
+	if err != nil {
+		return nil, "", err
+	}
+	if allDay {
+		start, _ := time.Parse(time.DateOnly, strings.TrimSpace(f.Start))
+		end, _ := time.Parse(time.DateOnly, strings.TrimSpace(f.End))
+		// The day itself, as people say it: 5 Nov to 5 Nov is one day.
+		if end.Equal(start) {
+			end = end.AddDate(0, 0, 1)
+		}
+		if !end.After(start) {
+			return nil, "", errors.New("end must be after start")
+		}
+		ev["isAllDay"] = true
+		ev["start"] = graphTime{DateTime: start.Format(localTime), TimeZone: tz}
+		ev["end"] = graphTime{DateTime: end.Format(localTime), TimeZone: tz}
+		return finish(ev, f, create, tz)
+	}
 	var times [2]time.Time
 	for i, s := range []string{f.Start, f.End} {
 		if s == "" && !create {
@@ -484,6 +510,31 @@ func changes(f eventChange, create bool) (map[string]any, string, error) {
 	if !times[0].IsZero() && !times[1].IsZero() && !times[1].After(times[0]) {
 		return nil, "", errors.New("end must be after start")
 	}
+	if f.Start != "" && f.End != "" {
+		// Times given both ways make an all-day event a timed one again.
+		ev["isAllDay"] = false
+	}
+	return finish(ev, f, create, tz)
+}
+
+// allDayEvent reports whether start and end are dates, which make an
+// all-day event. A date and a time together are a mistake.
+func allDayEvent(start, end string) (bool, error) {
+	isDate := func(s string) bool {
+		_, err := time.Parse(time.DateOnly, strings.TrimSpace(s))
+		return err == nil
+	}
+	switch {
+	case isDate(start) && isDate(end):
+		return true, nil
+	case isDate(start) || isDate(end):
+		return false, errors.New("for an all-day event give start and end as dates, such as 2026-11-05; otherwise both as times")
+	}
+	return false, nil
+}
+
+// finish adds to ev the fields other than the times.
+func finish(ev map[string]any, f eventChange, create bool, tz string) (map[string]any, string, error) {
 	if f.Subject != nil {
 		ev["subject"] = *f.Subject
 	}

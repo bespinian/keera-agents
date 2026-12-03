@@ -586,11 +586,17 @@ func TestLogs(t *testing.T) {
 		t.Fatalf("logs_search = %s, %v", asJSON(t, out), err)
 	}
 	in := f.bodies["Logs_20140328.FilterLogEvents"]
-	if in["filterPattern"] != "ERROR" || in["startTime"] != float64(f.now.Add(-time.Hour).UnixMilli()) || in["limit"] != float64(24) {
+	if in["filterPattern"] != "ERROR" || in["startTime"] != float64(f.now.Add(-time.Hour).UnixMilli()) || in["limit"] != float64(eventsPerPage) {
 		t.Fatalf("FilterLogEvents = %v", in)
 	}
 	if !slices.Contains(f.calls, "logs eu-central-1 Logs_20140328.FilterLogEvents") {
 		t.Fatalf("calls = %v", f.calls)
+	}
+	// Read on to the latest: the earlier events are left out and counted.
+	out, err = call(t, a, good, "eu-central-1", "logs_search", `{"log_group":"/aws/lambda/checkout","limit":1}`)
+	want = `{"events":[{"at":"2026-11-04T10:01:00Z","stream":"s2","message":"ERROR again"}],"earlier":1}`
+	if err != nil || asJSON(t, out) != want {
+		t.Fatalf("latest = %s, %v", asJSON(t, out), err)
 	}
 	if _, err := call(t, a, good, "eu-central-1", "logs_search", `{"log_group":"arn:aws:logs:us-west-2:123456789012:log-group:x"}`); err == nil {
 		t.Fatal("an ARN passed")

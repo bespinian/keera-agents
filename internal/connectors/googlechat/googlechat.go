@@ -169,6 +169,13 @@ type message struct {
 func files(m message) []connectors.Attachment {
 	var out []connectors.Attachment
 	for _, at := range m.Attachment {
+		if at.Source == "DRIVE_FILE" {
+			out = append(out, connectors.Attachment{
+				Name:    cmp.Or(at.ContentName, "file"),
+				Skipped: "it is shared from Google Drive, which the bot cannot read; ask for it to be uploaded to the chat instead",
+			})
+			continue
+		}
 		if at.Source != "UPLOADED_CONTENT" || at.AttachmentDataRef.ResourceName == "" {
 			continue
 		}

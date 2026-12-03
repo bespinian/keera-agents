@@ -337,3 +337,14 @@ func TestPerUser(t *testing.T) {
 		t.Errorf("sign-in fields = %+v", fields)
 	}
 }
+
+// Long logs keep their latest lines, where a crash is.
+func TestLatestLines(t *testing.T) {
+	if got := latestLines("a\nb\n", 10); got != "a\nb\n" {
+		t.Errorf("short = %q", got)
+	}
+	got := latestLines("first line\nsecond line\nthe crash\n", 16)
+	if got != "[2 earlier lines left out; the latest follow]\nthe crash\n" {
+		t.Errorf("long = %q", got)
+	}
+}

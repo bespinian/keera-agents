@@ -1,5 +1,6 @@
-// Package mailtext holds what the mail adapters share: keeping a body short
-// enough for the model, and checking the addresses an agent writes to.
+// Package mailtext holds what the mail adapters share: reading a body sent
+// in an older charset, keeping a body short enough for the model, and
+// checking the addresses an agent writes to.
 package mailtext
 
 import (

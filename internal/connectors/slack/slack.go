@@ -264,15 +264,25 @@ type file struct {
 	URLPrivate         string `json:"url_private"`
 }
 
-// attachments are the files of a message that can be downloaded.
+// attachments are the files of a message. Those with nothing to download
+// are only named, so the agent can say why it did not read them; a deleted
+// one is left out.
 func attachments(files []file) []connectors.Attachment {
 	var out []connectors.Attachment
 	for _, f := range files {
-		ref := cmp.Or(f.URLPrivateDownload, f.URLPrivate)
-		if ref == "" || (f.Mode != "" && f.Mode != "hosted" && f.Mode != "snippet" && f.Mode != "post") {
+		a := connectors.Attachment{Name: cmp.Or(f.Name, f.Title, "file"), MimeType: f.Mimetype, Size: f.Size}
+		a.Ref = cmp.Or(f.URLPrivateDownload, f.URLPrivate)
+		switch {
+		case f.Mode == "tombstone":
 			continue
+		case f.Mode == "external":
+			a.Ref, a.Skipped = "", "it is a link to a file kept elsewhere, such as Google Drive, which the bot cannot read; ask for it to be uploaded to Slack instead"
+		case f.Mode != "" && f.Mode != "hosted" && f.Mode != "snippet" && f.Mode != "post":
+			a.Ref, a.Skipped = "", "Slack does not let the bot download this kind of file"
+		case a.Ref == "":
+			a.Skipped = "Slack gave no address to download it from"
 		}
-		out = append(out, connectors.Attachment{Name: cmp.Or(f.Name, f.Title, "file"), MimeType: f.Mimetype, Size: f.Size, Ref: ref})
+		out = append(out, a)
 	}
 	return out
 }

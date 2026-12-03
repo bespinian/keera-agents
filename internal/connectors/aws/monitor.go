@@ -194,9 +194,16 @@ type event struct {
 
 type events struct {
 	Events []event `json:"events"`
-	// More says the search stopped before the end of the time asked for.
+	// Earlier is how many events found before these were left out.
+	Earlier int `json:"earlier,omitempty"`
+	// More says the search stopped before the end of the time asked for,
+	// so later events may be missing.
 	More bool `json:"more,omitempty"`
 }
+
+// eventsPerPage is how many events one request asks for. CloudWatch lists
+// them oldest first, so the latest are found by reading on.
+const eventsPerPage = 1000
 
 type logsArgs struct {
 	LogGroup      string `json:"log_group"`
@@ -216,13 +223,14 @@ func logsSearch(ctx context.Context, c client, in logsArgs) (any, error) {
 	}
 	limit := apitool.Limit(in.Limit, 25, 100)
 	res := events{Events: []event{}}
+	found := 0
 	next := ""
 	for range maxPages {
 		req := map[string]any{
 			"logGroupName": in.LogGroup,
 			"startTime":    from.UnixMilli(),
 			"endTime":      to.UnixMilli(),
-			"limit":        limit - len(res.Events),
+			"limit":        eventsPerPage,
 		}
 		if in.FilterPattern != "" {
 			req["filterPattern"] = in.FilterPattern
@@ -242,16 +250,20 @@ func logsSearch(ctx context.Context, c client, in logsArgs) (any, error) {
 			return nil, err
 		}
 		for _, e := range out.Events {
+			found++
 			res.Events = append(res.Events, event{
 				At: time.UnixMilli(e.Timestamp).UTC(), Stream: e.Stream,
 				Message: web.Cut(strings.TrimRight(e.Message, "\r\n"), maxMessage, "…"),
 			})
+			if len(res.Events) > limit {
+				res.Events = res.Events[1:]
+			}
 		}
-		next = out.Next
-		if next == "" || len(res.Events) >= limit {
+		if next = out.Next; next == "" {
 			break
 		}
 	}
+	res.Earlier = found - len(res.Events)
 	res.More = next != ""
 	return res, nil
 }

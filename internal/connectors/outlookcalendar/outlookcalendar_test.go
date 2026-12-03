@@ -56,7 +56,7 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 				{"start":{"dateTime":"2026-11-06T00:00:00.0000000"},"end":{"dateTime":"2026-11-07T00:00:00.0000000"},"showAs":"oof"}]}`)(w, r)
 			return
 		}
-		reply(200, `{"value":[{"id":"e1","subject":"Standup",
+		reply(200, `{"value":[{"id":"e1","subject":"Standup","seriesMasterId":"s1",
 			"start":{"dateTime":"2026-11-05T09:00:00.0000000","timeZone":"Europe/Zurich"},
 			"end":{"dateTime":"2026-11-05T09:15:00.0000000","timeZone":"Europe/Zurich"},
 			"organizer":{"emailAddress":{"address":"bob@example.com"}},
@@ -132,7 +132,7 @@ func TestTarget(t *testing.T) {
 func TestListEvents(t *testing.T) {
 	f, a := newFake(t)
 	list := call[[]Event](t, a, "list_events", `{"start":"2026-11-05","time_zone":"Europe/Zurich"}`)
-	if len(list) != 1 || list[0].Start != "2026-11-05T09:00:00" || list[0].Attendees[0] != "ada@example.com (accepted)" {
+	if len(list) != 1 || list[0].Start != "2026-11-05T09:00:00" || list[0].Attendees[0] != "ada@example.com (accepted)" || list[0].SeriesID != "s1" {
 		t.Fatalf("events = %+v", list)
 	}
 	if q := f.last.URL.Query(); q.Get("endDateTime") == "" || f.last.Header.Get("Prefer") != `outlook.timezone="Europe/Zurich"` {
@@ -184,6 +184,14 @@ func TestCreateEvent(t *testing.T) {
 	fails(t, a, "create_event", `{"subject":"x","start":"2026-11-05T15:00","end":"2026-11-05T14:00"}`)
 	fails(t, a, "create_event", `{"subject":"x","start":"2026-11-05T15:00"}`)
 	fails(t, a, "create_event", `{"start":"2026-11-05T14:00","end":"2026-11-05T15:00"}`)
+	// Dates make an all-day event; the same date is that one day.
+	call[Event](t, a, "create_event", `{"subject":"Holiday","start":"2026-11-05","end":"2026-11-05"}`)
+	if start, end := f.body["start"].(map[string]any), f.body["end"].(map[string]any); f.body["isAllDay"] != true ||
+		start["dateTime"] != "2026-11-05T00:00:00" || end["dateTime"] != "2026-11-06T00:00:00" {
+		t.Errorf("all day = %v", f.body)
+	}
+	fails(t, a, "create_event", `{"subject":"x","start":"2026-11-05","end":"2026-11-05T15:00","time_zone":"Europe/Zurich"}`)
+	fails(t, a, "update_event", `{"id":"e2","start":"2026-11-05"}`)
 	// A local time is not taken as UTC: it needs its zone.
 	fails(t, a, "create_event", `{"subject":"x","start":"2026-11-05T14:00","end":"2026-11-05T15:00"}`)
 	fails(t, a, "update_event", `{"id":"e2","start":"2026-11-05T14:00"}`)

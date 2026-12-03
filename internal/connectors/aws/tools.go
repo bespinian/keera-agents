@@ -74,7 +74,8 @@ func (a *Adapter) toolSet() apitool.Set {
 				"end":{"type":"string","description":"Like start. Now unless given."}},
 				"required":["namespace","metric_name"]}`,
 			metrics),
-		tool(a, "logs_search", "Search a CloudWatch Logs log group's events, newest last.", false,
+		tool(a, "logs_search", "Search a CloudWatch Logs log group's events: the latest found, newest last. "+
+			"If more is true, the search stopped early and later events may be missing: give a later start.", false,
 			`{"type":"object","properties":{
 				"log_group":{"type":"string","description":"Such as /aws/lambda/checkout."},
 				"filter_pattern":{"type":"string","description":"CloudWatch Logs filter pattern, such as ERROR or \"timed out\". Every event unless given."},

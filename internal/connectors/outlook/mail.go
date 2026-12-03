@@ -68,7 +68,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"to":{"type":"array","items":{"type":"string"},"description":"Email addresses."},
 				"cc":{"type":"array","items":{"type":"string"}},
 				"subject":{"type":"string"},
-				"body":{"type":"string","description":"Plain text or simple Markdown."}}}`),
+				"body":{"type":"string","description":"Plain text."}}}`),
 			Write: true,
 			Run:   exchange.Run(a.sendMessage),
 		},

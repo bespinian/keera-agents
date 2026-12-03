@@ -72,11 +72,21 @@ func newFake(t *testing.T) *fake {
 			if q.Get("channel") != "C1" || q.Get("ts") != "111.222" || q.Get("latest") != "333.444" || q.Get("inclusive") != "false" {
 				t.Errorf("conversations.replies %s", r.URL.RawQuery)
 			}
+			// Two pages, each starting with the thread's first message, as
+			// Slack sends them.
+			if q.Get("cursor") == "" {
+				_, _ = w.Write([]byte(`{"ok":true,"messages":[
+					{"user":"U1","text":"before the bot answered","ts":"111.222"},
+					{"user":"UBOT","bot_id":"BBOT","text":"an earlier answer","ts":"111.300"}],
+					"response_metadata":{"next_cursor":"p2"}}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"ok":true,"messages":[
 				{"user":"U1","text":"before the bot answered","ts":"111.222"},
-				{"user":"UBOT","bot_id":"BBOT","text":"an earlier answer","ts":"111.300"},
+				{"user":"UBOT","bot_id":"BBOT","text":"a later answer","ts":"111.350"},
 				{"bot_id":"B9","username":"Alerts","text":"disk full on db-1 &amp; db-2","ts":"111.400"},
-				{"user":"U1","text":"<@U1> look at this","ts":"111.500","files":[{"name":"df.txt"}]}]}`))
+				{"user":"U1","text":"<@U1> look at this","ts":"111.500","files":[{"name":"df.txt"}]}],
+				"response_metadata":{"next_cursor":""}}`))
 		case "/files/F1/report.txt":
 			w.Header().Set("Content-Type", "text/plain")
 			_, _ = w.Write([]byte("hello"))
@@ -224,7 +234,10 @@ func TestReceiveFiles(t *testing.T) {
 		t.Fatalf("messages = %+v, %v", rc.Messages, err)
 	}
 	files := rc.Messages[0].Files
-	if len(files) != 1 || files[0].Name != "report.txt" || files[0].Size != 5 {
+	// A link to a file elsewhere is only named, with why, so the agent can
+	// say.
+	if len(files) != 2 || files[0].Name != "report.txt" || files[0].Size != 5 || files[0].Skipped != "" ||
+		files[1].Name != "Drive doc" || files[1].Ref != "" || !strings.Contains(files[1].Skipped, "Google Drive") {
 		t.Fatalf("files = %+v", files)
 	}
 	b, err := a.Fetch(context.Background(), conn, files[0], 1<<20)

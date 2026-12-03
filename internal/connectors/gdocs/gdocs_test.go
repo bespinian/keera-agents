@@ -42,11 +42,18 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 				_, _ = w.Write([]byte(`{"revisionId":"R0","body":{"content":[{"endIndex":1},{"endIndex":2}]}}`))
 				return
 			}
+			if r.URL.Query().Get("includeTabsContent") == "true" {
+				_, _ = w.Write([]byte(`{"revisionId":"R1","tabs":[
+					{"tabProperties":{"tabId":"t.0","title":"Plan"},"documentTab":{"body":{"content":[{"endIndex":1},{"endIndex":12}]}}},
+					{"tabProperties":{"tabId":"t.1","title":"Minutes"},"documentTab":{"body":{"content":[{"endIndex":1},{"endIndex":2}]}},
+					 "childTabs":[{"tabProperties":{"tabId":"t.2","title":"March"},"documentTab":{"body":{"content":[{"endIndex":1},{"endIndex":30}]}}}]}]}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"revisionId":"R1","body":{"content":[{"endIndex":1},{"endIndex":12}]}}`))
 			return
 		}
-		if r.URL.Query().Get("includeTabsContent") != "true" {
-			t.Error("tabs not asked for")
+		if q := r.URL.Query(); q.Get("includeTabsContent") != "true" || q.Get("suggestionsViewMode") != "PREVIEW_WITHOUT_SUGGESTIONS" {
+			t.Error("tabs, without suggestions, not asked for")
 		}
 		_, _ = w.Write([]byte(docJSON))
 	})
@@ -224,6 +231,27 @@ func TestWrites(t *testing.T) {
 	insert = (*updates)[3]["requests"].([]any)[0].(map[string]any)["insertText"].(map[string]any)
 	if insert["text"] != "First" || insert["location"].(map[string]any)["index"] != 1.0 {
 		t.Errorf("append to an empty document sent %v", insert)
+	}
+
+	// A tab, even one inside another, is found by its title.
+	if _, err := call(t, a, conn, "DOC", "append", `{"tab":"march","text":"# Done"}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range (*updates)[4]["requests"].([]any) {
+		for _, op := range r.(map[string]any) {
+			for _, k := range []string{"location", "range"} {
+				if at, ok := op.(map[string]any)[k].(map[string]any); ok && at["tabId"] != "t.2" {
+					t.Errorf("a request outside the tab: %v", r)
+				}
+			}
+		}
+	}
+	insert = (*updates)[4]["requests"].([]any)[0].(map[string]any)["insertText"].(map[string]any)
+	if insert["location"].(map[string]any)["index"] != 29.0 {
+		t.Errorf("append to a tab sent %v", insert)
+	}
+	if _, err := call(t, a, conn, "DOC", "append", `{"tab":"Nope","text":"x"}`); err == nil || !strings.Contains(err.Error(), "no tab") {
+		t.Errorf("a missing tab: %v", err)
 	}
 }
 

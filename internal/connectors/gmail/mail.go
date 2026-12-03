@@ -112,10 +112,11 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name: "change_labels",
-			Description: "Add labels to a message or remove them. Archive it by removing INBOX, mark it read by removing UNREAD, " +
-				"star it by adding STARRED.",
+			Description: "Add labels to a message's conversation, as Gmail shows it, or remove them. " +
+				"Archive it by removing INBOX, mark it read by removing UNREAD, star it by adding STARRED.",
 			Parameters: apitool.Schema(`{"type":"object","required":["id"],"properties":{
 				"id":{"type":"string","description":"The message's id."},
+				"message_only":{"type":"boolean","description":"Change only this message, not its conversation."},
 				"add":{"type":"array","items":{"type":"string"},"description":"Label names or ids."},
 				"remove":{"type":"array","items":{"type":"string"},"description":"Label names or ids."}}}`),
 			Write: true,
@@ -237,13 +238,14 @@ func text(p part) string {
 	return htmlText(rich)
 }
 
-// decode reads Gmail's URL-safe base64, with or without padding.
+// decode reads Gmail's URL-safe base64, with or without padding. Gmail
+// gives a part's bytes in the charset it was sent in.
 func decode(data string) string {
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(data, "="))
 	if err != nil {
 		return ""
 	}
-	return string(b)
+	return mailtext.Text(b)
 }
 
 func (a *Adapter) readAttachment(ctx context.Context, s workspace.Settings, in struct {
@@ -638,9 +640,10 @@ func (a *Adapter) draft(ctx context.Context, s workspace.Settings, in newMessage
 }
 
 func (a *Adapter) changeLabels(ctx context.Context, s workspace.Settings, in struct {
-	ID     string   `json:"id"`
-	Add    []string `json:"add"`
-	Remove []string `json:"remove"`
+	ID          string   `json:"id"`
+	MessageOnly bool     `json:"message_only"`
+	Add         []string `json:"add"`
+	Remove      []string `json:"remove"`
 },
 ) (any, error) {
 	mid, err := id("message", in.ID)
@@ -674,10 +677,29 @@ func (a *Adapter) changeLabels(ctx context.Context, s workspace.Settings, in str
 	if err != nil {
 		return nil, err
 	}
-	var m message
 	req := map[string][]string{"addLabelIds": add, "removeLabelIds": remove}
-	if err := a.call(ctx, s, http.MethodPost, "/messages/"+mid+"/modify", nil, req, &m); err != nil {
+	if in.MessageOnly {
+		var m message
+		if err := a.call(ctx, s, http.MethodPost, "/messages/"+mid+"/modify", nil, req, &m); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": m.ID, "labels": m.LabelIDs}, nil
+	}
+	// Gmail shows conversations: a message archived alone keeps its
+	// conversation in the inbox.
+	m, err := a.get(ctx, s, mid, "minimal")
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": m.ID, "labels": m.LabelIDs}, nil
+	tid, err := id("thread", m.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	var t struct {
+		ID string `json:"id"`
+	}
+	if err := a.call(ctx, s, http.MethodPost, "/threads/"+tid+"/modify", nil, req, &t); err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": mid, "thread_id": t.ID, "added": add, "removed": remove}, nil
 }

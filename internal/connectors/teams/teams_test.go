@@ -237,6 +237,20 @@ func TestReceiveFiles(t *testing.T) {
 			t.Errorf("fetched %s", ref)
 		}
 	}
+
+	// A file shared in a channel is only named, with why, and a message
+	// with only that still reaches the agent.
+	msg := channelMessage("<at>Keera</at>", true)
+	msg["attachments"] = []any{map[string]any{"contentType": "reference", "name": "plan.xlsx", "contentUrl": "https://acme.sharepoint.com/plan.xlsx"}}
+	r, body = f.request(f.token(t, nil), msg)
+	rc, err = a.Receive(context.Background(), conn, r, body)
+	if err != nil || len(rc.Messages) != 1 {
+		t.Fatalf("%+v, %v", rc, err)
+	}
+	if files := rc.Messages[0].Files; len(files) != 1 || files[0].Name != "plan.xlsx" || files[0].Ref != "" ||
+		!strings.Contains(files[0].Skipped, "one-to-one") {
+		t.Fatalf("channel files = %+v", files)
+	}
 }
 
 func TestReceiveChannel(t *testing.T) {

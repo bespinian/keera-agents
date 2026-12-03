@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 )
@@ -312,5 +313,28 @@ func TestPerUser(t *testing.T) {
 	user.Token = ""
 	if _, err := a.Target(ctx, user, sub); err == nil {
 		t.Error("a call for nobody passed")
+	}
+}
+
+// Cut costs keep the most expensive rows, or by day the latest whole days.
+func TestTrimCosts(t *testing.T) {
+	// 40 days of 3 rows: 120, so the cut falls inside a day.
+	var rows []CostRow
+	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	for d := range 40 {
+		for _, cost := range []float64{3, 2, 1} {
+			rows = append(rows, CostRow{Date: start.AddDate(0, 0, d).Format(time.DateOnly), Cost: cost})
+		}
+	}
+	kept, more := trimCosts(rows, true)
+	if len(kept) != 99 || more != 21 || kept[0].Date != "2026-09-08" || kept[0].Cost != 3 || kept[98].Date != "2026-10-10" {
+		t.Errorf("daily: %d kept from %s to %s, %d more", len(kept), kept[0].Date, kept[len(kept)-1].Date, more)
+	}
+	kept, more = trimCosts(rows, false)
+	if len(kept) != 100 || more != 20 || kept[0].Date != "2026-09-01" {
+		t.Errorf("total: %d kept, %d more", len(kept), more)
+	}
+	if kept, more := trimCosts(rows[:9], true); len(kept) != 9 || more != 0 {
+		t.Errorf("short: %d kept, %d more", len(kept), more)
 	}
 }

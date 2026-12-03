@@ -26,3 +26,13 @@ func TestAddresses(t *testing.T) {
 		t.Error("too many addresses passed")
 	}
 }
+
+// Mail that is not UTF-8 reads as Windows-1252, not as �.
+func TestText(t *testing.T) {
+	if got := Text([]byte("Grüsse – Ada")); got != "Grüsse – Ada" {
+		t.Errorf("UTF-8 = %q", got)
+	}
+	if got := Text([]byte("Gr\xfcsse \x96 Fr. 1'250.\x96 \x80")); got != "Grüsse – Fr. 1'250.– €" {
+		t.Errorf("Windows-1252 = %q", got)
+	}
+}

@@ -215,6 +215,9 @@ type Attachment struct {
 	// Ref is what the adapter fetches the file by, such as its download
 	// address. It comes from the verified webhook, never from a model.
 	Ref string
+	// Skipped says why a file cannot be fetched, such as one shared from
+	// Google Drive. The agent is told, so it can tell the person.
+	Skipped string
 }
 
 // ChatFiles is a chat service whose messages can carry files.
@@ -380,6 +383,11 @@ type Comment struct {
 	Author string    `json:"author,omitempty"`
 	Body   string    `json:"body"`
 	At     time.Time `json:"at"`
+	// Path and Line place a comment on a change's code.
+	Path string `json:"path,omitempty"`
+	Line int    `json:"line,omitempty"`
+	// Review is a review's verdict, such as "changes requested".
+	Review string `json:"review,omitempty"`
 }
 
 // Change asks for a pull request on GitHub, a merge request on GitLab.

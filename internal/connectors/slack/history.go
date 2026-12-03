@@ -69,6 +69,7 @@ func (a *Adapter) identity(ctx context.Context, connID, token string) (identity,
 }
 
 type reply struct {
+	TS         string `json:"ts"`
 	User       string `json:"user"`
 	BotID      string `json:"bot_id"`
 	Username   string `json:"username"`
@@ -79,9 +80,13 @@ type reply struct {
 	} `json:"bot_profile"`
 }
 
-// maxReplies is how many of a thread's messages are read, from its start.
-// The prompt keeps the latest of them.
-const maxReplies = 200
+// maxReplies is how many of a thread's latest messages are kept. Slack
+// lists a thread from its start, so a long one is read page by page, up to
+// maxPages.
+const (
+	maxReplies = 200
+	maxPages   = 10
+)
 
 // maxNames bounds the people looked up by name for one thread; the rest
 // keep their user ids.
@@ -103,20 +108,45 @@ func (a *Adapter) Thread(ctx context.Context, conn connectors.Connection, in con
 	if err != nil {
 		return nil, err
 	}
-	var r struct {
-		Messages []reply `json:"messages"`
+	var msgs []reply
+	seen := map[string]bool{}
+	cursor := ""
+	for range maxPages {
+		var r struct {
+			Messages []reply `json:"messages"`
+			Meta     struct {
+				NextCursor string `json:"next_cursor"`
+			} `json:"response_metadata"`
+		}
+		q := url.Values{
+			"channel": {channel}, "ts": {in.Target.Thread}, "latest": {ts},
+			"inclusive": {"false"}, "limit": {fmt.Sprint(maxReplies)},
+		}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		if err := a.call(ctx, token, "conversations.replies", q, nil, &r); err != nil {
+			return nil, err
+		}
+		// Each page may start with the thread's first message again.
+		for _, m := range r.Messages {
+			if !seen[m.TS] {
+				seen[m.TS] = true
+				msgs = append(msgs, m)
+			}
+		}
+		if len(msgs) > maxReplies {
+			msgs = msgs[len(msgs)-maxReplies:]
+		}
+		if cursor = r.Meta.NextCursor; cursor == "" {
+			break
+		}
 	}
-	q := url.Values{
-		"channel": {channel}, "ts": {in.Target.Thread}, "latest": {ts},
-		"inclusive": {"false"}, "limit": {fmt.Sprint(maxReplies)},
-	}
-	if err := a.call(ctx, token, "conversations.replies", q, nil, &r); err != nil {
-		return nil, err
-	}
-	msgs := r.Messages
-	for i, m := range msgs {
-		if m.User == me.user || (me.bot != "" && m.BotID == me.bot) {
-			msgs = r.Messages[i+1:]
+	// What came before the bot's last post is in its history already.
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if m := msgs[i]; m.User == me.user || (me.bot != "" && m.BotID == me.bot) {
+			msgs = msgs[i+1:]
+			break
 		}
 	}
 	names := map[string]string{}

@@ -99,7 +99,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"start":{"type":"string","description":"A date, such as 2026-11-01. Default the first of this month."},
 				"end":{"type":"string","description":"A date, included. Default today."},
 				"group_by":{"type":"string","enum":["resource_group","service"]},
-				"daily":{"type":"boolean","description":"A row per day, not one for the whole range."}}}`),
+				"daily":{"type":"boolean","description":"A row per day, not one for the whole range. At most 100 rows: the latest days."}}}`),
 			Run: run(a.costs),
 		},
 		vmTool("vm_start", "Start a virtual machine.", "start", a),
@@ -511,7 +511,8 @@ type Costs struct {
 	Currency string    `json:"currency,omitempty"`
 	Total    float64   `json:"total"`
 	Rows     []CostRow `json:"rows,omitempty"`
-	// More is how many rows were left out, the cheapest.
+	// More is how many rows were left out: the cheapest, or by day the
+	// oldest days.
 	More int `json:"more,omitempty"`
 	// Partial says Cost Management had more rows than were read, so the
 	// total is too low.
@@ -645,11 +646,28 @@ func (a *Adapter) costs(ctx context.Context, app microsoft.App, sub string, in s
 	slices.SortStableFunc(out.Rows, func(a, b CostRow) int {
 		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(b.Cost, a.Cost))
 	})
-	if len(out.Rows) > 100 {
-		out.More = len(out.Rows) - 100
-		out.Rows = out.Rows[:100]
-	}
+	out.Rows, out.More = trimCosts(out.Rows, in.Daily)
 	return out, nil
+}
+
+// maxCostRows bounds the rows costs returns.
+const maxCostRows = 100
+
+// trimCosts keeps at most maxCostRows of rows sorted by date, then cost,
+// and says how many it left out. By day, the latest days matter most, and
+// a day is kept whole or not at all; otherwise the cheapest go.
+func trimCosts(rows []CostRow, daily bool) ([]CostRow, int) {
+	if len(rows) <= maxCostRows {
+		return rows, 0
+	}
+	if !daily {
+		return rows[:maxCostRows], len(rows) - maxCostRows
+	}
+	cut := len(rows) - maxCostRows
+	for cut < len(rows) && rows[cut].Date == rows[cut-1].Date {
+		cut++
+	}
+	return rows[cut:], cut
 }
 
 func cell(row []any, i int) any {

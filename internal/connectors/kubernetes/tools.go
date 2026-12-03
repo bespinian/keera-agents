@@ -22,8 +22,10 @@ const (
 	// maxObject bounds what get returns, so a huge object does not fill the
 	// model's context.
 	maxObject = 64 << 10
-	// maxLogBytes bounds what logs returns.
-	maxLogBytes = 256 << 10
+	// maxLogBytes bounds what logs returns: the latest lines, as they say
+	// what just went wrong. maxLogFetch bounds what it reads to find them.
+	maxLogBytes = 60 << 10
+	maxLogFetch = 4 << 20
 	// lastApplied is kubectl's copy of the last manifest applied. It can be
 	// large, and for a Secret it holds the values.
 	lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
@@ -246,8 +248,7 @@ func (a *Adapter) logs(ctx context.Context, c cluster, ns string, args struct {
 		return nil, err
 	}
 	q := url.Values{
-		"tailLines":  {strconv.Itoa(apitool.Limit(args.TailLines, 200, 5000))},
-		"limitBytes": {strconv.Itoa(maxLogBytes)},
+		"tailLines": {strconv.Itoa(apitool.Limit(args.TailLines, 200, 5000))},
 	}
 	if args.Container != "" {
 		if err := checkName("container", args.Container); err != nil {
@@ -261,14 +262,33 @@ func (a *Adapter) logs(ctx context.Context, c cluster, ns string, args struct {
 	if args.Previous {
 		q.Set("previous", "true")
 	}
-	b, err := a.do(ctx, c, http.MethodGet, web.WithQuery("/api/v1/namespaces/"+ns+"/pods/"+url.PathEscape(args.Pod)+"/log", q), "", nil, maxLogBytes+4096)
+	// limitBytes would keep the start of the tail, so the whole tail is
+	// read and its end kept.
+	b, err := a.do(ctx, c, http.MethodGet, web.WithQuery("/api/v1/namespaces/"+ns+"/pods/"+url.PathEscape(args.Pod)+"/log", q), "", nil, maxLogFetch)
+	if errors.Is(err, web.ErrTooLarge) {
+		return nil, errors.New("the log lines are too long to read; ask for fewer tail_lines")
+	}
 	if err != nil {
 		return nil, err
 	}
 	if len(b) == 0 {
 		return "(no log lines)", nil
 	}
-	return strings.ToValidUTF8(string(b), "�"), nil
+	return latestLines(strings.ToValidUTF8(string(b), "�"), maxLogBytes), nil
+}
+
+// latestLines keeps the end of logs, whole lines of at most limit bytes,
+// and says how many earlier lines it left out.
+func latestLines(logs string, limit int) string {
+	if len(logs) <= limit {
+		return logs
+	}
+	kept := logs[len(logs)-limit:]
+	if i := strings.IndexByte(kept, '\n'); i >= 0 {
+		kept = kept[i+1:]
+	}
+	left := strings.Count(logs[:len(logs)-len(kept)], "\n")
+	return fmt.Sprintf("[%d earlier lines left out; the latest follow]\n", left) + kept
 }
 
 type event struct {

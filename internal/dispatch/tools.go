@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -89,12 +91,13 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 					"required":["folder","file_id"]}`),
 			},
 			protocol.ToolSpec{
-				Name:        "files_write",
-				Description: "Create or replace a file in a folder you have access to.",
+				Name: "files_write",
+				Description: "Create or replace a text file, such as CSV, Markdown or HTML, in a folder you have access to. " +
+					"It cannot write PDF, Word, Excel, PowerPoint or image files.",
 				Parameters: schema(`{"type":"object","properties":{
 					"folder":{"type":"string"},"subfolder_id":{"type":"string"},
 					"name":{"type":"string"},"content":{"type":"string"},
-					"mime_type":{"type":"string","description":"Defaults to text/plain."}},
+					"mime_type":{"type":"string","description":"A text type, such as text/csv. Defaults to text/plain."}},
 					"required":["folder","name","content"]}`),
 			},
 		)
@@ -1054,6 +1057,32 @@ func (d *Dispatcher) readFile(ctx context.Context, a store.Agent, t store.Task, 
 	return adapter.Read(ctx, conn, in.FileID, limit)
 }
 
+// binaryExtensions are files that text written under their name would
+// break.
+var binaryExtensions = []string{
+	".pdf", ".doc", ".docx", ".xls", ".xlsx", ".pptx", ".ppt", ".odt", ".ods", ".odp",
+	".zip", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+}
+
+// textFile reports whether a file of this name and type holds text.
+func textFile(name, mimeType string) bool {
+	if slices.Contains(binaryExtensions, strings.ToLower(filepath.Ext(name))) {
+		return false
+	}
+	t, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return false
+	}
+	switch {
+	case strings.HasPrefix(t, "text/"), strings.HasSuffix(t, "+json"), strings.HasSuffix(t, "+xml"):
+		return true
+	}
+	return slices.Contains([]string{
+		"application/json", "application/xml", "application/yaml", "application/x-yaml",
+		"application/javascript", "application/sql", "application/x-ndjson",
+	}, t)
+}
+
 func (d *Dispatcher) toolFilesWrite(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
 	if in.Name == "" || strings.ContainsAny(in.Name, "/\\") {
 		return nil, errors.New("give the file a name without slashes")
@@ -1069,8 +1098,12 @@ func (d *Dispatcher) toolFilesWrite(ctx context.Context, a store.Agent, t store.
 	if err != nil {
 		return nil, err
 	}
-	mime := cmp.Or(in.MimeType, "text/plain")
-	f, err := adapter.Write(ctx, conn, folder, in.Name, mime, []byte(in.Content))
+	mimeType := cmp.Or(in.MimeType, "text/plain")
+	if !textFile(in.Name, mimeType) {
+		return nil, fmt.Errorf("%s would be a broken file: files_write writes text only, "+
+			"such as CSV, Markdown or HTML, with a name and type that say so", in.Name)
+	}
+	f, err := adapter.Write(ctx, conn, folder, in.Name, mimeType, []byte(in.Content))
 	if err != nil {
 		return nil, err
 	}

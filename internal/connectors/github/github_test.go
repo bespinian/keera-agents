@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 )
@@ -46,7 +48,12 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 	mux.HandleFunc("GET /api/repos/acme/web/issues/2", reply(`{"number":2,"title":"Fix login","body":"It fails.","state":"open"}`))
 	mux.HandleFunc("GET /api/repos/acme/web/issues/2/comments", reply(`[{"body":"Me too","user":{"login":"bob"}}]`))
 	mux.HandleFunc("GET /api/repos/acme/web/pulls/3", reply(`{"number":3,"title":"PR","state":"open","head":{"ref":"keera/fix"}}`))
-	mux.HandleFunc("GET /api/repos/acme/web/issues/3/comments", reply(`[]`))
+	mux.HandleFunc("GET /api/repos/acme/web/issues/3/comments", reply(`[{"body":"Thanks","user":{"login":"ada"},"created_at":"2026-11-03T10:00:00Z"}]`))
+	mux.HandleFunc("GET /api/repos/acme/web/pulls/3/comments", reply(`[{"body":"Rename this","user":{"login":"bob"},
+		"created_at":"2026-11-02T10:00:00Z","path":"login.go","line":null,"original_line":12}]`))
+	mux.HandleFunc("GET /api/repos/acme/web/pulls/3/reviews", reply(`[
+		{"body":"","user":{"login":"bob"},"state":"COMMENTED","submitted_at":"2026-11-02T10:00:00Z"},
+		{"body":"Almost","user":{"login":"bob"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-02T10:01:00Z"}]`))
 	mux.HandleFunc("POST /api/repos/acme/web/issues/2/comments", reply(`{}`))
 	mux.HandleFunc("POST /api/repos/acme/web/pulls", reply(
 		`{"number":4,"title":"Fix login","state":"open","html_url":"https://github.com/acme/web/pull/4","head":{"ref":"keera/fix-login"}}`))
@@ -128,6 +135,16 @@ func TestIssues(t *testing.T) {
 	pr, err := a.Issue(ctx, conn("tok"), "acme/web", 3, true)
 	if err != nil || !pr.Change || pr.Branch != "keera/fix" {
 		t.Fatalf("pull request = %+v, %v", pr, err)
+	}
+	// A pull request's reviews and comments on its code come with it, in
+	// order; a review that only holds code comments adds nothing.
+	want := []connectors.Comment{
+		{Author: "bob", Body: "Rename this", At: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), Path: "login.go", Line: 12},
+		{Author: "bob", Body: "Almost", At: time.Date(2026, 11, 2, 10, 1, 0, 0, time.UTC), Review: "changes requested"},
+		{Author: "ada", Body: "Thanks", At: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)},
+	}
+	if !slices.Equal(pr.Comments, want) {
+		t.Fatalf("pull request comments = %+v", pr.Comments)
 	}
 	if err := a.Comment(ctx, conn("tok"), "acme/web", 2, false, "Fixed"); err != nil {
 		t.Fatal(err)

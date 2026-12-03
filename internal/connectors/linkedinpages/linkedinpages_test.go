@@ -210,7 +210,7 @@ func TestCreatePost(t *testing.T) {
 		t.Fatalf("create = %v, %v", out, err)
 	}
 	sent := f.sent["POST /rest/posts"]
-	if sent["author"] != "urn:li:organization:42" || sent["commentary"] != `Hello \(world\) \#news` || sent["visibility"] != "PUBLIC" {
+	if sent["author"] != "urn:li:organization:42" || sent["commentary"] != `Hello \(world\) {hashtag|\#|news}` || sent["visibility"] != "PUBLIC" {
 		t.Fatalf("sent %v", sent)
 	}
 	if src := sent["content"].(map[string]any)["article"].(map[string]any)["source"]; src != "https://acme.example/b" {

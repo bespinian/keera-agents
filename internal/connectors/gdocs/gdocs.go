@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
@@ -59,9 +60,10 @@ func New(opts connectors.Options) *Adapter {
 		},
 		{
 			Name:        "append",
-			Description: "Add text at the end of a Google Doc, as new paragraphs.",
+			Description: "Add text at the end of a Google Doc, as new paragraphs: of its first tab, or of the tab named.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"document_id":{"type":"string","description":"The document's id or link. Optional when the connector is bound to one document."},
+				"tab":{"type":"string","description":"The tab's title, as read shows it. The first tab unless given."},
 				"text":{"type":"string","description":"` + markdown + `"}},
 				"required":["text"]}`),
 			Write: true,
@@ -130,8 +132,10 @@ func (a *Adapter) read(ctx context.Context, conn connectors.Connection, target s
 	if err != nil {
 		return nil, err
 	}
+	// Without suggestions, the text is what the document says now; with
+	// them, a suggested change reads as both the old and the new words.
 	var d document
-	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?includeTabsContent=true", nil, &d); err != nil {
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS", nil, &d); err != nil {
 		return nil, fmt.Errorf("reading the document: %w", err)
 	}
 	full := d.text()
@@ -145,6 +149,7 @@ func docURL(id string) string {
 
 func (a *Adapter) append(ctx context.Context, conn connectors.Connection, target string, in struct {
 	DocumentID string `json:"document_id"`
+	Tab        string `json:"tab"`
 	Text       string `json:"text"`
 },
 ) (any, error) {
@@ -157,23 +162,36 @@ func (a *Adapter) append(ctx context.Context, conn connectors.Connection, target
 	}
 	var d struct {
 		RevisionID string `json:"revisionId"`
-		Body       struct {
-			Content []struct {
-				EndIndex int `json:"endIndex"`
-			} `json:"content"`
-		} `json:"body"`
+		Body       body   `json:"body"`
+		Tabs       []tab  `json:"tabs"`
 	}
-	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?fields=revisionId,body.content.endIndex", nil, &d); err != nil {
+	fields := "revisionId,body.content.endIndex"
+	if in.Tab != "" {
+		fields = "revisionId,tabs"
+	}
+	if err := a.Do(ctx, s, http.MethodGet, a.API+"/"+id+"?includeTabsContent="+strconv.FormatBool(in.Tab != "")+"&fields="+fields, nil, &d); err != nil {
 		return nil, fmt.Errorf("reading the document: %w", err)
+	}
+	content, tabID := d.Body.Content, ""
+	if in.Tab != "" {
+		t, ok := findTab(d.Tabs, in.Tab)
+		if !ok {
+			return nil, fmt.Errorf("the document has no tab %q; read shows its tabs", web.Short(in.Tab, 80))
+		}
+		content, tabID = t.DocumentTab.Body.Content, t.TabProperties.TabID
 	}
 	// The body ends in its last paragraph's newline. Text goes before it,
 	// after a newline that starts a paragraph of its own, unless the body
 	// is that one empty paragraph.
 	end, lead := 1, ""
-	if n := len(d.Body.Content); n > 0 && d.Body.Content[n-1].EndIndex > 2 {
-		end, lead = d.Body.Content[n-1].EndIndex-1, "\n"
+	if n := len(content); n > 0 && content[n-1].EndIndex > 2 {
+		end, lead = content[n-1].EndIndex-1, "\n"
 	}
-	if err := a.write(ctx, s, id, d.RevisionID, requests(end, lead, parse(strings.TrimRight(in.Text, "\n")))); err != nil {
+	reqs := requests(end, lead, parse(strings.TrimRight(in.Text, "\n")))
+	if tabID != "" {
+		reqs = inTab(reqs, tabID)
+	}
+	if err := a.write(ctx, s, id, d.RevisionID, reqs); err != nil {
 		return nil, fmt.Errorf("adding the text: %w", err)
 	}
 	return map[string]any{"id": id, "url": docURL(id), "appended": true}, nil

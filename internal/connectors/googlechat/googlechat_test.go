@@ -171,7 +171,8 @@ func TestReceiveFiles(t *testing.T) {
 		t.Fatalf("%+v, %v", rc, err)
 	}
 	files := rc.Messages[0].Files
-	if len(files) != 1 || files[0].Name != "receipt.txt" || files[0].MimeType != "text/plain" {
+	if len(files) != 2 || files[0].Name != "receipt.txt" || files[0].MimeType != "text/plain" ||
+		files[1].Name != "Plan" || files[1].Ref != "" || !strings.Contains(files[1].Skipped, "Google Drive") {
 		t.Fatalf("files = %+v", files)
 	}
 	if b, err := a.Fetch(context.Background(), f.conn("123456"), files[0], 1<<20); err != nil || string(b) != "receipt" {

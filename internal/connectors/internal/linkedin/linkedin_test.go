@@ -177,8 +177,11 @@ func TestPostOf(t *testing.T) {
 }
 
 func TestText(t *testing.T) {
-	if got := Little(`Hello (world) #news @me \o/ a_b`); got != `Hello \(world\) \#news \@me \\o/ a\_b` {
+	if got := Little(`Hello (world) #news @me \o/ a_b C# #a_b #`); got != `Hello \(world\) {hashtag|\#|news} \@me \\o/ a\_b C\# {hashtag|\#|a\_b} \#` {
 		t.Fatalf("Little = %s", got)
+	}
+	if got := Plain(`Join us \(today\) {hashtag|\#|a\_b} @[Acme](urn:li:organization:1)`); got != "Join us (today) #a_b @Acme" {
+		t.Fatalf("Plain = %s", got)
 	}
 	if _, err := Text("  ", 10); err == nil {
 		t.Fatal("empty text passed")

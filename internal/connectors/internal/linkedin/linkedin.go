@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/oauth"
@@ -266,16 +267,52 @@ const little = `\|{}@[]()<>#*_~`
 
 // Little escapes text for the versioned API's posts, so it shows as
 // written. Unescaped, LinkedIn cuts the post off at the first such
-// character it cannot read.
+// character it cannot read. A #hashtag becomes LinkedIn's hashtag template,
+// as an escaped # is only text.
 func Little(s string) string {
 	var b strings.Builder
-	for _, r := range s {
-		if strings.ContainsRune(little, r) {
-			b.WriteByte('\\')
+	escape := func(s string) {
+		for _, r := range s {
+			if strings.ContainsRune(little, r) {
+				b.WriteByte('\\')
+			}
+			b.WriteRune(r)
 		}
-		b.WriteRune(r)
+	}
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		if rs[i] == '#' && (i == 0 || !tagRune(rs[i-1])) {
+			j := i + 1
+			for j < len(rs) && tagRune(rs[j]) {
+				j++
+			}
+			if j > i+1 {
+				b.WriteString(`{hashtag|\#|`)
+				escape(string(rs[i+1 : j]))
+				b.WriteString("}")
+				i = j - 1
+				continue
+			}
+		}
+		escape(string(rs[i]))
 	}
 	return b.String()
+}
+
+// tagRune is a letter, digit or underscore, which a hashtag is made of.
+func tagRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+var (
+	hashtagTemplate = regexp.MustCompile(`\{hashtag\|\\?#\|([^}]*)\}`)
+	mentionTemplate = regexp.MustCompile(`@\[([^\]]*)\]\([^)]*\)`)
+	escaped         = regexp.MustCompile(`\\(.)`)
+)
+
+// Plain reads a post's text in little text format as people see it.
+func Plain(s string) string {
+	s = hashtagTemplate.ReplaceAllString(s, "#$1")
+	s = mentionTemplate.ReplaceAllString(s, "@$1")
+	return escaped.ReplaceAllString(s, "$1")
 }
 
 // Link is an article a post shares.

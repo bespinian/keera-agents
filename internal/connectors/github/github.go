@@ -15,6 +15,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,9 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
@@ -260,17 +263,19 @@ func (a *Adapter) Remote(_ context.Context, conn connectors.Connection, path str
 }
 
 type issue struct {
-	Number      int       `json:"number"`
-	Title       string    `json:"title"`
-	Body        string    `json:"body"`
-	State       string    `json:"state"`
-	HTMLURL     string    `json:"html_url"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	User        user      `json:"user"`
-	Labels      []label   `json:"labels"`
-	Comments    int       `json:"comments"`
-	PullRequest *struct{} `json:"pull_request"`
-	Head        *struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	State     string    `json:"state"`
+	HTMLURL   string    `json:"html_url"`
+	UpdatedAt time.Time `json:"updated_at"`
+	User      user      `json:"user"`
+	Labels    []label   `json:"labels"`
+	Comments  int       `json:"comments"`
+	// ReviewComments are a pull request's comments on its code.
+	ReviewComments int       `json:"review_comments"`
+	PullRequest    *struct{} `json:"pull_request"`
+	Head           *struct {
 		Ref string `json:"ref"`
 	} `json:"head"`
 }
@@ -344,30 +349,77 @@ func (a *Adapter) Issue(ctx context.Context, conn connectors.Connection, path st
 		return connectors.Issue{}, err
 	}
 	out := i.view(change)
-	// Issues and pull requests share their comments.
-	var comments []struct {
-		Body      string    `json:"body"`
-		User      user      `json:"user"`
-		CreatedAt time.Time `json:"created_at"`
+	// Issues and pull requests share their comments. A pull request also
+	// has reviews, and comments on its code, which are what a reviewer
+	// asks to change.
+	comments, err := a.latest(ctx, s, "/repos/"+path+"/issues/"+n+"/comments", i.Comments)
+	if err != nil {
+		return connectors.Issue{}, err
 	}
-	// GitHub lists them oldest first, and has no other order, so the
-	// newest are on the last pages.
-	last := max(1, (i.Comments+maxComments-1)/maxComments)
+	if change {
+		code, err := a.latest(ctx, s, "/repos/"+path+"/pulls/"+n+"/comments", i.ReviewComments)
+		if err != nil {
+			return connectors.Issue{}, err
+		}
+		reviews, err := a.reviews(ctx, s, path, n)
+		if err != nil {
+			return connectors.Issue{}, err
+		}
+		comments = append(append(comments, code...), reviews...)
+		slices.SortStableFunc(comments, func(x, y connectors.Comment) int { return x.At.Compare(y.At) })
+	}
+	out.Comments = comments[max(0, len(comments)-maxComments):]
+	return out, nil
+}
+
+// latest reads the newest of a list of count comments. GitHub lists them
+// oldest first, and has no other order, so they are on the last pages.
+func (a *Adapter) latest(ctx context.Context, s settings, endpoint string, count int) ([]connectors.Comment, error) {
+	var out []connectors.Comment
+	last := max(1, (count+maxComments-1)/maxComments)
 	for page := max(1, last-1); page <= last; page++ {
-		var more []struct {
+		var list []struct {
 			Body      string    `json:"body"`
 			User      user      `json:"user"`
 			CreatedAt time.Time `json:"created_at"`
+			Path      string    `json:"path"`
+			Line      int       `json:"line"`
+			Original  int       `json:"original_line"`
 		}
 		q := url.Values{"per_page": {strconv.Itoa(maxComments)}, "page": {strconv.Itoa(page)}}
-		if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/repos/"+path+"/issues/"+n+"/comments", q), nil, &more); err != nil {
-			return connectors.Issue{}, err
+		if err := a.call(ctx, s, http.MethodGet, web.WithQuery(endpoint, q), nil, &list); err != nil {
+			return nil, err
 		}
-		comments = append(comments, more...)
+		for _, c := range list {
+			// A comment on code that changed since keeps the line it was on.
+			out = append(out, connectors.Comment{
+				Author: c.User.Login, Body: c.Body, At: c.CreatedAt, Path: c.Path, Line: cmp.Or(c.Line, c.Original),
+			})
+		}
 	}
-	comments = comments[max(0, len(comments)-maxComments):]
-	for _, c := range comments {
-		out.Comments = append(out.Comments, connectors.Comment{Author: c.User.Login, Body: c.Body, At: c.CreatedAt})
+	return out[max(0, len(out)-maxComments):], nil
+}
+
+// reviews are a pull request's reviews with a verdict or words of their
+// own; a review that only holds comments on code adds nothing to them.
+func (a *Adapter) reviews(ctx context.Context, s settings, path, n string) ([]connectors.Comment, error) {
+	var list []struct {
+		Body        string    `json:"body"`
+		User        user      `json:"user"`
+		State       string    `json:"state"`
+		SubmittedAt time.Time `json:"submitted_at"`
+	}
+	q := url.Values{"per_page": {strconv.Itoa(maxComments)}}
+	if err := a.call(ctx, s, http.MethodGet, web.WithQuery("/repos/"+path+"/pulls/"+n+"/reviews", q), nil, &list); err != nil {
+		return nil, err
+	}
+	var out []connectors.Comment
+	for _, r := range list {
+		verdict := strings.ToLower(strings.ReplaceAll(r.State, "_", " "))
+		if r.Body == "" && (verdict == "commented" || verdict == "pending") {
+			continue
+		}
+		out = append(out, connectors.Comment{Author: r.User.Login, Body: r.Body, At: r.SubmittedAt, Review: verdict})
 	}
 	return out, nil
 }

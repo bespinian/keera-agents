@@ -353,7 +353,7 @@ func millis(ms int64) time.Time {
 
 func (p post) view() Post {
 	out := Post{
-		ID: p.ID, Text: p.Commentary, State: p.State,
+		ID: p.ID, Text: li.Plain(p.Commentary), State: p.State,
 		Published: millis(p.Published), Modified: millis(p.Modified), WebURL: li.PostURL(p.ID),
 	}
 	if p.Content.Article != nil {

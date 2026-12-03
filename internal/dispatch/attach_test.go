@@ -58,6 +58,7 @@ func TestAttach(t *testing.T) {
 		{Name: "huge.pdf", Size: connectors.MaxReadBytes + 1, Ref: "notes"},
 		{Name: "lost.txt", Ref: "nowhere"},
 		{Name: "log.txt", Ref: "long"},
+		{Name: "plan.xlsx", Skipped: "it is in SharePoint"},
 	}
 	got, notes := attach(context.Background(), chat, connectors.Connection{}, files)
 	if len(got.Images) != 1 || !strings.HasPrefix(got.Images[0], "data:image/png;base64,") {
@@ -73,12 +74,13 @@ func TestAttach(t *testing.T) {
 	for _, want := range []string{
 		"data.bin was left out: data.bin (of an unknown type) is not text", "call.mp3 was left out: it is audio",
 		"huge.pdf was left out: it is larger than", "lost.txt could not be fetched: gone",
+		"plan.xlsx was left out: it is in SharePoint.",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("notes lack %q:\n%s", want, all)
 		}
 	}
-	if len(notes) != 4 {
+	if len(notes) != 5 {
 		t.Errorf("%d notes:\n%s", len(notes), all)
 	}
 

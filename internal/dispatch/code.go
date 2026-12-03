@@ -30,6 +30,9 @@ func codeTools(bindings []store.Binding) []protocol.ToolSpec {
 		return nil
 	}
 	kind := `"kind":{"type":"string","enum":["issue","change"],"description":"issue, or change for a pull or merge request. Defaults to issue."}`
+	// One item needs its kind said: GitLab numbers issues and merge requests
+	// apart, so issue 12 and merge request 12 are different things.
+	itemKind := `"kind":{"type":"string","enum":["issue","change"],"description":"issue, or change for a pull or merge request."}`
 	return []protocol.ToolSpec{
 		{
 			Name: "repo_list_issues",
@@ -45,16 +48,16 @@ func codeTools(bindings []store.Binding) []protocol.ToolSpec {
 			Name:        "repo_read_issue",
 			Description: "Read an issue, or a pull or merge request, with its comments.",
 			Parameters: schema(`{"type":"object","properties":{
-				"repository":{"type":"string"},"number":{"type":"integer"},` + kind + `},
-				"required":["repository","number"]}`),
+				"repository":{"type":"string"},"number":{"type":"integer"},` + itemKind + `},
+				"required":["repository","number","kind"]}`),
 		},
 		{
 			Name:        "repo_comment",
 			Description: "Comment on an issue, or a pull or merge request, in Markdown.",
 			Parameters: schema(`{"type":"object","properties":{
-				"repository":{"type":"string"},"number":{"type":"integer"},` + kind + `,
+				"repository":{"type":"string"},"number":{"type":"integer"},` + itemKind + `,
 				"body":{"type":"string"}},
-				"required":["repository","number","body"]}`),
+				"required":["repository","number","kind","body"]}`),
 		},
 		{
 			Name: "repo_open_change",
@@ -138,8 +141,16 @@ func (d *Dispatcher) toolRepoList(ctx context.Context, a store.Agent, t store.Ta
 	return adapter.Issues(ctx, conn, b.Target, state, change)
 }
 
+// itemKind reads the kind of one issue or change, which must be said.
+func itemKind(kind string) (bool, error) {
+	if kind == "" {
+		return false, errors.New("give kind: issue, or change for a pull or merge request")
+	}
+	return isChange(kind)
+}
+
 func (d *Dispatcher) toolRepoRead(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
-	change, err := isChange(in.Kind)
+	change, err := itemKind(in.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +165,7 @@ func (d *Dispatcher) toolRepoRead(ctx context.Context, a store.Agent, t store.Ta
 }
 
 func (d *Dispatcher) toolRepoComment(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
-	change, err := isChange(in.Kind)
+	change, err := itemKind(in.Kind)
 	if err != nil {
 		return nil, err
 	}

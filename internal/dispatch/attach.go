@@ -33,6 +33,10 @@ func attach(ctx context.Context, adapter connectors.Chat, conn connectors.Connec
 	fetcher, ok := adapter.(connectors.ChatFiles)
 	for _, a := range files {
 		f := connectors.File{Name: a.Name, MimeType: a.MimeType, Size: a.Size}
+		if a.Skipped != "" {
+			notes = append(notes, f.Name+" was left out: "+a.Skipped+".")
+			continue
+		}
 		if !ok {
 			notes = append(notes, f.Name+" was left out: files cannot be read from this chat.")
 			continue

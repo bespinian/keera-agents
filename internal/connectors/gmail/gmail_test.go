@@ -109,6 +109,7 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 	f.Handle("POST "+users+"/messages/send", record(`{"id":"s1","threadId":"t1"}`))
 	f.Handle("POST "+users+"/drafts", record(`{"id":"d1","message":{"id":"s2","threadId":"t1"}}`))
 	f.Handle("POST "+users+"/messages/m1/modify", record(`{"id":"m1","labelIds":["Label_7"]}`))
+	f.Handle("POST "+users+"/threads/t1/modify", record(`{"id":"t1"}`))
 	return f, New(f.Options()), &posted
 }
 
@@ -262,13 +263,20 @@ func TestSend(t *testing.T) {
 		t.Errorf("draft:\n%s", msg)
 	}
 
+	// Labels change the conversation, as Gmail shows it, unless asked for
+	// the one message.
 	out, err := call(t, a, shared(f), box, "change_labels", `{"id":"m1","add":["invoices"],"remove":["INBOX","UNREAD"]}`)
-	if err != nil || !strings.Contains(out, "Label_7") {
+	if err != nil || !strings.Contains(out, `"thread_id":"t1"`) {
 		t.Fatalf("change_labels = %s, %v", out, err)
 	}
-	if mod := (*posted)[3]; strings.Join(toStrings(mod["addLabelIds"]), ",") != "Label_7" ||
+	if mod := (*posted)[3]; !strings.HasSuffix(mod["path"].(string), "/threads/t1/modify") ||
+		strings.Join(toStrings(mod["addLabelIds"]), ",") != "Label_7" ||
 		strings.Join(toStrings(mod["removeLabelIds"]), ",") != "INBOX,UNREAD" {
 		t.Errorf("modify = %v", mod)
+	}
+	out, err = call(t, a, shared(f), box, "change_labels", `{"id":"m1","message_only":true,"remove":["UNREAD"]}`)
+	if err != nil || !strings.Contains(out, "Label_7") || !strings.HasSuffix((*posted)[4]["path"].(string), "/messages/m1/modify") {
+		t.Fatalf("message_only = %s, %v", out, err)
 	}
 	if _, err := call(t, a, shared(f), box, "change_labels", `{"id":"m1","add":["Nope"]}`); err == nil {
 		t.Error("an unknown label passed")

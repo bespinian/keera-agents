@@ -76,7 +76,8 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 			if r.URL.Query().Get("sort") != "desc" {
 				t.Errorf("notes sort = %s", r.URL.Query().Get("sort"))
 			}
-			reply(`[{"body":"Looks good","author":{"username":"bob"}},{"body":"changed the description","system":true},
+			reply(`[{"body":"Looks good","author":{"username":"bob"},"position":{"new_path":"app.go","new_line":null,"old_path":"app.go","old_line":4}},
+				{"body":"changed the description","system":true},
 				{"body":"Please review","author":{"username":"ada"}}]`)(w, r)
 		case "POST " + web + "/issues/7/notes", "POST " + web + "/merge_requests":
 			reply(`{"iid":9,"title":"Draft: Fix login","state":"opened","web_url":"https://gitlab.test/acme/apps/web/-/merge_requests/9"}`)(w, r)
@@ -142,7 +143,7 @@ func TestIssuesAndChanges(t *testing.T) {
 	}
 	mr, err := a.Issue(ctx, conn("tok"), "acme/apps/web", 8, true)
 	if err != nil || !mr.Change || mr.Branch != "keera/fix" || len(mr.Comments) != 2 ||
-		mr.Comments[0].Author != "ada" || mr.Comments[1].Author != "bob" {
+		mr.Comments[0].Author != "ada" || mr.Comments[1].Author != "bob" || mr.Comments[1].Path != "app.go" || mr.Comments[1].Line != 4 {
 		t.Fatalf("merge request = %+v, %v", mr, err)
 	}
 	// Closed takes in merged, as on GitHub, newest change first.

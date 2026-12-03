@@ -39,6 +39,8 @@ var (
 	// calendar's …@group.calendar.google.com or a holiday calendar's, which
 	// has a #. It is escaped into URLs; slashes and spaces are never valid.
 	validCalendar = regexp.MustCompile(`^[^\s/]{1,255}$`)
+	// validRecurrence is one line of RFC 5545 that repeats an event.
+	validRecurrence = regexp.MustCompile(`^(RRULE|EXRULE|RDATE|EXDATE)[:;][^\r\n]{1,500}$`)
 	// validEvent is an event's id: base32hex, and for one occurrence of a
 	// recurring event, _ and its start time.
 	validEvent = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -62,8 +64,9 @@ func New(opts connectors.Options) *Adapter {
 	}
 	a.Set = apitool.Set{
 		{
-			Name:        "list_events",
-			Description: "List the calendar's events in a time range, by start time. Recurring events are listed one occurrence at a time.",
+			Name: "list_events",
+			Description: "List the calendar's events in a time range, by start time. A recurring event is listed one occurrence at a time, " +
+				"each with its series_id: give that as event_id to change or delete every occurrence.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"from":{"type":"string","description":"RFC 3339. Now by default. A date alone is midnight UTC."},
 				"to":{"type":"string","description":"RFC 3339. Seven days after from by default."},
@@ -98,6 +101,7 @@ func New(opts connectors.Options) *Adapter {
 				"location":{"type":"string"},
 				"attendees":{"type":"array","items":{"type":"string"},"description":"The guests' emails."},
 				"meet":{"type":"boolean","description":"Add a Google Meet link."},
+				"recurrence":` + recurrence + `,
 				"notify":{"type":"boolean","description":"Email the guests. False by default."}},
 				"required":["summary","start","end"]}`),
 			Write: true,
@@ -116,6 +120,7 @@ func New(opts connectors.Options) *Adapter {
 				"location":{"type":"string"},
 				"attendees":{"type":"array","items":{"type":"string"}},
 				"meet":{"type":"boolean","description":"True adds a Google Meet link, false removes it."},
+				"recurrence":` + recurrence + `,
 				"notify":{"type":"boolean","description":"Email the guests about the change. False by default."}},
 				"required":["event_id"]}`),
 			Write: true,
@@ -373,8 +378,12 @@ type writeArgs struct {
 	Location    *string   `json:"location"`
 	Attendees   *[]string `json:"attendees"`
 	Meet        *bool     `json:"meet"`
+	Recurrence  *[]string `json:"recurrence"`
 	Notify      bool      `json:"notify"`
 }
+
+// recurrence is the parameter that repeats an event.
+const recurrence = `{"type":"array","items":{"type":"string"},"description":"Repeat the event, by RFC 5545 lines such as RRULE:FREQ=WEEKLY;BYDAY=MO. Needs time_zone. An empty list stops it repeating."}`
 
 // body is the event's fields the arguments give, as the API takes them.
 func (in writeArgs) body() (map[string]any, error) {
@@ -408,6 +417,19 @@ func (in writeArgs) body() (map[string]any, error) {
 			list = append(list, e)
 		}
 		b["attendees"] = list
+	}
+	if in.Recurrence != nil {
+		// A rule repeats in local time, so 09:00 stays 09:00 after a change
+		// to summer time.
+		if len(*in.Recurrence) > 0 && in.TimeZone == "" {
+			return nil, errors.New("a recurring event needs time_zone, such as Europe/Zurich")
+		}
+		for _, line := range *in.Recurrence {
+			if !validRecurrence.MatchString(line) {
+				return nil, fmt.Errorf("%q is not a recurrence line, such as RRULE:FREQ=WEEKLY;BYDAY=MO", web.Short(line, 80))
+			}
+		}
+		b["recurrence"] = *in.Recurrence
 	}
 	switch {
 	case in.Meet == nil:
@@ -586,9 +608,11 @@ type eventView struct {
 	Attendees   []attendeeView `json:"attendees,omitempty"`
 	More        int            `json:"more_attendees,omitempty"`
 	Meet        string         `json:"meet,omitempty"`
-	Recurring   bool           `json:"recurring,omitempty"`
-	URL         string         `json:"url,omitempty"`
-	Note        string         `json:"note,omitempty"`
+	// SeriesID is a recurring event's: the event to change for every
+	// occurrence.
+	SeriesID string `json:"series_id,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 type attendeeView struct {
@@ -604,7 +628,7 @@ func (e event) view(n int) eventView {
 	v := eventView{
 		ID: e.ID, Summary: e.Summary, Start: e.Start.String(), End: e.End.String(), AllDay: e.Start.Date != "",
 		Location: e.Location, Description: desc, Organizer: e.Organizer.Email,
-		Meet: e.HangoutLink, Recurring: e.RecurringEventID != "", URL: e.HTMLLink,
+		Meet: e.HangoutLink, SeriesID: e.RecurringEventID, URL: e.HTMLLink,
 	}
 	if e.Status != "confirmed" {
 		v.Status = e.Status
