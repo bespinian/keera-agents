@@ -113,8 +113,11 @@ export function taskList(ctx, { agentID = "", agents = [] }) {
     toolbar.hidden = !toolbar.childElementCount;
   }
 
+  // rows and el are the list on screen, for the poll to update in place.
+  let rows = [];
+  let el = null;
+
   async function load() {
-    let rows;
     try {
       rows = (await api.tasks({ ...filter, limit: PAGE })).data || [];
     } catch (err) {
@@ -122,7 +125,7 @@ export function taskList(ctx, { agentID = "", agents = [] }) {
       return;
     }
     if (!ctx.current()) return;
-    const el = taskTable(ctx, rows, {
+    el = taskTable(ctx, rows, {
       showAgent: !agentID,
       emptyTitle: filter.state || filter.source || filter.agent_id ? "No tasks match" : "No tasks yet",
       emptyBody: agentID
@@ -146,13 +149,31 @@ export function taskList(ctx, { agentID = "", agents = [] }) {
           )
         : null,
     );
-    // While something runs, the list follows it.
+    follow();
+  }
+
+  // While something runs, the list follows it.
+  function follow() {
     const live = rows.some((t) => isLive(t.state));
-    if (live && !stopPoll) stopPoll = every(ctx, 10000, load);
+    if (live && !stopPoll) stopPoll = every(ctx, 10000, refresh);
     if (!live && stopPoll) {
       stopPoll();
       stopPoll = null;
     }
+  }
+
+  // refresh updates the rows shown and adds new ones on top. It leaves the
+  // rest as they are, so pages loaded with Load more stay, and so does the
+  // reader's place.
+  async function refresh() {
+    const fresh = (await api.tasks({ ...filter, limit: PAGE })).data || [];
+    if (!ctx.current() || !el) return;
+    const byID = new Map(fresh.map((t) => [t.id, t]));
+    const shown = new Set(rows.map((t) => t.id));
+    rows.forEach((t, i) => byID.has(t.id) && (rows[i] = byID.get(t.id)));
+    rows.unshift(...fresh.filter((t) => !shown.has(t.id)));
+    el.redraw();
+    follow();
   }
   filters();
   load();
@@ -380,8 +401,9 @@ export async function taskView(ctx) {
         timeline.append(...fresh.map(eventItem));
       }
       if (res.task && res.task.state !== task.state) {
-        // The answer holds the whole task, with its result and times.
-        task = { ...res.task, events };
+        // The answer holds the task, with its result and times, but not
+        // what only the task's own answer has, such as its key: kept.
+        task = { ...task, ...res.task, events };
         paint();
       }
       if (!isLive(task.state)) stop();

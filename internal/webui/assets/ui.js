@@ -691,10 +691,12 @@ export function link(ctx, path, text, props) {
 }
 
 /** go routes inside the panel instead of reloading it. The href stays the
- *  real path, so the link still opens in a new tab. */
+ *  real path, so a click with Ctrl, Cmd, Shift or the middle button is left
+ *  to the browser, to open it in a new tab or window. */
 export function go(ctx, path) {
   return (e) => {
-    e.preventDefault();
+    if (e && (e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+    e?.preventDefault();
     ctx.navigate(path);
   };
 }

@@ -151,7 +151,7 @@ export async function billingView(ctx) {
   const stats = h(
     "div",
     { class: "grid grid-2", style: { marginBottom: "16px" } },
-    stat("Machines this month", money(res.total_micros), priceNote(res.prices)),
+    stat(month === now ? "Machines this month" : "Machines that month", money(res.total_micros), priceNote(res.prices)),
     credit && credit.payments
       ? stat("Credit", money(credit.balance_micros), "Paid in advance, in Keera Gateway")
       : stat("Bill", "Keera Gateway", "Machines are on the same bill as model use"),

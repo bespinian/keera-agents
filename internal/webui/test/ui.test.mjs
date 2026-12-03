@@ -22,6 +22,7 @@ import {
   agentPath,
   taskPath,
   shellArg,
+  sshHost,
   callsTools,
 } from "../assets/common.js";
 import { modesFor } from "../assets/views/bindings.js";
@@ -201,6 +202,13 @@ test("every stops when told to", async (t) => {
   });
   t.mock.timers.tick(3000);
   assert.equal(runs, 1);
+});
+
+test("sshHost is the name, or the id when ssh would refuse the name", () => {
+  assert.equal(sshHost({ id: "wks_1", name: "api" }), "api");
+  assert.equal(sshHost({ id: "wks_1", name: "my-ws_2.0" }), "my-ws_2.0");
+  assert.equal(sshHost({ id: "wks_1", name: "My VS Code" }), "wks_1");
+  assert.equal(sshHost({ id: "wks_1", name: "-x" }), "wks_1");
 });
 
 test("shellArg keeps a name with spaces one argument", () => {

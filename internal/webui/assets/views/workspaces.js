@@ -33,6 +33,7 @@ import {
   projectOwnerRows,
   EXPERIENCES,
   shellArg,
+  sshHost,
 } from "../common.js";
 import { noRuntime } from "./agents.js";
 import { codeBlock } from "../markdown.js";
@@ -228,7 +229,7 @@ export async function workspaceForm(ctx, workspace) {
   });
 
   rest.append(
-    field("Name", name, "You reach it by this name, as in ssh api.keera. Unique among your workspaces."),
+    field("Name", name, "Unique among your workspaces. The keera command line finds it by this name."),
     field("Description", description, "Optional. What you work on in it."),
     ...rows,
     machine.el,
@@ -358,6 +359,16 @@ export function connectSteps(w) {
   return h(
     "div",
     { class: "stack md", style: { gap: "14px" } },
+    h(
+      "div",
+      { class: "muted" },
+      "These commands need the keera command line, signed in. ",
+      h(
+        "a",
+        { href: "https://docs.keera.ch/use/sign-in/#in-the-terminal", target: "_blank", rel: "noopener" },
+        "How to install it",
+      ),
+    ),
     step(
       "Open it in your browser",
       `keera workspace open ${name}`,
@@ -365,7 +376,7 @@ export function connectSteps(w) {
     ),
     step(
       "Sign in over SSH",
-      `keera workspace configure-ssh\nssh ${shellArg(w.name + ".keera")}`,
+      `keera workspace configure-ssh\nssh ${sshHost(w)}.keera`,
       "Once per computer, then any time.",
     ),
     step("Reach a port in it", `keera workspace forward ${name} 3000`, "Such as a dev server you started there."),

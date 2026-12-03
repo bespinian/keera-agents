@@ -296,12 +296,16 @@ func dayStart(year int, month time.Month, day int, loc *time.Location) time.Time
 // builds. Others read as the expression itself.
 func (c Cron) Describe() string {
 	m, mOK := single(c.minute)
-	h, hOK := single(c.hour)
 	allMonths := all(c.month, monthField)
 	raw := "At " + c.src
 
-	if mOK && hOK {
-		at := fmt.Sprintf("%02d:%02d", h, m)
+	// Once or twice a day, as at 09:00 and 17:00.
+	if hours := bits.OnesCount64(c.hour); mOK && (hours == 1 || hours == 2) {
+		first := bits.TrailingZeros64(c.hour)
+		at := fmt.Sprintf("%02d:%02d", first, m)
+		if hours == 2 {
+			at += fmt.Sprintf(" and %02d:%02d", 63-bits.LeadingZeros64(c.hour), m)
+		}
 		mon, monOK := single(c.month)
 		dom, domOK := single(c.dom)
 		switch {
@@ -386,7 +390,7 @@ func hourRange(set uint64) (first, last int, ok bool) {
 }
 
 // hourSteps reports whether set is three or more hours the same step apart,
-// such as 08:00, 10:00 and 12:00. Two hours read better as the expression.
+// such as 08:00, 10:00 and 12:00. Two hours read as two times of day.
 func hourSteps(set uint64) (step, first, last int, ok bool) {
 	first = bits.TrailingZeros64(set)
 	last = 63 - bits.LeadingZeros64(set)

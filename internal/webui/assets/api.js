@@ -70,9 +70,24 @@ async function request(method, path, body, { raw, signal } = {}) {
   }
   if (!res.ok) {
     const err = payload && payload.error ? payload.error : {};
-    throw new ApiError(res.status, err.message || `Request failed (${res.status}).`, err.code);
+    throw new ApiError(res.status, sentence(err.message) || fallback(res.status), err.code);
   }
   return payload;
+}
+
+/** sentence makes the server's message, written to go into others such as
+ *  the CLI's, read as one on its own: capital first, full stop last. */
+export function sentence(message) {
+  if (!message) return "";
+  const s = message[0].toUpperCase() + message.slice(1);
+  return /[.!?]$/.test(s) ? s : s + ".";
+}
+
+/** fallback says what went wrong when the answer has no message, as from a
+ *  proxy in front of Keera Agents. */
+function fallback(status) {
+  if (status >= 500) return "Keera Agents did not answer. Try again in a moment.";
+  return `That did not work (error ${status}).`;
 }
 
 const get = (path, opts) => request("GET", path, undefined, opts);

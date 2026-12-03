@@ -190,7 +190,7 @@ function uploadSkill(ctx, skill) {
         return created;
       } catch (err) {
         if (err.code !== "name_taken") throw err;
-        throw { message: `${err.message}. To replace it, open it and use Upload new version.` };
+        throw { message: `${err.message} To replace it, open it and use Upload new version.` };
       }
     },
   });

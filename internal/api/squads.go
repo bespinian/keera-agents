@@ -189,7 +189,7 @@ func (s *Server) applyCard(ctx context.Context, p Principal, q store.Squad, c *s
 	}
 	if in.Body != nil {
 		if len(*in.Body) > store.MaxCardBody {
-			return errors.New("the description is longer than 64 KiB")
+			return errors.New("the details are longer than 64 KiB")
 		}
 		c.Body = *in.Body
 	}

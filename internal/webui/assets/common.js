@@ -168,6 +168,12 @@ export function workspacePath(id, tab) {
   return `/workspaces/${encodeURIComponent(id)}` + (tab ? `/${tab}` : "");
 }
 
+/** sshHost is what ssh calls a workspace, before .keera: its name, or its
+ *  id when the name has what ssh refuses in a host name, such as spaces. */
+export function sshHost(w) {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w.name || "") ? w.name : w.id;
+}
+
 /** EXPERIENCES are what a workspace opens in the browser. */
 export const EXPERIENCES = {
   terminal: { name: "Terminal", icon: icons.workspace, what: "Pi, the coding agent, in a terminal in your browser." },
@@ -290,7 +296,8 @@ export const SOURCES = {
   // The API still calls a squad's board this source "board".
   board: { label: "Squad", icon: icons.squads },
   file: { label: "File", icon: icons.file },
-  manual: { label: "Keera Agents", icon: icons.person },
+  // By a person: in the panel, the CLI or the API.
+  manual: { label: "By hand", icon: icons.person },
 };
 
 /** sourceCell names where a task came from, such as "Slack #sales". */

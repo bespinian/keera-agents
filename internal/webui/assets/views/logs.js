@@ -78,10 +78,13 @@ export function logPane(ctx, agent) {
     setState("paused", "Paused", "Not following. Click to follow its output again.");
   }
 
-  // Scrolling up to read stops the pane from jumping back down.
+  // Scrolling up to read stops the pane from jumping back down, however it
+  // is scrolled: a wheel or a trackpad does not focus it. paint() scrolls to
+  // the end in the same step it writes, so its own scrolling reads as at
+  // the end.
   pane.addEventListener("scroll", () => {
     const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 8;
-    if (autoScroll.checked !== atEnd && document.activeElement === pane) autoScroll.checked = atEnd;
+    if (autoScroll.checked !== atEnd) autoScroll.checked = atEnd;
   });
 
   ctx.onTeardown(stop);
