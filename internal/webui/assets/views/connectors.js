@@ -40,8 +40,8 @@ import {
   fold,
 } from "../ui.js";
 import { render } from "../markdown.js";
-import { kindLabel, gives, machinePath, connectorPath } from "../common.js";
-import { targetText, modePill } from "./bindings.js";
+import { kindLabel, gives, machinePath, connectorPath, MODES } from "../common.js";
+import { targetText, modePill, modesFor } from "./bindings.js";
 
 const catalogue = "/connectors/catalogue";
 
@@ -445,10 +445,12 @@ function catalogueTile(r, kinds) {
   );
 }
 
-/** toolList says what an API kind's tools do, those that change something
- *  marked, so an administrator knows what agents may do before adding it. */
+/** toolList says what agents can do with a kind, so an administrator
+ *  knows before adding it: an API kind's tools, those that change something
+ *  marked, and otherwise the ways an agent may use it. */
 function toolList(kind) {
-  if (!kind.api || !(kind.tools || []).length) return null;
+  if (!kind.api) return modeList(kind);
+  if (!(kind.tools || []).length) return null;
   return field(
     "What agents can do",
     h(
@@ -470,6 +472,33 @@ function toolList(kind) {
         ? `Adding it to an agent names one ${kind.target_label.toLowerCase()}, and its tools stay in it.`
         : "The service's own permissions decide what it reaches.",
     ],
+  );
+}
+
+/** modeList says what agents do with a kind that has no tools: answer its
+ *  chats, use its folders or work in its repositories. */
+function modeList(kind) {
+  const modes = modesFor(kind);
+  if (!modes.length) return null;
+  return field(
+    "What agents can do",
+    h(
+      "ul",
+      { class: "tool-list" },
+      modes.map((m) =>
+        h(
+          "li",
+          {},
+          h("span", { class: "small" }, MODES[m][0]),
+          h(
+            "div",
+            { class: "faint small" },
+            m === "chat" && kind.app ? `Answers people who talk to it in ${kind.label}.` : MODES[m][1],
+          ),
+        ),
+      ),
+    ),
+    modes.length > 1 ? "Adding it to an agent picks one of these." : null,
   );
 }
 
