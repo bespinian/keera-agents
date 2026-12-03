@@ -399,7 +399,7 @@ export function ruleToCron(rule) {
 export function ruleProblem(rule) {
   if (rule.repeat === "custom") return cronProblem(rule.cron);
   if ((rule.repeat === "week" || rule.repeat === "often") && !rule.days.length) return "Pick at least one day.";
-  if (rule.repeat === "often" && rule.to <= rule.from) return "Until must be later than From.";
+  if (rule.repeat === "often" && rule.to <= rule.from) return "Before must be later than From.";
   if (rule.repeat !== "often" && !/^\d\d:\d\d$/.test(rule.time)) return "Say at what time it runs.";
   return "";
 }
@@ -454,7 +454,8 @@ function recurrencePicker(cron, onChange) {
     month: field("In", month),
     day: field("On day", day, dayHint),
     from: field("From", from),
-    to: field("Until", to),
+    // Its hour is not included: from 08:00 every 2 hours before 18:00 ends at 16:00.
+    to: field("Before", to),
     custom: field("Cron expression", custom, "Minute, hour, day of month, month, weekday."),
   };
   const shown = {

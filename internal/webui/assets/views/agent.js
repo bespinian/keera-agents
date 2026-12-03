@@ -63,6 +63,7 @@ import { bindingsTab } from "./bindings.js";
 import { skillsTab } from "./skills.js";
 import { scheduleTable, openScheduleEditor } from "./schedules.js";
 import { taskList, giveTask } from "./tasks.js";
+import { stepList } from "./firstrun.js";
 import { logPane } from "./logs.js";
 import { agentCostCard } from "./billing.js";
 
@@ -164,6 +165,8 @@ async function overviewTab(ctx, agent) {
   return h(
     "div",
     { class: "grid" },
+    // A new agent says how to put it to work, until its first task.
+    !stats.last_task_at && !recent.length && agent.can_edit ? getStarted(ctx, agent) : null,
     h(
       "div",
       { class: "grid grid-4" },
@@ -280,6 +283,41 @@ async function overviewTab(ctx, agent) {
       ),
     ),
   );
+}
+
+/** getStarted is what a new agent's owner does next: where it works, when,
+ *  and its first task. */
+function getStarted(ctx, agent) {
+  const chatURL = ctx.state.me.chat_url;
+  return stepList([
+    {
+      title: "Connect it where it works",
+      icon: icons.connections,
+      done: (agent.bindings || []).length > 0,
+      body: "A chat it answers in, a folder it watches, or a repository it codes in.",
+      action: { label: "Open Connectors", run: () => ctx.showTab("connectors") },
+    },
+    {
+      title: "Run it on a schedule, if you like",
+      icon: icons.schedules,
+      done: (agent.schedules || []).length > 0,
+      body: "If it should work on its own, such as a summary every morning.",
+      action: { label: "Add a schedule", run: () => ctx.showTab("schedules") },
+      // Optional, so never the step to do next.
+      skipped: true,
+    },
+    {
+      title: "Give it a first task",
+      icon: icons.send,
+      done: false,
+      body: chatURL ? "Ask it here, or chat with it in Keera Chat." : "Ask it here, or mention it in a chat.",
+      action: { label: "Give a task", run: () => giveTask(ctx, { agent }) },
+      also:
+        chatURL && agent.can_give
+          ? { label: "Chat", run: () => window.open(`${chatURL}/?agent=${encodeURIComponent(agent.id)}`, "_blank") }
+          : null,
+    },
+  ]);
 }
 
 /** taskRow is a task in a short list: its prompt, source and state. With

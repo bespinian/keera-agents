@@ -226,7 +226,7 @@ export async function usageView(ctx) {
   const note = h(
     "div",
     { class: "hint", style: { marginTop: "14px" } },
-    "An agent's or workspace's tasks and machine count under its project and owner as they are now. " +
+    "An agent's or workspace's tasks and machine cost count under its project and owner as they are now. " +
       "Model calls are in Keera Gateway, under each agent's key.",
   );
 

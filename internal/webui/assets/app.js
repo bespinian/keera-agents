@@ -558,7 +558,12 @@ async function renderRoute({ moved = false } = {}) {
   listActions = null;
   renderTopbar();
   setTitle(route.label, "");
-  replace(outlet, loading("240px"));
+  // A reload, as after a save, keeps the screen until the new one is ready,
+  // and where it was scrolled to, so it does not jump to the top.
+  const scroller = outlet.closest(".main");
+  const kept = !moved && outlet.childElementCount ? { main: scroller?.scrollTop || 0, page: window.scrollY } : null;
+  if (kept) outlet.inert = true;
+  else replace(outlet, loading("240px"));
 
   let title = route.label;
   let titleMark = null;
@@ -600,9 +605,15 @@ async function renderRoute({ moved = false } = {}) {
     const view = perOrg && allOrgs() ? chooseOrg(ctx, perOrg) : await route.view(ctx);
     if (gen !== rendering) return;
     replace(outlet, creditNotice(), view);
+    outlet.inert = false;
+    if (kept) {
+      if (scroller) scroller.scrollTop = kept.main;
+      window.scrollTo(0, kept.page);
+    }
     adoptListActions();
   } catch (err) {
     if (gen !== rendering) return;
+    outlet.inert = false;
     if (err instanceof ApiError && err.status === 401) {
       return boot(); // the session expired underneath us
     }

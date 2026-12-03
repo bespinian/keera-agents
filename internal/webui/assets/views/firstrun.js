@@ -47,7 +47,10 @@ export function firstRun(ctx, setup, agents) {
   return h("div", {}, overview(), stepList(steps));
 }
 
-function stepList(steps) {
+/** stepList is numbered steps, ticked off once done, with the next one's
+ *  action ready. Each is { title, icon, done, body, action, also, skipped,
+ *  by }. */
+export function stepList(steps) {
   const nextIndex = steps.findIndex((s) => !s.done && !s.skipped);
   const button = (a, primary) =>
     h("button", { class: "btn" + (primary ? " btn-primary" : ""), onClick: a.run }, a.label);

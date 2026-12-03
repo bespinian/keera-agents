@@ -185,7 +185,7 @@ export async function billingView(ctx) {
         sortKey: (m) => m.name.toLowerCase(),
       },
       {
-        label: "CPU-hours",
+        label: "CPU, core-hours",
         num: true,
         cell: (m) => machineTime(m.cpu_hours),
         sortKey: (m) => m.cpu_hours,
@@ -215,6 +215,11 @@ export async function billingView(ctx) {
     ],
     machines,
     {
+      ctx,
+      // A machine opens to its screen while it exists. The path is built
+      // here: common.js imports this file.
+      open: (m) =>
+        m.deleted ? null : `/${m.kind === "workspace" ? "workspaces" : "agents"}/${encodeURIComponent(m.id)}`,
       search: (m) => `${m.name} ${m.owner_email}`,
       searchLabel: "machines",
       emptyTitle: month === now ? "No machine time yet this month" : "No machine time that month",
@@ -232,8 +237,8 @@ export async function billingView(ctx) {
     h(
       "p",
       { class: "muted small", style: { marginTop: "12px" } },
-      "CPU and memory count while a machine runs, disk while it exists. Each hour goes to the bill " +
-        "in Keera Gateway once it is over, so the last hour shows here first.",
+      "CPU and memory count while a machine runs, disk while it exists. The current hour shows here " +
+        "before it reaches the bill in Keera Gateway, once it is over.",
     ),
   );
 }

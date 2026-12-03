@@ -467,7 +467,8 @@ function catalogueTile(r, kinds) {
       "dl",
       { class: "model-tile-facts" },
       fact("Gives agents", gives(r.k)),
-      fact("Narrows to", r.k.target_label || "Nothing"),
+      // What an agent is limited to when it is connected, such as one channel.
+      fact("Limited to", r.k.target_label ? `One ${r.k.target_label.toLowerCase()}` : "The whole service"),
       fact("In use", r.mine.length ? num(r.mine.length) : "Not yet"),
     ),
   );
@@ -485,12 +486,14 @@ function toolList(kind) {
       "ul",
       { class: "tool-list" },
       kind.tools.map((t) =>
+        // What it does first; the tool's own name, as agents and logs say
+        // it, after, faint.
         h(
           "li",
           {},
-          h("span", { class: "mono small" }, `${kind.kind}_${t.name}`),
+          h("span", {}, t.description),
           t.write ? pill("Writes", "warn") : null,
-          h("div", { class: "faint small" }, t.description),
+          h("div", { class: "faint small mono" }, `${kind.kind}_${t.name}`),
         ),
       ),
     ),
@@ -705,11 +708,19 @@ function openEditor(ctx, kinds, conn, kind = null) {
         : api.createConnection({ kind: kind.kind, name: name.value.trim(), config, secrets, per_user: perUser });
     },
     done: (saved) => {
-      // A new connector shows among the others.
-      if (conn) ctx.reload();
-      else ctx.navigate("/connectors");
-      if (!conn && (saved.webhook_url || saved.app_url)) showWebhook(saved, kind);
-      return conn ? `${saved.name} saved` : `${saved.name} added`;
+      if (conn) {
+        ctx.reload();
+        return `${saved.name} saved`;
+      }
+      // One people sign in to opens, where they connect their account;
+      // another shows among the others.
+      if (saved.per_user) {
+        ctx.navigate(`/connectors/${encodeURIComponent(saved.id)}`);
+        return `${saved.name} added. Connect your account to use it.`;
+      }
+      ctx.navigate("/connectors");
+      if (saved.webhook_url || saved.app_url) showWebhook(saved, kind);
+      return `${saved.name} added`;
     },
   });
 }

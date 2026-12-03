@@ -988,6 +988,9 @@ function toggleBox(t, checked, onChange) {
 export function table(columns, rows, opts = {}) {
   const toggles = opts.toggles || [];
   const choices = opts.choices || [];
+  // A screen's tables load in any order, and some are drawn again, as after
+  // a filter: each is known by its columns.
+  const key = `keera.table:${location.pathname}:${columns.map((c) => c.label).join("|")}`;
 
   if (!rows.length) {
     const card = h("div", { class: "card" }, empty(opts.emptyTitle || "Nothing here yet", opts.emptyBody));
@@ -1008,14 +1011,39 @@ export function table(columns, rows, opts = {}) {
     );
   }
 
+  // How the reader left this table, as before a save reloaded the screen.
+  // A toggle that fetches its own list, and a sort the screen keeps itself,
+  // start as the screen says.
+  let saved = null;
+  try {
+    saved = JSON.parse(remembered(key) || "null");
+  } catch {
+    // Nothing usable was kept.
+  }
   const view = {
-    q: "",
-    on: toggles.map((t) => !!t.on),
-    picked: choices.map(() => ""),
+    q: typeof saved?.q === "string" ? saved.q : "",
+    on: toggles.map((t, i) => (t.onChange || typeof saved?.on?.[i] !== "boolean" ? !!t.on : saved.on[i])),
+    picked: choices.map((c, i) => (c.options.some((o) => o.value === saved?.picked?.[i]) ? saved.picked[i] : "")),
     sort: columns.find((c) => c.sortKey && c.label === opts.sortBy) || null,
     dir: opts.sortDir === "desc" ? -1 : 1,
-    tiles: !!opts.tile,
+    tiles: !!opts.tile && saved?.tiles !== false,
   };
+  if (saved && !opts.onSort && "sort" in saved) {
+    view.sort = columns.find((c) => c.sortKey && c.label === saved.sort) || null;
+    view.dir = saved.dir === -1 ? -1 : 1;
+  }
+  const keep = () =>
+    remember(
+      key,
+      JSON.stringify({
+        q: view.q,
+        on: view.on,
+        picked: view.picked,
+        sort: view.sort?.label ?? null,
+        dir: view.dir,
+        tiles: view.tiles,
+      }),
+    );
 
   const body = h("tbody");
   const grid = opts.tile ? h("div", { class: "table-tiles" }) : null;
@@ -1105,6 +1133,7 @@ export function table(columns, rows, opts = {}) {
   }
 
   function draw() {
+    keep();
     const shown = visible();
     count.textContent = shown.length === rows.length ? "" : `${shown.length} of ${rows.length}`;
     if (sortSelect) {
@@ -1196,6 +1225,7 @@ export function table(columns, rows, opts = {}) {
             "aria-label": label,
             autocomplete: "off",
             spellcheck: "false",
+            value: view.q,
             onInput: (e) => {
               view.q = e.target.value;
               draw();
@@ -1214,7 +1244,7 @@ export function table(columns, rows, opts = {}) {
             },
           },
           h("option", { value: "" }, `All ${lowerFirst(c.label)}`),
-          c.options.map((o) => h("option", { value: o.value }, o.label)),
+          c.options.map((o) => h("option", { value: o.value, selected: o.value === view.picked[i] }, o.label)),
         ),
       ),
       toggles.map((t, i) =>

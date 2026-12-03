@@ -127,7 +127,7 @@ async function overviewTab(ctx, w) {
   // areaChart leaves heading, the card's, alone.
   const chart = billed
     ? {
-        heading: "Cost",
+        heading: "Machine cost (CHF)",
         title: "Machine cost over time",
         key: "cost_micros",
         value: money,
@@ -135,11 +135,13 @@ async function overviewTab(ctx, w) {
         none: "Nothing spent in this period",
       }
     : {
-        heading: "Connections",
-        title: "Connections over time",
+        // The server counts a way in, such as the browser or SSH, at most
+        // once an hour, when it is opened: not how long it stays open.
+        heading: "Times opened",
+        title: "Times it was opened, at most once an hour for each way in",
         key: "connections",
-        value: (n) => `${num(n)} ${plural(n, "connection")}`,
-        none: "No connections in this period",
+        value: (n) => `${num(n)} ${plural(n, "time")}`,
+        none: "Not opened in this period",
       };
   const facts = card(
     "This workspace",
@@ -169,7 +171,7 @@ async function overviewTab(ctx, w) {
       { class: billed ? "grid grid-4" : "grid grid-2" },
       billed ? stat("Machine cost", money(act.cost_micros), period) : null,
       billed ? stat("Running", `${num(act.running_hours)} ${plural(act.running_hours, "hour")}`, period) : null,
-      stat("Connections", num(act.connections), period),
+      stat("Times opened", num(act.connections), period),
       stat(
         "Last active",
         w.last_active_at ? ago(w.last_active_at) : dash(),
