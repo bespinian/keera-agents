@@ -295,7 +295,7 @@ function addBinding(ctx, agent, connections, kinds) {
   function syncPicked() {
     toolsGrid.hidden = toolsAll.input.checked;
     toolsSummary.textContent = toolsAll.input.checked
-      ? `Tools: all ${toolRows.length}`
+      ? "Tools: all"
       : `Tools: ${ticked(toolRows).length} of ${toolRows.length}`;
   }
   toolsAll.input.addEventListener("change", syncPicked);
