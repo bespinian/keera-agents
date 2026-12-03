@@ -173,6 +173,23 @@ func readDownload(dl connectors.Download, args json.RawMessage) (any, error) {
 // LookupTarget checks an API connection reaches a binding's target, and
 // returns the target as it should be stored. A connector people sign in to
 // checks it as userID, who is binding it.
+// LookupFolder checks a folder an agent is to watch or use, as whoever
+// connects it.
+func (d *Dispatcher) LookupFolder(ctx context.Context, c store.Connection, folder, userID string) error {
+	adapter, ok := connectors.FilesFor(connectors.Kind(c.Kind))
+	if !ok {
+		return fmt.Errorf("%s has no folders", c.Kind)
+	}
+	conn, err := d.ConnFor(ctx, c, userID)
+	if err != nil {
+		return err
+	}
+	if checker, ok := adapter.(connectors.FolderChecker); ok {
+		return checker.CheckFolder(ctx, conn, folder)
+	}
+	return nil
+}
+
 func (d *Dispatcher) LookupTarget(ctx context.Context, c store.Connection, target, userID string) (string, error) {
 	api, ok := connectors.APIFor(connectors.Kind(c.Kind))
 	if !ok {

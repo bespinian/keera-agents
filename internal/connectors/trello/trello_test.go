@@ -152,7 +152,7 @@ func TestCheck(t *testing.T) {
 	if err := a.Check(ctx, conn(token)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Check(ctx, conn("wrongtoken0123456789")); err == nil || !strings.Contains(err.Error(), "do not work") {
+	if err := a.Check(ctx, conn("wrongtoken0123456789")); err == nil || !strings.Contains(err.Error(), "does not work with Trello") {
 		t.Fatalf("wrong token: %v", err)
 	}
 	if err := a.Check(ctx, conn(`bad", oauth_x="y`)); err == nil || !strings.Contains(err.Error(), "letters and digits") {
@@ -195,6 +195,11 @@ func TestTarget(t *testing.T) {
 	}
 	if _, err := a.Target(ctx, conn(token), "not a board"); err == nil {
 		t.Fatal("not a board passed")
+	}
+	// A token Trello does not take is said to be the trouble, not the board.
+	if _, err := a.Target(ctx, conn(strings.Repeat("0", len(token))), "https://trello.com/b/AbC123xY/roadmap"); err == nil ||
+		!strings.Contains(err.Error(), "make a new token") || strings.Contains(err.Error(), "cannot see") {
+		t.Fatalf("revoked token: %v", err)
 	}
 }
 

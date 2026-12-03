@@ -196,10 +196,33 @@ func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
 	var d struct{}
 	err = a.getJSON(ctx, s, a.driveURL(s, "", url.Values{"$select": {"id,name,driveType"}}), &d)
 	if st := web.Status(err); st == http.StatusForbidden || st == http.StatusUnauthorized {
-		return fmt.Errorf("signed in, but the app may not open the drive; grant it Files.ReadWrite.All or Sites.ReadWrite.All with admin consent (%w)", err)
+		return fmt.Errorf("signed in, but the app may not open the drive; grant it Files.ReadWrite.All or Sites.ReadWrite.All "+
+			"with admin consent, or, with Sites.Selected, give it write access to the drive's site (%w)", err)
 	}
 	if err != nil {
 		return fmt.Errorf("signed in, but %w", err)
+	}
+	return nil
+}
+
+func (a *Adapter) CheckFolder(ctx context.Context, conn connectors.Connection, folder string) error {
+	s, err := settingsOf(conn)
+	if err != nil {
+		return err
+	}
+	id, err := itemID(folder)
+	if err != nil {
+		return err
+	}
+	var it item
+	err = a.getJSON(ctx, s, a.driveURL(s, "/items/"+url.PathEscape(id), url.Values{"$select": {"id,name,folder"}}), &it)
+	switch {
+	case web.Status(err) == http.StatusNotFound:
+		return fmt.Errorf("there is no folder %s in the connector's drive", id)
+	case err != nil:
+		return fmt.Errorf("onedrive: looking up the folder: %w", err)
+	case it.Folder == nil:
+		return fmt.Errorf("%q is a file, not a folder", it.Name)
 	}
 	return nil
 }

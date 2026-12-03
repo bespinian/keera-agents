@@ -33,9 +33,10 @@ import (
 )
 
 const (
-	scope      = "https://www.googleapis.com/auth/drive"
-	folderType = "application/vnd.google-apps.folder"
-	fileFields = "id,name,mimeType,size,modifiedTime,webViewLink"
+	scope        = "https://www.googleapis.com/auth/drive"
+	folderType   = "application/vnd.google-apps.folder"
+	shortcutType = "application/vnd.google-apps.shortcut"
+	fileFields   = "id,name,mimeType,size,modifiedTime,webViewLink"
 	// maxPages bounds one List or Changes call. Changes picks up where it
 	// stopped on the next call.
 	maxPages = 20
@@ -85,8 +86,8 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Setup: workspace.Setup("Google Drive API", "the folders, or a shared drive,",
 			"A service account has no storage of its own, so agents can then add files only in a shared drive.", scope),
 		TargetLabel: "Folder",
-		TargetHelp: "A folder's ID, the last part of its URL, or root. On a connector people sign in to, " +
-			"enter root for the My Drive of whoever gives the agent work.",
+		TargetHelp: "A folder's ID, the last part of its URL, or root for the top of the shared drive. " +
+			"On a connector people sign in to, enter root for the My Drive of whoever gives the agent work.",
 	}
 }
 
@@ -108,9 +109,10 @@ func settingsOf(conn connectors.Connection) (settings, error) {
 	return s, nil
 }
 
-// root is the folder an empty id means.
+// root is the folder an empty id, or root, means: the shared drive's top,
+// or My Drive.
 func (s settings) root(folder string) (string, error) {
-	if folder == "" {
+	if folder == "" || folder == "root" {
 		if s.drive != "" {
 			return s.drive, nil
 		}
@@ -261,6 +263,30 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 	}
 	f.Size = int64(len(b))
 	return f, b, nil
+}
+
+func (a *Adapter) CheckFolder(ctx context.Context, conn connectors.Connection, folder string) error {
+	s, err := settingsOf(conn)
+	if err != nil {
+		return err
+	}
+	id, err := s.root(folder)
+	if err != nil {
+		return err
+	}
+	var f driveFile
+	err = a.getJSON(ctx, s, "/drive/v3/files/"+id, url.Values{"fields": {"id,name,mimeType"}, "supportsAllDrives": {"true"}}, &f)
+	switch {
+	case web.Status(err) == http.StatusNotFound:
+		return fmt.Errorf("there is no folder %s, or it is not shared with %s", id, conn.Who("the service account"))
+	case err != nil:
+		return fmt.Errorf("gdrive: looking up the folder: %w", err)
+	case f.MimeType == shortcutType:
+		return fmt.Errorf("%q is a shortcut; give the ID of the folder it points to", f.Name)
+	case f.MimeType != folderType:
+		return fmt.Errorf("%q is a file, not a folder", f.Name)
+	}
+	return nil
 }
 
 func (a *Adapter) Write(ctx context.Context, conn connectors.Connection, folder, name, mimeType string, content []byte) (connectors.File, error) {

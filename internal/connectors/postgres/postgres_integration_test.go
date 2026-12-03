@@ -129,6 +129,14 @@ func TestDatabase(t *testing.T) {
 			t.Errorf("query wrote: %s", sql)
 		}
 	}
+	if _, err := call(t, a, conn, "query", `{"sql":"SET TRANSACTION READ WRITE"}`); err == nil {
+		t.Error("a query made its transaction read-write")
+	}
+	// The timeout is set in the transaction, not at startup, which poolers
+	// such as PgBouncer refuse.
+	if out, err := call(t, a, conn, "query", `{"sql":"SHOW statement_timeout"}`); err != nil || !strings.Contains(out, `"30s"`) {
+		t.Errorf("statement_timeout = %s, %v", out, err)
+	}
 	if _, err := call(t, a, conn, "query", `{"sql":"SELECT * FROM pgtest.secrets"}`); err == nil ||
 		!strings.Contains(err.Error(), "permission denied") {
 		t.Errorf("a table not granted: %v", err)

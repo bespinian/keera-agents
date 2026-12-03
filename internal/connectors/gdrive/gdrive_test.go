@@ -45,6 +45,7 @@ func newFake(t *testing.T) *fake {
 			"BIG":   {"id": "BIG", "name": "video.mp4", "mimeType": "video/mp4", "size": "999999999", "parents": []any{"ROOTID"}},
 			"FORM":  {"id": "FORM", "name": "Survey", "mimeType": "application/vnd.google-apps.form", "parents": []any{"ROOTID"}},
 			"SUB":   {"id": "SUB", "name": "Archive", "mimeType": "application/vnd.google-apps.folder", "parents": []any{"ROOTID"}},
+			"LINK":  {"id": "LINK", "name": "Archive link", "mimeType": "application/vnd.google-apps.shortcut", "parents": []any{"OTHER"}},
 		},
 		content: map[string]string{"DOC": "plan text", "SHEET": "a,b\n1,2\n", "TXT": "hello"},
 	}
@@ -106,7 +107,7 @@ func newFake(t *testing.T) *fake {
 	mux.HandleFunc("GET /drive/v3/files/{id}", auth(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if id == "root" {
-			_, _ = w.Write([]byte(`{"id":"ROOTID"}`))
+			_, _ = w.Write([]byte(`{"id":"ROOTID","mimeType":"application/vnd.google-apps.folder"}`))
 			return
 		}
 		file, ok := f.files[id]
@@ -327,5 +328,26 @@ func TestPerUser(t *testing.T) {
 	}
 	if fields := a.SignIn().Fields; fields[len(fields)-1].Name != "shared_drive_id" {
 		t.Errorf("sign-in fields = %+v", fields)
+	}
+}
+
+// A folder is checked when an agent is connected to it, so a wrong id
+// fails then. root is the shared drive's top when there is one.
+func TestCheckFolder(t *testing.T) {
+	f := newFake(t)
+	a := f.adapter()
+	ctx := context.Background()
+	for folder, want := range map[string]string{
+		"root": "", "SUB": "", "TXT": "is a file", "LINK": "is a shortcut",
+		"NOPE": "not shared with the service account", "a/b": "not a Drive id",
+	} {
+		err := a.CheckFolder(ctx, f.conn(nil), folder)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("CheckFolder(%s) = %v, want %q", folder, err, want)
+		}
+	}
+	s, _ := settingsOf(f.conn(map[string]string{"shared_drive_id": "DRIVE1"}))
+	if id, _ := s.root("root"); id != "DRIVE1" {
+		t.Errorf("root in a shared drive = %s", id)
 	}
 }

@@ -36,13 +36,16 @@ import (
 const (
 	// defaultRegion is what MinIO and most other stores sign for.
 	defaultRegion = "us-east-1"
-	// maxPages bounds one listing, in pages of 1000 keys.
-	maxPages = 20
-	maxKey   = 1024
+	// maxPages bounds one listing, in pages of 1000 keys. S3 has no feed of
+	// changes, so a watch lists its whole folder each time, up to
+	// maxWatchPages.
+	maxPages      = 20
+	maxWatchPages = 100
+	maxKey        = 1024
 	// overlap is how far back a watch looks again each time. S3 dates an
 	// upload by when it started, so a large one can finish after a check
-	// with an older time. A file seen twice gives no second task: tasks
-	// from a watch are told apart by file and time.
+	// with an older time. A file seen twice gives no second task: a watch
+	// makes one task per file.
 	overlap     = 15 * time.Minute
 	maxResponse = 16 << 20
 )
@@ -304,6 +307,28 @@ func mimeOf(key, stored string) string {
 	return cmp.Or(mime.TypeByExtension(path.Ext(key)), stored, "application/octet-stream")
 }
 
+// CheckFolder checks that the key may list the folder's bucket. The folder
+// itself may hold nothing yet: in S3, a folder is only a prefix.
+func (a *Adapter) CheckFolder(ctx context.Context, conn connectors.Connection, folder string) error {
+	s, err := settingsOf(conn)
+	if err != nil {
+		return err
+	}
+	p, err := s.folder(folder)
+	if err != nil {
+		return err
+	}
+	q := url.Values{"list-type": {"2"}, "max-keys": {"1"}}
+	if p.key != "" {
+		q.Set("prefix", p.key)
+	}
+	var out struct{}
+	if err := a.getXML(ctx, s, s.url(place{bucket: p.bucket}, q), &out); err != nil {
+		return fmt.Errorf("s3: listing %s: %w", p.bucket, err)
+	}
+	return nil
+}
+
 func (a *Adapter) List(ctx context.Context, conn connectors.Connection, folder string) ([]connectors.File, error) {
 	s, err := settingsOf(conn)
 	if err != nil {
@@ -316,17 +341,19 @@ func (a *Adapter) List(ctx context.Context, conn connectors.Connection, folder s
 	if err != nil {
 		return nil, err
 	}
-	return a.list(ctx, s, p)
+	files, _, err := a.list(ctx, s, p, maxPages)
+	return files, err
 }
 
-// list lists the files and folders directly in the folder p.
-func (a *Adapter) list(ctx context.Context, s settings, p place) ([]connectors.File, error) {
+// list lists the files and folders directly in the folder p, in up to
+// pages pages, and says whether there were more.
+func (a *Adapter) list(ctx context.Context, s settings, p place, pages int) ([]connectors.File, bool, error) {
 	q := url.Values{"list-type": {"2"}, "delimiter": {"/"}}
 	if p.key != "" {
 		q.Set("prefix", p.key)
 	}
 	out := []connectors.File{}
-	for range maxPages {
+	for range pages {
 		var r struct {
 			Contents []struct {
 				Key      string    `xml:"Key"`
@@ -338,7 +365,7 @@ func (a *Adapter) list(ctx context.Context, s settings, p place) ([]connectors.F
 			Next      string   `xml:"NextContinuationToken"`
 		}
 		if err := a.getXML(ctx, s, s.url(place{bucket: p.bucket}, q), &r); err != nil {
-			return nil, fmt.Errorf("s3: listing the folder: %w", err)
+			return nil, false, fmt.Errorf("s3: listing the folder: %w", err)
 		}
 		for _, pre := range r.Prefixes {
 			name := strings.TrimSuffix(strings.TrimPrefix(pre, p.key), "/")
@@ -352,11 +379,11 @@ func (a *Adapter) list(ctx context.Context, s settings, p place) ([]connectors.F
 			out = append(out, fileOf(p.bucket, c.Key, c.Size, c.Modified, ""))
 		}
 		if !r.Truncated || r.Next == "" {
-			break
+			return out, false, nil
 		}
 		q.Set("continuation-token", r.Next)
 	}
-	return out, nil
+	return out, true, nil
 }
 
 func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id string, limit int64) (connectors.File, []byte, error) {
@@ -448,9 +475,14 @@ func (a *Adapter) Changes(ctx context.Context, conn connectors.Connection, folde
 	if err != nil {
 		return nil, "", err
 	}
-	files, err := a.list(ctx, s, p)
+	// Keys are listed by name, not by time, so past the bound a new file
+	// could be missed without a word.
+	files, more, err := a.list(ctx, s, p, maxWatchPages)
 	if err != nil {
 		return nil, "", err
+	}
+	if more {
+		return nil, "", fmt.Errorf("s3: the folder holds more than %d files, more than a watch can read; move the files done with out of it", maxWatchPages*1000)
 	}
 	files = slices.DeleteFunc(files, func(f connectors.File) bool { return f.Folder })
 	var newest int64

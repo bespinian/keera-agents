@@ -71,7 +71,8 @@ func New(opts connectors.Options) *Adapter {
 			},
 			Setup: "1. In your organisation's settings, under **Developer settings**, create a **GitHub App**.\n" +
 				"2. Set its **Callback URL** to {callback}, keep **Expire user authorization tokens** on, and turn its webhook off.\n" +
-				"3. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**.\n" +
+				"3. Under **Repository permissions**, set **Contents**, **Issues** and **Pull requests** to **Read and write**. " +
+				"For agents to change GitHub Actions workflows, set **Workflows** to **Read and write** too: GitHub refuses any push that touches `.github/workflows` without it.\n" +
 				"4. Install it on the repositories agents work in, and generate a client secret.\n" +
 				"5. Enter its client ID and secret here. Then each person connects their own GitHub account under Connectors. " +
 				"Agents reach only what both the app and that person may, and push and open pull requests as that person.",
@@ -131,7 +132,8 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"3. As that user, create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new). " +
 			"As its resource owner, choose the organisation " +
 			"that owns the repositories, if it is not the user; an owner of the organisation may need to approve the token.\n" +
-			"4. Give it only those repositories, with **Contents**, **Issues** and **Pull requests** set to **Read and write**.\n" +
+			"4. Give it only those repositories, with **Contents**, **Issues** and **Pull requests** set to **Read and write**. " +
+			"For agents to change GitHub Actions workflows, set **Workflows** to **Read and write** too: GitHub refuses any push that touches `.github/workflows` without it.\n" +
 			"5. Agents push only to branches starting with `keera/`, so protect your main branches as you would for a person.",
 		TargetLabel: "Repository",
 		TargetHelp:  "owner/name, such as acme/website.",

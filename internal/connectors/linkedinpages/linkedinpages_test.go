@@ -76,11 +76,17 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 			reply(200, `{"id":"urn:li:share:1","author":"urn:li:organization:42"}`)(w, r)
 		case "urn:li:share:7":
 			reply(200, `{"id":"urn:li:share:7","author":"urn:li:organization:99"}`)(w, r)
+		case "urn:li:share:9":
+			reply(200, `{"id":"urn:li:share:9","author":"urn:li:organization:42"}`)(w, r)
 		default:
 			reply(404, `{"status":404,"message":"Not found"}`)(w, r)
 		}
 	})
 	mux.HandleFunc("DELETE /rest/posts/{urn}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("urn") == "urn:li:share:9" {
+			reply(403, `{"status":403,"code":"ACCESS_DENIED","message":"Not enough permissions"}`)(w, r)
+			return
+		}
 		f.deleted = append(f.deleted, r.PathValue("urn"))
 		reply(204, ``)(w, r)
 	})
@@ -228,6 +234,11 @@ func TestDeletePost(t *testing.T) {
 	}
 	if _, err := call(t, a, "delete_post", `{"post":"urn:li:share:8"}`); err == nil || !strings.Contains(err.Error(), "no post") {
 		t.Fatalf("missing post: %v", err)
+	}
+	// A refusal names the page role, which an analyst lacks, not only the
+	// scopes.
+	if _, err := call(t, a, "delete_post", `{"post":"urn:li:share:9"}`); err == nil || !strings.Contains(err.Error(), "content admin") {
+		t.Fatalf("refused: %v", err)
 	}
 	if len(f.deleted) != 1 || f.deleted[0] != "urn:li:share:1" {
 		t.Fatalf("deleted = %v", f.deleted)

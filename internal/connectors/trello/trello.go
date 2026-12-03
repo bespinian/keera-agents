@@ -91,6 +91,12 @@ func authorization(conn connectors.Connection) (string, error) {
 
 // call calls Trello's API. path starts with /1/ and may have a query; in,
 // if not nil, is sent as JSON.
+// errCredentials is a key or token Trello does not take.
+var errCredentials = errors.New("the API key or token does not work with Trello; it may have been revoked, so make a new token and copy both again")
+
+// badCredentials are Trello's words for a key or token it does not take.
+var badCredentials = regexp.MustCompile(`(?i)invalid (app )?(key|token)|expired token|token (was )?revoked`)
+
 func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, path string, in, out any) error {
 	auth, err := authorization(conn)
 	if err != nil {
@@ -112,13 +118,20 @@ func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, 
 		if json.Unmarshal(b, &e) == nil {
 			msg = e.Message
 		}
-		return &web.APIError{Service: "Trello", Status: status, Code: e.Error, Message: msg}
+		err := &web.APIError{Service: "Trello", Status: status, Code: e.Error, Message: msg}
+		// Trello answers 401 both for a key or token it does not take, and
+		// for a board the account may not see; only its words tell them
+		// apart.
+		if status == http.StatusUnauthorized && badCredentials.MatchString(msg) {
+			return fmt.Errorf("%w: %w", errCredentials, err)
+		}
+		return err
 	}, out)
 }
 
 func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
 	err := a.call(ctx, conn, http.MethodGet, "/1/members/me?fields=username", nil, &struct{}{})
-	if web.Status(err) == http.StatusUnauthorized {
+	if web.Status(err) == http.StatusUnauthorized && !errors.Is(err, errCredentials) {
 		return fmt.Errorf("the API key and token do not work with Trello; copy both again (%w)", err)
 	}
 	return err
@@ -146,6 +159,9 @@ func ref(s, kind string) (string, bool) {
 // for. Trello answers 401 for an object the token may not read, and 400 for
 // an id that is not one.
 func unseen(err error) bool {
+	if errors.Is(err, errCredentials) {
+		return false
+	}
 	switch web.Status(err) {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound:
 		return true

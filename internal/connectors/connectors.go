@@ -340,6 +340,14 @@ type Files interface {
 	Changes(ctx context.Context, conn Connection, folder, cursor string) ([]File, string, error)
 }
 
+// FolderChecker is a file store that checks a folder when an agent is
+// connected to it, so a typo, or a folder not shared, fails then and not
+// unnoticed in every watch.
+type FolderChecker interface {
+	Files
+	CheckFolder(ctx context.Context, conn Connection, folder string) error
+}
+
 // FileSearcher is a file store that can search, by name and by the words
 // in files.
 type FileSearcher interface {

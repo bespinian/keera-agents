@@ -107,7 +107,7 @@ func (a *Adapter) Target(context.Context, connectors.Connection, string) (string
 }
 
 // config reads a connection's settings into pgx's.
-func (a *Adapter) config(conn connectors.Connection, readOnly bool) (*pgx.ConnConfig, error) {
+func (a *Adapter) config(conn connectors.Connection) (*pgx.ConnConfig, error) {
 	host := web.Value(conn, "host")
 	port := cmp.Or(web.Value(conn, "port"), "5432")
 	db, user, password := web.Value(conn, "database"), web.Value(conn, "user"), web.Value(conn, "password")
@@ -151,20 +151,15 @@ func (a *Adapter) config(conn connectors.Connection, readOnly bool) (*pgx.ConnCo
 	cfg.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
 	cfg.DialFunc = a.dial
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
-	cfg.RuntimeParams = map[string]string{
-		"application_name":                    "keera-agents",
-		"statement_timeout":                   strconv.Itoa(int(timeout.Milliseconds())),
-		"idle_in_transaction_session_timeout": strconv.Itoa(int(timeout.Milliseconds())),
-	}
-	if readOnly {
-		cfg.RuntimeParams["default_transaction_read_only"] = "on"
-	}
+	// Poolers such as PgBouncer refuse other settings at startup, so the
+	// timeouts are set in each transaction instead; see run.
+	cfg.RuntimeParams = map[string]string{"application_name": "keera-agents"}
 	return cfg, nil
 }
 
 // connect opens a connection for one call.
-func (a *Adapter) connect(ctx context.Context, conn connectors.Connection, readOnly bool) (*pgx.Conn, error) {
-	cfg, err := a.config(conn, readOnly)
+func (a *Adapter) connect(ctx context.Context, conn connectors.Connection) (*pgx.Conn, error) {
+	cfg, err := a.config(conn)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +218,7 @@ func sqlError(err error) error {
 }
 
 func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {
-	c, err := a.connect(ctx, conn, true)
+	c, err := a.connect(ctx, conn)
 	if err != nil {
 		return err
 	}
@@ -263,7 +258,7 @@ func (a *Adapter) run(ctx context.Context, conn connectors.Connection, write boo
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
-	c, err := a.connect(ctx, conn, !write)
+	c, err := a.connect(ctx, conn)
 	if err != nil {
 		return Result{}, err
 	}
@@ -277,6 +272,12 @@ func (a *Adapter) run(ctx context.Context, conn connectors.Connection, write boo
 		return Result{}, sqlError(err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	// For this transaction only, so a pooled connection passed on to
+	// others keeps its own settings.
+	ms := strconv.Itoa(int(timeout.Milliseconds()))
+	if _, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $1, true)`, ms); err != nil {
+		return Result{}, sqlError(err)
+	}
 	res, err := read(ctx, tx, sql, limit, args)
 	if err != nil {
 		return Result{}, sqlError(err)

@@ -377,3 +377,29 @@ func TestErrors(t *testing.T) {
 		t.Fatalf("redirect error = %v", err)
 	}
 }
+
+// A folder's bucket is checked when an agent is connected to it; the
+// folder may still be empty.
+func TestCheckFolder(t *testing.T) {
+	f, a := newFake(t)
+	for folder, want := range map[string]string{"docs/new/": "", "docs/": "", "gone/x/": "NoSuchBucket"} {
+		err := a.CheckFolder(context.Background(), f.conn(""), folder)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("CheckFolder(%s) = %v, want %q", folder, err, want)
+		}
+	}
+}
+
+// A watch that cannot read its whole folder says so, rather than miss new
+// files that sort after the ones it read.
+func TestChangesTooMany(t *testing.T) {
+	f, a := newFake(t)
+	at := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
+	for i := range maxWatchPages + 1 {
+		f.put(fmt.Sprintf("docs/in/%03d.txt", i), "x", at)
+	}
+	f.page = 1
+	if _, _, err := a.Changes(context.Background(), f.conn(""), "docs/in/", "1:1"); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -38,6 +38,9 @@ type Client struct {
 	hc         *http.Client
 	oauth, api string
 	scopes     []string
+	// Forbidden says what else than a scope LinkedIn may refuse a call
+	// for, such as a role on a page.
+	Forbidden string
 }
 
 func New(opts connectors.Options, scopes ...string) *Client {
@@ -215,6 +218,9 @@ func (c *Client) refused(conn connectors.Connection, err error) error {
 		}
 		return fmt.Errorf("LinkedIn does not accept the access token; it lasts 60 days, so make a new one (%w)", err)
 	case http.StatusForbidden:
+		if c.Forbidden != "" {
+			return fmt.Errorf("LinkedIn does not let the token do this. %s; it also needs the scopes %s (%w)", c.Forbidden, c.scopeList(), err)
+		}
 		return fmt.Errorf("LinkedIn does not let the token do this; it needs the scopes %s (%w)", c.scopeList(), err)
 	}
 	return err

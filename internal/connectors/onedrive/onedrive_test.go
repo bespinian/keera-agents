@@ -369,3 +369,15 @@ func TestSearch(t *testing.T) {
 		t.Errorf("forbidden: %v", err)
 	}
 }
+
+// A folder is checked when an agent is connected to it.
+func TestCheckFolder(t *testing.T) {
+	f := newFake(t)
+	a := f.adapter()
+	for folder, want := range map[string]string{"SUB": "", "TXT": "is a file", "NOPE": "no folder NOPE", "../x": "not a drive item id"} {
+		err := a.CheckFolder(context.Background(), conn("pw", drive), folder)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("CheckFolder(%s) = %v, want %q", folder, err, want)
+		}
+	}
+}

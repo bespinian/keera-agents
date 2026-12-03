@@ -52,6 +52,8 @@ type Adapter struct {
 
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{c: li.New(opts, "r_basicprofile", "r_organization_social", "w_organization_social", "rw_organization_admin")}
+	// A page's analysts may be connected, to read, but not post.
+	a.c.Forbidden = "To post, comment or delete as the page, whoever signed in must be its super admin or content admin"
 	a.Set = a.toolSet()
 	a.Accounts = a.c.Accounts(app, "To add the connector to an agent with a page, they must be its super admin or content admin.", a.who)
 	return a

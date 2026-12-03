@@ -265,6 +265,16 @@ func TestDomain(t *testing.T) {
 	if err != nil || o.domain != "https://acme.my.salesforce.com" {
 		t.Fatalf("org = %+v, %v", o, err)
 	}
+	// A Lightning page's address leads to the My Domain, where the API is.
+	for in, want := range map[string]string{
+		"https://acme.lightning.force.com/lightning/page/home":              "https://acme.my.salesforce.com",
+		"https://acme--dev.sandbox.lightning.force.com/lightning/o/Account": "https://acme--dev.sandbox.my.salesforce.com",
+	} {
+		o, err := orgOf(connectors.Connection{Config: map[string]string{"domain_url": in, "client_id": "k"}, Secrets: map[string]string{"client_secret": "s"}})
+		if err != nil || o.domain != want {
+			t.Errorf("orgOf(%s) = %s, %v", in, o.domain, err)
+		}
+	}
 }
 
 // A person's token goes to the org's own server, and is never swapped for

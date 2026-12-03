@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -136,9 +137,19 @@ func orgOf(conn connectors.Connection) (org, error) {
 	if raw == "" || !ok {
 		return o, errors.New("the My Domain URL must be https://, such as https://acme.my.salesforce.com")
 	}
-	// People paste the address of any page in the org; only its server counts.
+	// People paste the address of any page in the org; only its server
+	// counts. Lightning pages are on another server than the API and
+	// sign-in, which are on the My Domain: acme.lightning.force.com is
+	// acme.my.salesforce.com, a sandbox's acme--dev.sandbox.… likewise.
 	u, _ := url.Parse(base)
-	o.domain = "https://" + u.Host
+	host := strings.ToLower(u.Hostname())
+	if name, ok := strings.CutSuffix(host, ".lightning.force.com"); ok && name != "" {
+		host = name + ".my.salesforce.com"
+	}
+	if p := u.Port(); p != "" {
+		host = net.JoinHostPort(host, p)
+	}
+	o.domain = "https://" + host
 	if o.clientID == "" || o.secret == "" {
 		return o, errors.New("the consumer key and secret are missing")
 	}

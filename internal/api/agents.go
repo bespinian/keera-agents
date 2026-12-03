@@ -829,6 +829,10 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 		if err := mayNameMailbox(p, desc, c, target); err != nil {
 			return forbid(err.Error())
 		}
+	case in.Mode == store.ModeWatch || in.Mode == store.ModeFiles:
+		if err := s.disp.LookupFolder(r.Context(), c, in.Target, p.UserID); err != nil {
+			return badRequest(err.Error())
+		}
 	case c.PerUser:
 		if _, err := s.disp.ConnFor(r.Context(), c, p.UserID); err != nil {
 			return badRequest(err.Error())

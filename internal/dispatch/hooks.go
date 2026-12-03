@@ -120,8 +120,10 @@ func (d *Dispatcher) receive(ctx context.Context, adapter connectors.Chat, conn 
 		return
 	}
 	if msg.Sender.Email == "" {
-		reply("I could not tell who you are, so I cannot take work from you. " +
-			"Ask an administrator to let the app read people's email addresses.")
+		// Most often the service's lookup of the sender failed or was slow,
+		// which trying again fixes; a missing permission does not change.
+		reply("I could not tell who you are, so I cannot take work from you. Try again in a moment. " +
+			"If it keeps happening, ask an administrator to check that the app may read people's email addresses.")
 		return
 	}
 	u, err := d.gw.UserByEmail(ctx, a.OrgID, msg.Sender.Email)
