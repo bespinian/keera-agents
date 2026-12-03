@@ -24,6 +24,7 @@ import {
   num,
   closeModals,
 } from "./ui.js";
+import { setDayZone } from "./chart.js";
 import { orgChoices, menuOrgs, orgCount, recentOrgs, noteRecent, pickOrg } from "./orgpicker.js";
 import { signIn, returnPath } from "./views/signin.js";
 import { dashboardView } from "./views/dashboard.js";
@@ -94,6 +95,16 @@ const routes = [
     under: "/agents",
     detail: { label: "Agent", view: keyView },
   },
+  // What the agents did, as on Keera Gateway.
+  {
+    path: "/tasks",
+    group: "Work",
+    label: "Tasks",
+    icon: "tasks",
+    view: tasksView,
+    perOrg: "Tasks",
+    detail: { label: "Task", view: taskView },
+  },
   {
     path: "/workspaces",
     group: "Work",
@@ -151,30 +162,11 @@ const routes = [
   // Tasks and machine cost, grouped, as Usage on Keera Gateway.
   {
     path: "/usage",
-    group: "Organisation",
+    group: "Administration",
     label: "Usage",
     icon: "usage",
     view: usageView,
     perOrg: "Tasks and machine costs",
-    admin: true,
-  },
-  // What the agents did, as on Keera Gateway.
-  {
-    path: "/tasks",
-    group: "Activity",
-    label: "Tasks",
-    icon: "tasks",
-    view: tasksView,
-    perOrg: "Tasks",
-    detail: { label: "Task", view: taskView },
-  },
-  {
-    path: "/audit",
-    group: "Administration",
-    label: "Audit log",
-    icon: "audit",
-    view: auditView,
-    perOrg: "Audit log entries",
     admin: true,
   },
   // Only on a deployment that bills machine time.
@@ -187,6 +179,15 @@ const routes = [
     perOrg: "Machine costs",
     admin: true,
     needs: "billing",
+  },
+  {
+    path: "/audit",
+    group: "Administration",
+    label: "Audit log",
+    icon: "audit",
+    view: auditView,
+    perOrg: "Audit log entries",
+    admin: true,
   },
   {
     path: "/organisations",
@@ -765,6 +766,7 @@ async function boot() {
 
   state.me = me;
   setCsrf(me.csrf);
+  setDayZone(me.timezone_default);
   state.orgID = me.org_id || "";
   if (me.unrestricted) {
     state.orgs = await api

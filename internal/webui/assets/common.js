@@ -383,6 +383,18 @@ const TIERS = {
   vm: "VM",
 };
 
+/** byteSize reads a size as people write it, such as "4 GB" or "512mb", as
+ *  the server and Kubernetes want it: 4Gi, 512Mi. One already so stays. */
+export function byteSize(text) {
+  const s = String(text).trim();
+  const m = /^(\d+(?:\.\d+)?)\s*([kmgt])(i?b?)$/i.exec(s);
+  if (!m) return s;
+  const [, n, unit, rest] = m;
+  // A bare small m is Kubernetes' thousandth, not megabytes.
+  if (unit === "m" && !rest) return s;
+  return n + (unit.toLowerCase() === "k" ? "Ki" : unit.toUpperCase() + "i");
+}
+
 /** machineFold is the Machine section of an agent's or a workspace's form.
  *  hints says what its memory and disk are for, and whether the disk is
  *  fixed, as once the machine exists. Empty sizes show the default. value()
@@ -430,8 +442,8 @@ export function machineFold(me, cls, hints) {
   const value = () => ({
     isolation: isolation.value,
     cpu: cpu.value.trim(),
-    memory: memory.value.trim(),
-    disk: disk.value.trim(),
+    memory: byteSize(memory.value),
+    disk: byteSize(disk.value),
   });
   let cost = null;
   if (me.billing) {

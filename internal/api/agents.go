@@ -630,7 +630,7 @@ func (s *Server) setEnabled(enabled, restart bool) machineHandler {
 		case enabled:
 			action = ".start"
 		}
-		s.record(r.Context(), p, a.Kind+action, a.ID, nil)
+		s.record(r.Context(), p, a.Kind+action, a.ID, map[string]any{"name": a.Name})
 		if enabled {
 			err = s.fleet.Start(r.Context(), out)
 		} else {

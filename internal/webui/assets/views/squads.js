@@ -16,6 +16,7 @@ import {
   gone,
   fail,
   confirm,
+  ask,
   field,
   toast,
   replace,
@@ -34,7 +35,7 @@ import {
   plural,
   pad,
 } from "../ui.js";
-import { taskStatePill, taskPath, squadPath, agentPath } from "../common.js";
+import { taskStatePill, taskPath, squadPath, agentPath, isLive } from "../common.js";
 import { render } from "../markdown.js";
 
 /** STATUSES are the columns, in order. */
@@ -410,11 +411,31 @@ export async function squadView(ctx) {
     else if (key === "ArrowRight" && col < STATUSES.length - 1) move(c.id, STATUSES[col + 1][0], Infinity);
   }
 
+  // leaveWork asks, when a card an agent works on moves,
+  // whether to stop that work: moving the card alone does not. It
+  // resolves once that is settled.
+  async function leaveWork(card, status) {
+    // Only while its task is under way: a finished one has nothing to stop.
+    if (status === card.status || !card.task_id || !isLive(card.task_state)) return;
+    const who = card.agent_name || "The agent";
+    const stop = await ask({
+      title: `Stop ${who}'s work on it?`,
+      body:
+        `${who} is working on ${card.title}. Moving the card does not stop it: its result is ` +
+        "posted as a comment when it finishes." +
+        (status === "todo" ? " In To do, the card is then worked on again." : ""),
+      confirmLabel: "Stop the work",
+      danger: true,
+    });
+    if (stop) await api.cancelTask(card.task_id).catch(() => {});
+  }
+
   /** move shows the card in its new place at once, and puts it back if the
    *  server refuses. */
   async function move(id, status, index) {
     const card = cards.find((c) => c.id === id);
     if (!card) return;
+    if (status !== card.status) await leaveWork(card, status);
     const at = columnOf(cards, card.status, id).findIndex((c) => c.position > card.position);
     const current = at < 0 ? columnOf(cards, card.status, id).length : at;
     if (status === card.status && Math.min(index, columnOf(cards, status, id).length) === current) return;
@@ -484,6 +505,19 @@ export async function squadView(ctx) {
       labels: h("input", { class: "input", value: (c.labels || []).join(", "), placeholder: "finance, urgent" }),
       due: h("input", { class: "input", type: "date", value: dueDay(c.due_at) }),
     };
+    // A card with an agent in Backlog waits there, which is easy to miss.
+    const waits = h("div", { class: "hint" });
+    const hint = () => {
+      const named = f.agent.selectedOptions[0];
+      waits.textContent =
+        f.status.value === "backlog" && f.agent.value
+          ? `It waits in Backlog. Put it in To do for ${named ? named.textContent : "the agent"} to start now.`
+          : "";
+      waits.hidden = !waits.textContent;
+    };
+    f.status.addEventListener("change", hint);
+    f.agent.addEventListener("change", hint);
+    hint();
     f.el = [
       field("Title", f.title),
       field("Details", f.body, "The agent reads this as its task."),
@@ -493,6 +527,7 @@ export async function squadView(ctx) {
         field("Column", f.status),
         field("Agent", f.agent, "Works on it once it is in To do. Without one, the lead picks a member."),
       ),
+      waits,
       h("div", { class: "field-row" }, field("Labels", f.labels, "Comma separated."), field("Due", f.due)),
     ];
     f.values = () => {
@@ -649,6 +684,10 @@ export async function squadView(ctx) {
       field("Comments", [
         thread,
         reply,
+        // Agents read comments when they take the card, not as they come.
+        c.status !== "todo" && c.status !== "in_progress" && (c.agent_id || squad.lead_id)
+          ? h("div", { class: "hint" }, "To have the agent act on a comment, move the card to To do.")
+          : null,
         h("div", { class: "row", style: { marginTop: "6px" } }, h("div", { class: "spacer" }), send),
       ]),
     );
@@ -677,8 +716,10 @@ export async function squadView(ctx) {
         // A column is sent only when the user picked a new one: the agent
         // may have moved the card since the dialog opened, and sending the
         // old column would move it back.
-        if (values.status !== c.status) Object.assign(values, placeCard(cards, c.id, values.status, Infinity));
-        else delete values.status;
+        if (values.status !== c.status) {
+          await leaveWork(c, values.status);
+          Object.assign(values, placeCard(cards, c.id, values.status, Infinity));
+        } else delete values.status;
         // A comment left in the box goes with the save, not lost.
         const text = reply.value.trim();
         if (text) await api.comment(c.id, text);

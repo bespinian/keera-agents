@@ -78,16 +78,16 @@ func (c Class) Validate() error {
 	// Zero would mean no limit at all to both drivers. So would a value the
 	// podman driver rounds down to zero, such as a memory of 500m bytes.
 	for _, q := range []struct {
-		name, v, min string
-		atLeast      float64
+		name, v, min, like string
+		atLeast            float64
 	}{
-		{"CPU", c.CPU, "10m", 0.01},
-		{"memory", c.Memory, "64Mi", 64 << 20},
-		{"disk", c.Disk, "64Mi", 64 << 20},
+		{"CPU", c.CPU, "10m", "0.5 or 2", 0.01},
+		{"memory", c.Memory, "64Mi", "512Mi or 4Gi", 64 << 20},
+		{"disk", c.Disk, "64Mi", "10Gi", 64 << 20},
 	} {
 		n, err := parseQuantity(q.v)
 		if err != nil || n <= 0 {
-			return fmt.Errorf("%s must be a size such as 2, 500m or 4Gi, not %q", q.name, q.v)
+			return fmt.Errorf("%s must be a size such as %s, not %q", q.name, q.like, q.v)
 		}
 		if n < q.atLeast {
 			return fmt.Errorf("%s must be at least %s, not %q", q.name, q.min, q.v)

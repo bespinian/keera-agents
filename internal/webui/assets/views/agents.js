@@ -357,7 +357,7 @@ export async function agentForm(ctx, agent) {
   });
 
   const machine = machineFold(me, a.class || {}, {
-    memory: "Such as 512Mi or 2Gi.",
+    memory: "Such as 512 MB or 2 GB.",
     disk: "Its files and memory. They survive restarts. Fixed once the agent exists.",
     diskFixed: Boolean(agent),
   });
@@ -386,6 +386,10 @@ export async function agentForm(ctx, agent) {
       instructions,
       "What it does and how. It reads these before every task, like a job description.",
     ),
+    // Not under Advanced: it decides whether colleagues can use it at all,
+    // as in a team chat.
+    field("Who may give it work", access, accessHint),
+    emailsField,
     field(
       "Tools",
       h(
@@ -399,17 +403,11 @@ export async function agentForm(ctx, agent) {
     machine.el,
     fold(
       "Advanced",
-      h(
-        "div",
-        { class: "field-row" },
-        field("Who may give it work", access, accessHint),
-        field(
-          "Monthly budget in CHF",
-          budget,
-          "What its model calls may cost each month. Once spent, it takes no more tasks until the next month.",
-        ),
+      field(
+        "Monthly budget in CHF",
+        budget,
+        "What its model calls may cost each month. Once spent, it takes no more tasks until the next month.",
       ),
-      emailsField,
       field(
         "Max steps per task",
         maxSteps,

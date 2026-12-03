@@ -255,10 +255,13 @@ func TestAccounts(t *testing.T) {
 			Error        string `json:"error"`
 		} `json:"sign_in_result"`
 	}
+	// A sign-in the state vouches for goes back to its connector; another
+	// to the list. Either reads how it went.
 	listWith := func(res *http.Response) {
 		t.Helper()
-		if res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/connectors" {
-			t.Fatalf("callback: %d %s", res.StatusCode, res.Header.Get("Location"))
+		if loc := res.Header.Get("Location"); res.StatusCode != http.StatusFound ||
+			(loc != "/connectors" && loc != "/connectors/"+conn.ID) {
+			t.Fatalf("callback: %d %s", res.StatusCode, loc)
 		}
 		list.Result = nil
 		got := raw("GET", "/api/v1/connections", cookieOf(res, "keera_agents_account_result"))
@@ -275,6 +278,20 @@ func TestAccounts(t *testing.T) {
 	if list.Result == nil || list.Result.Error != "" || list.Result.ConnectionID != conn.ID ||
 		list.Data[0].Account == nil || list.Data[0].Account.Account != "ada@acme.ch" {
 		t.Fatalf("signed in: %+v %+v", list.Result, list.Data)
+	}
+	// The connector's own page shows it too, where the sign-in returns.
+	res := signIn("good")
+	if loc := res.Header.Get("Location"); loc != "/connectors/"+conn.ID {
+		t.Fatalf("callback went to %s, want the connector", loc)
+	}
+	var one struct {
+		Result *struct {
+			ConnectionID string `json:"connection_id"`
+		} `json:"sign_in_result"`
+	}
+	got := raw("GET", "/api/v1/connections/"+conn.ID, cookieOf(res, "keera_agents_account_result"))
+	if err := json.NewDecoder(got.Body).Decode(&one); err != nil || one.Result == nil || one.Result.ConnectionID != conn.ID {
+		t.Fatalf("the connector does not say how the sign-in went: %v %+v", err, one.Result)
 	}
 	// A state from another browser's sign-in connects nothing.
 	start := raw("POST", "/api/v1/connections/"+conn.ID+"/account")

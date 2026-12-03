@@ -293,6 +293,14 @@ export function axisMoney(micros) {
   return compact(Math.round(v));
 }
 
+let dayZone;
+
+/** setDayZone names the time zone the server counts days in, so a day's
+ *  label is that day wherever the reader is. */
+export function setDayZone(zone) {
+  dayZone = zone || undefined;
+}
+
 function bucketLabel(iso, bucket, long) {
   const d = new Date(iso);
   if (bucket === "hour") {
@@ -300,7 +308,12 @@ function bucketLabel(iso, bucket, long) {
       ? d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
       : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   }
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  try {
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: dayZone });
+  } catch {
+    // A zone this browser does not know: its own.
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
 }
 
 /** niceCeil rounds a scale's top up to 1, 1.5, 2, 3 or 5 times a power of ten. */

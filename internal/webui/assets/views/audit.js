@@ -112,7 +112,13 @@ export async function auditView() {
       },
       {
         label: "Target",
-        cell: (e) => (e.target ? h("span", { class: "mono muted", style: { fontSize: "12px" } }, e.target) : dash()),
+        // Its name when the entry has one, as people know it; the id on hover.
+        cell: (e) =>
+          e.detail?.name
+            ? h("span", { title: e.target || null }, e.detail.name)
+            : e.target
+              ? h("span", { class: "mono muted", style: { fontSize: "12px" } }, e.target)
+              : dash(),
       },
     ],
     rows,

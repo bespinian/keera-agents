@@ -49,7 +49,7 @@ export async function bindingsTab(ctx, agent) {
           "button",
           { class: "btn btn-primary", onClick: () => addBinding(ctx, agent, connections, kinds) },
           icon(icons.plus),
-          "Add connector",
+          "Connect",
         )
       : null;
 
@@ -60,8 +60,10 @@ export async function bindingsTab(ctx, agent) {
     !connections.length
       ? banner(
           "info",
-          "There are no connectors yet, such as to a chat, a file store or a CRM. ",
-          admin ? [link(ctx, "/connectors", "Add a connector"), " first."] : "An administrator adds connectors.",
+          "This organisation has no connectors yet, such as to a chat, a file store or a CRM. ",
+          admin
+            ? ["Add one on the ", link(ctx, "/connectors", "Connectors"), " page first."]
+            : "An administrator adds them.",
         )
       : null,
     noShell ? banner("warn", NO_SHELL) : null,
@@ -126,12 +128,13 @@ export async function bindingsTab(ctx, agent) {
             agent.can_edit
               ? iconButton(
                   icons.trash,
-                  "Remove this connector",
+                  "Disconnect it from here",
                   () =>
                     confirm({
-                      title: `Remove ${b.label || targetText(b, kinds)}?`,
+                      title: `Disconnect ${agent.name} from ${b.label || targetText(b, kinds)}?`,
                       body:
-                        isApp(b, kinds)
+                        // The organisation's connector stays: only this link goes.
+                        (isApp(b, kinds)
                           ? `${agent.name} no longer shows in ${b.connection_name}. Its tasks stay in Tasks.`
                           : b.mode === "chat"
                             ? `${agent.name} stops answering there. Schedules that reply there keep their results in Tasks.`
@@ -139,14 +142,15 @@ export async function bindingsTab(ctx, agent) {
                             ? `${agent.name} can no longer clone or push to it. Its branches and pull requests stay.`
                             : b.mode === "read" || b.mode === "write"
                               ? `${agent.name} loses the tools of this connector. What it changed there stays.`
-                              : `${agent.name} stops using this folder. Its files stay where they are.`,
-                      confirmLabel: "Remove connector",
+                              : `${agent.name} stops using this folder. Its files stay where they are.`) +
+                        ` The ${b.connection_name} connector stays.`,
+                      confirmLabel: "Disconnect",
                       danger: true,
                       onConfirm: () => api.deleteBinding(b.id),
-                      done: "Connector removed",
+                      done: "Disconnected",
                       ctx,
                     }),
-                  { danger: true, label: `Remove ${b.label || targetText(b, kinds)}` },
+                  { danger: true, label: `Disconnect from ${b.label || targetText(b, kinds)}` },
                 )
               : null,
         },
@@ -428,7 +432,7 @@ function addBinding(ctx, agent, connections, kinds) {
   }
 
   formModal({
-    title: `Add a connector to ${agent.name}`,
+    title: `Connect ${agent.name}`,
     wide: true,
     body: h(
       "form",
@@ -441,8 +445,8 @@ function addBinding(ctx, agent, connections, kinds) {
       field("Display name", label, "Optional. How it shows here, such as #sales or Invoices."),
       promptField,
     ),
-    submitLabel: "Add connector",
-    done: "Connector added",
+    submitLabel: "Connect",
+    done: "Connected",
     ctx,
     submit: () => {
       if (targetField.hidden) target.value = "*";

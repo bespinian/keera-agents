@@ -23,6 +23,7 @@ import {
   taskPath,
   shellArg,
   sshHost,
+  byteSize,
   callsTools,
 } from "../assets/common.js";
 import { modesFor } from "../assets/views/bindings.js";
@@ -202,6 +203,24 @@ test("every stops when told to", async (t) => {
   });
   t.mock.timers.tick(3000);
   assert.equal(runs, 1);
+});
+
+test("byteSize reads sizes as people write them", () => {
+  for (const [typed, want] of [
+    ["4 GB", "4Gi"],
+    ["4gb", "4Gi"],
+    ["512 MB", "512Mi"],
+    ["1.5 GB", "1.5Gi"],
+    ["4G", "4Gi"],
+    ["64 KB", "64Ki"],
+    ["4Gi", "4Gi"],
+    ["2", "2"],
+    ["500m", "500m"],
+    ["", ""],
+    ["lots", "lots"],
+  ]) {
+    assert.equal(byteSize(typed), want, typed);
+  }
 });
 
 test("sshHost is the name, or the id when ssh would refuse the name", () => {

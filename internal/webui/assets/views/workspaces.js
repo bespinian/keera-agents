@@ -223,7 +223,7 @@ export async function workspaceForm(ctx, workspace) {
   });
 
   const machine = machineFold(ctx.state.me, w.class || {}, {
-    memory: "Such as 2Gi or 8Gi.",
+    memory: "Such as 2 GB or 8 GB.",
     disk: "Your files and what you install. Fixed once the workspace exists.",
     diskFixed: Boolean(workspace),
   });
