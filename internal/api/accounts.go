@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/bespinian/keera-agents/internal/store"
 )
@@ -62,7 +63,11 @@ func (s *Server) signInCallback(w http.ResponseWriter, r *http.Request) {
 	msg, started := pending.check(ok, q)
 	// Only a return the state vouches for names the connector or shows the
 	// service's error.
-	if started && q.Get("error") != "" {
+	switch {
+	case started && q.Get("error") == "access_denied":
+		// OAuth's word for a person who cancelled, or was not let in.
+		msg = "you cancelled, or the service did not let you in"
+	case started && q.Get("error") != "":
 		msg = "the service did not sign you in (" + trim(q.Get("error"), 60) + ")"
 	}
 	if msg != "" {
@@ -102,14 +107,19 @@ func (s *Server) signInCallback(w http.ResponseWriter, r *http.Request) {
 	s.signedInTo(w, r, c.ID, "")
 }
 
-// signedInTo goes back to the connectors with how the sign-in went.
+// signedInTo goes back to the connector, or to the list when it is not
+// known, with how the sign-in went.
 func (s *Server) signedInTo(w http.ResponseWriter, r *http.Request, connectionID, msg string) {
 	if err := s.setSealed(w, signInResultCookie, signInResultPath,
 		signInResult{ConnectionID: connectionID, Error: msg}, errorTTL); err != nil {
 		s.answer(w, err)
 		return
 	}
-	http.Redirect(w, r, "/connectors", http.StatusFound)
+	back := "/connectors"
+	if connectionID != "" {
+		back += "/" + url.PathEscape(connectionID)
+	}
+	http.Redirect(w, r, back, http.StatusFound)
 }
 
 // disconnectAccount forgets the caller's own sign-in to a connector.

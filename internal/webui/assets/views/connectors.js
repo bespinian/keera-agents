@@ -12,6 +12,8 @@ import {
   fail,
   modal,
   confirm,
+  ask,
+  lowerFirst,
   kindMark,
   replace,
   table,
@@ -168,11 +170,24 @@ function accountControl(ctx, c) {
         { class: "small", title: "Agents act as this account in the work you give them" },
         `You: ${c.account.account || "connected"}`,
       ),
-      busyButton({ class: "btn btn-sm", title: "Agents stop acting as you here" }, "Disconnect", async () => {
-        await api.disconnectAccount(c.id);
-        toast(`Your account is disconnected from ${c.name}`, "good");
-        ctx.reload();
-      }),
+      h(
+        "button",
+        {
+          class: "btn btn-sm",
+          title: "Agents stop acting as you here",
+          onClick: () =>
+            confirm({
+              title: `Disconnect your account from ${c.name}?`,
+              body: "Agents stop acting as you here. Work you give them that needs it fails until you connect again.",
+              confirmLabel: "Disconnect",
+              danger: true,
+              onConfirm: () => api.disconnectAccount(c.id),
+              done: `Your account is disconnected from ${c.name}`,
+              ctx,
+            }),
+        },
+        "Disconnect",
+      ),
     );
   }
   return busyButton(
@@ -237,15 +252,28 @@ export async function connectorView(ctx) {
   callbackURL = kindsRes.callback_url || "";
   const kind = kinds.find((k) => k.kind === c.kind) || {};
   const admin = isAdmin(ctx);
+  signInResult(c.sign_in_result, [c]);
   ctx.setTitle(c.name, kindLabel(c.kind, kinds), h("span", { class: "tile-mark" }, kindMark(c.kind, kinds)));
 
   const controls = admin
     ? [
-        checkButton(
-          "Check that the service still accepts its credentials",
-          () => api.checkConnection(c.id),
-          () => ({ label: "Works", tone: "good", title: "The service accepted the credentials" }),
-        ),
+        // Where each person signs in, only the app's own credentials can
+        // be checked here: a person's sign-in shows when they connect.
+        c.per_user
+          ? checkButton(
+              "Check that the service still accepts the app's ID and secret",
+              () => api.checkConnection(c.id),
+              () => ({
+                label: "App works",
+                tone: "good",
+                title: "The service accepted the app's ID and secret. Connect your account to test signing in.",
+              }),
+            )
+          : checkButton(
+              "Check that the service still accepts its credentials",
+              () => api.checkConnection(c.id),
+              () => ({ label: "Works", tone: "good", title: "The service accepted the credentials" }),
+            ),
         h("button", { class: "btn", onClick: () => openEditor(ctx, kinds, c) }, "Edit"),
         h("button", { class: "btn btn-danger", onClick: () => deleteConnector(ctx, c) }, "Delete"),
       ]
@@ -655,6 +683,23 @@ function openEditor(ctx, kinds, conn, kind = null) {
           if (v) secrets[f.name] = v;
         } else config[f.name] = v;
       }
+      // People's sign-ins were given for the old address, so the server
+      // forgets them. That is asked first.
+      const moved =
+        conn?.per_user &&
+        Object.values(inputs).find(
+          ({ f }) => f.endpoint && (config[f.name] ?? "") !== ((conn.config || {})[f.name] ?? ""),
+        );
+      if (
+        moved &&
+        !(await ask({
+          title: `Change the ${lowerFirst(moved.f.label)}?`,
+          body: "Everyone who connected their own account must connect it again: their sign-ins were for the old address.",
+          confirmLabel: "Change it",
+          danger: true,
+        }))
+      )
+        return false;
       return conn
         ? api.updateConnection(conn.id, { name: name.value.trim(), config, secrets })
         : api.createConnection({ kind: kind.kind, name: name.value.trim(), config, secrets, per_user: perUser });

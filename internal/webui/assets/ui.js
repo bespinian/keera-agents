@@ -1444,8 +1444,9 @@ export function closeModals() {
 /** modal opens a dialog and returns a close function. With guard, a dialog
  *  whose fields were changed asks before Escape, a click beside it, Close or
  *  Cancel throws the changes away. actions(close, dismiss) gets both: close
- *  for after the work is done, dismiss for leaving it. */
-export function modal({ title, subtitle, body, actions, wide, guard }) {
+ *  for after the work is done, dismiss for leaving it. onClose is called
+ *  however it closes. */
+export function modal({ title, subtitle, body, actions, wide, guard, onClose }) {
   const overlay = h("div", { class: "overlay" });
   // Focus returns here on close, so a keyboard user keeps their place.
   const opener = document.activeElement;
@@ -1459,6 +1460,7 @@ export function modal({ title, subtitle, body, actions, wide, guard }) {
     openModals.splice(openModals.indexOf(self), 1);
     document.removeEventListener("keydown", onKey, true);
     if (opener && opener.isConnected) opener.focus();
+    onClose?.();
   };
   self.close = close;
   const dismiss = () => {
@@ -1665,9 +1667,37 @@ export function confirm({ title, body, confirmLabel = "Confirm", cancelLabel, da
   });
 }
 
+/** ask asks before something, from inside another dialog's work, and
+ *  resolves to whether the person went ahead. Escape or a click beside it
+ *  is a no. */
+export function ask({ title, body, confirmLabel = "Continue", danger }) {
+  return new Promise((resolve) => {
+    let yes = false;
+    modal({
+      title,
+      body: h("div", { class: "muted" }, body),
+      onClose: () => resolve(yes),
+      actions: (close) => [
+        h("button", { class: "btn", onClick: close }, "Cancel"),
+        h(
+          "button",
+          {
+            class: "btn " + (danger ? "btn-danger" : "btn-primary"),
+            onClick: () => {
+              yes = true;
+              close();
+            },
+          },
+          confirmLabel,
+        ),
+      ],
+    });
+  });
+}
+
 let toastHost;
 
-export function toast(message, tone = "") {
+export function toast(message, tone = "", { sticky } = {}) {
   if (!toastHost) {
     // A live region, so screen readers announce toasts.
     toastHost = h("div", {
@@ -1679,8 +1709,11 @@ export function toast(message, tone = "") {
   }
   const el = h("div", { class: "toast " + tone }, message);
   toastHost.append(el);
+  // A sticky one stays until it is removed, as when what it asks is done.
+  if (sticky) return el;
   // Bad news and warnings stay longer: they say what to do next.
   setTimeout(() => el.remove(), tone === "bad" || tone === "warn" ? 7000 : 3500);
+  return el;
 }
 
 export async function copyText(text) {

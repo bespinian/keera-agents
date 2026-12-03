@@ -116,10 +116,17 @@ func (s *Server) getConnection(w http.ResponseWriter, r *http.Request, p Princip
 	if v.Account, err = s.ownAccount(ctx, p, c); err != nil {
 		return err
 	}
+	// How the caller's sign-in to this connector went, shown once.
+	var signIn *signInResult
+	if res := (signInResult{}); s.readSealed(r, signInResultCookie, &res) && res.ConnectionID == c.ID {
+		s.clearCookie(w, signInResultCookie, signInResultPath)
+		signIn = &res
+	}
 	return writeJSON(w, http.StatusOK, struct {
 		connectionView
-		Uses []store.Binding `json:"uses"`
-	}{v, bindings})
+		Uses         []store.Binding `json:"uses"`
+		SignInResult *signInResult   `json:"sign_in_result,omitempty"`
+	}{v, bindings, signIn})
 }
 
 type connectionInput struct {

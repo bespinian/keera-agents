@@ -23,6 +23,14 @@ export function setCsrf(token) {
 
 let orgID = "";
 
+let onSignedOut = null;
+
+/** whenSignedOut calls fn when a call finds that the sign-in has ended, as
+ *  overnight in a tab left open. null stops it. */
+export function whenSignedOut(fn) {
+  onSignedOut = fn;
+}
+
 /** setOrg names the organisation an operator's calls are for. Empty is
  *  their own. */
 export function setOrg(id) {
@@ -69,6 +77,7 @@ async function request(method, path, body, { raw, signal } = {}) {
     }
   }
   if (!res.ok) {
+    if (res.status === 401 && onSignedOut) onSignedOut();
     const err = payload && payload.error ? payload.error : {};
     throw new ApiError(res.status, sentence(err.message) || fallback(res.status), err.code);
   }

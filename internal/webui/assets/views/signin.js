@@ -3,10 +3,30 @@
 // is asked for when there is no other way in, or at ?operator_key=1.
 
 import { api } from "../api.js";
-import { h, icon, icons, idpMark, replace, brandMark, banner, field } from "../ui.js";
+import { h, icon, icons, idpMark, replace, brandMark, banner, field, remember, remembered } from "../ui.js";
+
+const RETURN_KEY = "keera.return";
+
+/** returnPath is the page someone opened before they had to sign in, if
+ *  it was lately, once: the gateway brings them back to the start. */
+export function returnPath() {
+  let saved = null;
+  try {
+    saved = JSON.parse(remembered(RETURN_KEY) || "null");
+  } catch {
+    // Nothing usable was kept.
+  }
+  remember(RETURN_KEY, null);
+  if (!saved || typeof saved.path !== "string" || Date.now() - saved.at > 10 * 60 * 1000) return null;
+  // Only a path of this panel, never another site.
+  return saved.path.startsWith("/") && !saved.path.startsWith("//") ? saved.path : null;
+}
 
 export async function signIn(root) {
   document.title = "Sign in · Keera Agents";
+  if (location.pathname !== "/") {
+    remember(RETURN_KEY, JSON.stringify({ path: location.pathname + location.search, at: Date.now() }));
+  }
   // The last sign-in error comes with the config, only once.
   let error = "";
   let cfg = null;

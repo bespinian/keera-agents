@@ -2,7 +2,7 @@
 // Keera Gateway control panel, so someone who knows one finds their way in
 // the other.
 
-import { api, setCsrf, setOrg as setApiOrg, ApiError } from "./api.js";
+import { api, setCsrf, setOrg as setApiOrg, ApiError, whenSignedOut } from "./api.js";
 import {
   h,
   icon,
@@ -25,7 +25,7 @@ import {
   closeModals,
 } from "./ui.js";
 import { orgChoices, menuOrgs, orgCount, recentOrgs, noteRecent, pickOrg } from "./orgpicker.js";
-import { signIn } from "./views/signin.js";
+import { signIn, returnPath } from "./views/signin.js";
 import { dashboardView } from "./views/dashboard.js";
 import { agentsView } from "./views/agents.js";
 import { agentView } from "./views/agent.js";
@@ -692,8 +692,26 @@ async function signOut() {
   location.href = "/";
 }
 
+/** signedOut tells someone whose sign-in ended while they worked. Signing in
+ *  again in another tab keeps what they typed here, to try again. */
+let signedOutNote = null;
+function signedOut() {
+  if (signedOutNote?.isConnected) return;
+  signedOutNote = toast(
+    [
+      "Your sign-in has ended. ",
+      h("a", { href: "/", target: "_blank", rel: "noopener" }, "Sign in again"),
+      " in a new tab, then try again here.",
+    ],
+    "bad",
+    { sticky: true },
+  );
+}
+
 async function boot() {
   applyTheme(currentTheme());
+  whenSignedOut(null);
+  signedOutNote?.remove();
   root.replaceChildren();
   root.classList.add("boot");
   root.append(h("div", { class: "boot-mark" }));
@@ -708,6 +726,19 @@ async function boot() {
       return signIn(root);
     }
     root.classList.remove("boot");
+    // Someone in no organisation yet may have signed in with the wrong
+    // account, or have an invitation to accept in Keera Gateway.
+    const noOrg = err instanceof ApiError && err.code === "no_org";
+    const gateway = h("span");
+    if (noOrg) {
+      api
+        .authConfig()
+        .then((cfg) => {
+          if (cfg.gateway_url)
+            replace(gateway, h("a", { class: "btn", href: cfg.gateway_url, rel: "noopener" }, "Open Keera Gateway"));
+        })
+        .catch(() => {});
+    }
     return replace(
       root,
       h(
@@ -717,11 +748,20 @@ async function boot() {
           "div",
           { class: "signin-card" },
           banner("bad", err.message || "Keera Agents is unreachable."),
-          h("button", { class: "btn", onClick: boot }, "Try again"),
+          h(
+            "div",
+            { class: "row" },
+            h("button", { class: "btn", onClick: boot }, "Try again"),
+            noOrg ? [gateway, h("button", { class: "btn", onClick: signOut }, "Sign out")] : null,
+          ),
         ),
       ),
     );
   }
+  whenSignedOut(signedOut);
+  // Back where they were before they had to sign in.
+  const back = location.pathname === "/" ? returnPath() : null;
+  if (back) history.replaceState({}, "", back);
 
   state.me = me;
   setCsrf(me.csrf);
