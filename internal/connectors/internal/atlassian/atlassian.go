@@ -172,9 +172,9 @@ func (c *Client) Accounts(scopes ...string) oauth.Accounts {
 				"Only Atlassian Cloud signs people in.",
 		},
 		App: func(conn connectors.Connection) (oauth.App, error) {
-			id, secret := web.Value(conn, "client_id"), web.Value(conn, "client_secret")
-			if id == "" || secret == "" {
-				return oauth.App{}, errors.New("the client ID or secret is missing")
+			id, secret, err := oauth.ClientOf(conn)
+			if err != nil {
+				return oauth.App{}, err
 			}
 			return oauth.App{
 				AuthURL: c.auth + "/authorize", TokenURL: c.auth + "/oauth/token", ClientID: id, Secret: secret,

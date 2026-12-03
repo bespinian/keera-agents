@@ -111,7 +111,8 @@ func describe(expr string) string {
 	if err != nil {
 		return expr
 	}
-	return strings.ToLower(c.Describe()[:1]) + c.Describe()[1:]
+	s := c.Describe()
+	return strings.ToLower(s[:1]) + s[1:]
 }
 
 // PickUpCards starts a task for every card in To do that has an agent.
@@ -214,14 +215,10 @@ func (d *Dispatcher) leadsTeam(ctx context.Context, c store.Card, q store.Squad)
 	if q.LeadID == nil || *q.LeadID != *c.AgentID || c.Depth >= store.MaxCardDepth {
 		return nil
 	}
-	agents, err := d.st.Agents(ctx, c.OrgID)
+	byID, err := d.agentsByID(ctx, c.OrgID)
 	if err != nil {
 		d.log.Warn("could not read a squad's agents", "squad", q.ID, "error", err)
 		return nil
-	}
-	byID := map[string]store.Agent{}
-	for _, x := range agents {
-		byID[x.ID] = x
 	}
 	u, gone, err := d.requester(ctx, c.OrgID, c.RequestedByID)
 	if err != nil {
@@ -523,7 +520,7 @@ func (d *Dispatcher) deliver(ctx context.Context, t store.Task) error {
 			return errors.New("the schedule's chat is gone")
 		}
 		if err != nil {
-			return fmt.Errorf("%w: %w", errNotSent, err)
+			return notSent(err)
 		}
 		if b.Target == store.AnyConversation {
 			return errors.New("the schedule's chat takes every conversation, so it names none to post in")
@@ -541,11 +538,11 @@ func (d *Dispatcher) send(ctx context.Context, connectionID string, to connector
 		return err
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %w", errNotSent, err)
+		return notSent(err)
 	}
 	_, err = adapter.Send(ctx, conn, to, text)
 	if unreached(err) {
-		return fmt.Errorf("%w: %w", errNotSent, err)
+		return notSent(err)
 	}
 	return err
 }
@@ -571,6 +568,8 @@ func replyTarget(o store.Origin) connectors.Target {
 // can be tried again, for up to retryFor after the task finished.
 var errNotSent = errors.New("not sent")
 
+func notSent(err error) error { return fmt.Errorf("%w: %w", errNotSent, err) }
+
 // retryFor bounds the retries, so a result that cannot be sent is reported
 // and stops being tried every round.
 const retryFor = time.Hour
@@ -587,7 +586,7 @@ func (d *Dispatcher) deliverCard(ctx context.Context, t store.Task) error {
 		return nil // the card was deleted meanwhile
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %w", errNotSent, err)
+		return notSent(err)
 	}
 	// Only move a card that is still where the agent left it; a person may
 	// have moved it meanwhile.
@@ -598,7 +597,7 @@ func (d *Dispatcher) deliverCard(ctx context.Context, t store.Task) error {
 		if t.State == store.TaskSucceeded {
 			n, err := d.st.CountChildCards(ctx, card.ID, t.CreatedAt)
 			if err != nil {
-				return fmt.Errorf("%w: %w", errNotSent, err)
+				return notSent(err)
 			}
 			waits = n > 0
 		}
@@ -611,14 +610,14 @@ func (d *Dispatcher) deliverCard(ctx context.Context, t store.Task) error {
 			err = d.st.MoveCard(ctx, card.ID, store.CardBacklog, nil)
 		}
 		if err != nil {
-			return fmt.Errorf("%w: %w", errNotSent, err)
+			return notSent(err)
 		}
 	}
 	agentID := t.AgentID
 	if _, err := d.st.AddComment(ctx, store.Comment{
 		ID: id.New("cmt"), CardID: card.ID, Author: t.AgentName, AgentID: &agentID, Body: ResultText(t),
 	}); err != nil {
-		return fmt.Errorf("%w: %w", errNotSent, err)
+		return notSent(err)
 	}
 	return nil
 }

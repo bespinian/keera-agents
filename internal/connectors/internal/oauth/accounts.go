@@ -179,6 +179,16 @@ func NeedToken(conn connectors.Connection) error {
 	return nil
 }
 
+// ClientOf is the OAuth client a connector's settings name: its ID and
+// secret, both required.
+func ClientOf(conn connectors.Connection) (id, secret string, err error) {
+	id, secret = web.Value(conn, "client_id"), web.Value(conn, "client_secret")
+	if id == "" || secret == "" {
+		return "", "", errors.New("the client ID or secret is missing")
+	}
+	return id, secret, nil
+}
+
 // TokenOf is the token a call carries: the person's on a connector people
 // sign in to, otherwise the setting named field. missing is the error when
 // that setting is empty.

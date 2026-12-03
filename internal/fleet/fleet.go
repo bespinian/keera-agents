@@ -141,8 +141,7 @@ func (m *Manager) CheckClass(c runtime.Class) error { return m.opts.Limits.Check
 // an image can hold it for minutes, and callers behind it have deadlines of
 // their own.
 func (m *Manager) lock(ctx context.Context, id string) (func(), error) {
-	held, _ := m.locks.LoadOrStore(id, make(chan struct{}, 1))
-	ch := held.(chan struct{})
+	ch := m.lockOf(id)
 	select {
 	case ch <- struct{}{}:
 		return func() { <-ch }, nil
@@ -163,14 +162,19 @@ func (m *Manager) forget(id string) {
 
 // tryLock takes the agent's lock if it is free.
 func (m *Manager) tryLock(id string) (func(), bool) {
-	held, _ := m.locks.LoadOrStore(id, make(chan struct{}, 1))
-	ch := held.(chan struct{})
+	ch := m.lockOf(id)
 	select {
 	case ch <- struct{}{}:
 		return func() { <-ch }, true
 	default:
 		return nil, false
 	}
+}
+
+// lockOf is the agent's lock: a channel holding one token while taken.
+func (m *Manager) lockOf(id string) chan struct{} {
+	held, _ := m.locks.LoadOrStore(id, make(chan struct{}, 1))
+	return held.(chan struct{})
 }
 
 // keyName is how an agent's key is named in the gateway, so people reading
@@ -464,11 +468,8 @@ func (m *Manager) wake(ctx context.Context, agentID string, wait bool) error {
 		if unlock, err = m.lock(ctx, agentID); err != nil {
 			return err
 		}
-	} else {
-		var ok bool
-		if unlock, ok = m.tryLock(agentID); !ok {
-			return nil
-		}
+	} else if unlock, _ = m.tryLock(agentID); unlock == nil {
+		return nil
 	}
 	defer unlock()
 	a, err := m.st.Agent(ctx, agentID)
@@ -838,10 +839,7 @@ func (m *Manager) CheckOwners(ctx context.Context) {
 			continue
 		}
 		u, err := m.gw.UserByID(ctx, a.OrgID, a.OwnerID)
-		// Only the gateway's own answer counts: a stray 404 would stop every
-		// agent and revoke every key.
-		gone := gateway.IsNotFound(err) || (err == nil && u.Disabled)
-		if !gone {
+		if !gateway.Gone(u, err) {
 			// People change their name in the gateway; the panel shows it.
 			if err == nil && u.Name != a.OwnerName {
 				_ = m.st.SetOwnerName(ctx, a.ID, a.OwnerID, u.Name)

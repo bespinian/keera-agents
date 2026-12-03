@@ -43,8 +43,10 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 	if err != nil {
 		return nil, nil, err
 	}
-	tools := []protocol.ToolSpec{
-		{
+	var tools []protocol.ToolSpec
+	// A workspace has no chats: there is nowhere to send a message.
+	if a.Kind != store.KindWorkspace {
+		tools = append(tools, protocol.ToolSpec{
 			Name: "send_message",
 			Description: "Post a message now, before your final answer: a progress update in the " +
 				"conversation the task came from (leave channel empty), or a message in one of your " +
@@ -53,7 +55,7 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 				"text":{"type":"string","description":"The message, in Markdown."},
 				"channel":{"type":"string","description":"A channel id from the list, or empty for the task's own conversation."}},
 				"required":["text"]}`),
-		},
+		})
 	}
 	squads, err := d.st.AgentSquads(ctx, a.ID)
 	if err != nil {
@@ -112,10 +114,6 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 	tools = append(tools, modelTools(a, folders)...)
 	tools = append(tools, codeTools(bindings)...)
 	tools = append(tools, apiTools(bindings)...)
-	if a.Kind == store.KindWorkspace {
-		// A workspace has no chats: there is nowhere to send a message.
-		tools = slices.DeleteFunc(tools, func(t protocol.ToolSpec) bool { return t.Name == "send_message" })
-	}
 	conn := connected(bindings)
 	for _, q := range squads {
 		name := q.Name
@@ -496,8 +494,8 @@ func squadNames(squads []store.Squad) string {
 }
 
 func (d *Dispatcher) toolListCards(ctx context.Context, a store.Agent, in toolArgs) (any, error) {
-	if in.Status != "" && !slices.Contains(store.CardStatuses, in.Status) {
-		return nil, fmt.Errorf("unknown status %q", in.Status)
+	if err := checkCard("", "", in.Status); err != nil {
+		return nil, err
 	}
 	squads, err := d.st.AgentSquads(ctx, a.ID)
 	if err != nil {
@@ -571,13 +569,9 @@ func (d *Dispatcher) toolListSquads(ctx context.Context, a store.Agent, t store.
 	if err != nil {
 		return nil, err
 	}
-	agents, err := d.st.Agents(ctx, a.OrgID)
+	byID, err := d.agentsByID(ctx, a.OrgID)
 	if err != nil {
 		return nil, err
-	}
-	byID := map[string]store.Agent{}
-	for _, x := range agents {
-		byID[x.ID] = x
 	}
 	u, gone, err := d.requester(ctx, t.OrgID, t.RequestedByID)
 	if err != nil {
@@ -594,6 +588,15 @@ func (d *Dispatcher) toolListSquads(ctx context.Context, a store.Agent, t store.
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+func (d *Dispatcher) agentsByID(ctx context.Context, orgID string) (map[string]store.Agent, error) {
+	agents, err := d.st.Agents(ctx, orgID)
+	byID := make(map[string]store.Agent, len(agents))
+	for _, x := range agents {
+		byID[x.ID] = x
+	}
+	return byID, err
 }
 
 // teammates are the members of q, other than self, that a card for u could
@@ -763,12 +766,9 @@ func (d *Dispatcher) toolCreateCard(ctx context.Context, a store.Agent, t store.
 	if title == "" {
 		return nil, errors.New("a card needs a title")
 	}
-	if err := checkCard(title, value(in.Body)); err != nil {
-		return nil, err
-	}
 	status := cmp.Or(in.Status, store.CardBacklog)
-	if !slices.Contains(store.CardStatuses, status) {
-		return nil, fmt.Errorf("unknown status %q", status)
+	if err := checkCard(title, value(in.Body), status); err != nil {
+		return nil, err
 	}
 	squads, err := d.st.AgentSquads(ctx, a.ID)
 	if err != nil {
@@ -807,8 +807,12 @@ func (d *Dispatcher) toolCreateCard(ctx context.Context, a store.Agent, t store.
 	return viewCard(out, false), nil
 }
 
-// checkCard holds a card to the limits the panel has.
-func checkCard(title, body string) error {
+// checkCard holds a card to the limits the panel has. An empty status
+// passes: it leaves the card's as it is.
+func checkCard(title, body, status string) error {
+	if status != "" && !slices.Contains(store.CardStatuses, status) {
+		return fmt.Errorf("unknown status %q", status)
+	}
 	if len(title) > store.MaxCardTitle {
 		return fmt.Errorf("the title is longer than %d bytes", store.MaxCardTitle)
 	}
@@ -831,11 +835,8 @@ func (d *Dispatcher) toolUpdateCard(ctx context.Context, a store.Agent, t store.
 		c.Body = *in.Body
 	}
 	// Only what is given: a card from before the limits can still move.
-	if err := checkCard(value(in.Title), value(in.Body)); err != nil {
+	if err := checkCard(value(in.Title), value(in.Body), in.Status); err != nil {
 		return nil, err
-	}
-	if s := in.Status; s != "" && !slices.Contains(store.CardStatuses, s) {
-		return nil, fmt.Errorf("unknown status %q", s)
 	}
 	if in.Agent != nil {
 		if c.AgentID, err = memberRef(q, *in.Agent); err != nil {

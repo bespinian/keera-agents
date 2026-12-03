@@ -69,12 +69,12 @@ func (o *OIDC) Accounts(setup string, first ...connectors.Field) Accounts {
 
 func (o *OIDC) app(conn connectors.Connection) (App, error) {
 	issuer, ok := web.BaseURL(web.Value(conn, "issuer_url"))
-	id, secret := web.Value(conn, "client_id"), web.Value(conn, "client_secret")
-	switch {
-	case !ok || issuer == "":
+	if !ok || issuer == "" {
 		return App{}, errors.New("the issuer URL must be https://, such as https://acme.okta.com")
-	case id == "" || secret == "":
-		return App{}, errors.New("the client ID or secret is missing")
+	}
+	id, secret, err := ClientOf(conn)
+	if err != nil {
+		return App{}, err
 	}
 	// Signing in has no context of its own; the discovery document is
 	// cached, so this waits at most once an hour.

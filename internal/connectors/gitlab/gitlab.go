@@ -64,12 +64,12 @@ func New(opts connectors.Options) *Adapter {
 		},
 		App: func(conn connectors.Connection) (oauth.App, error) {
 			base, err := a.baseOf(conn)
-			id, secret := web.Value(conn, "client_id"), web.Value(conn, "client_secret")
-			switch {
-			case err != nil:
+			if err != nil {
 				return oauth.App{}, err
-			case id == "" || secret == "":
-				return oauth.App{}, errors.New("the application ID or secret is missing")
+			}
+			id, secret, err := oauth.ClientOf(conn)
+			if err != nil {
+				return oauth.App{}, err
 			}
 			return oauth.App{
 				AuthURL: base + "/oauth/authorize", TokenURL: base + "/oauth/token", ClientID: id, Secret: secret,

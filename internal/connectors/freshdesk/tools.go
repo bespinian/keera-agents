@@ -38,12 +38,16 @@ func name(names []string, n int) string {
 	return strconv.Itoa(n)
 }
 
-// number is a status's or priority's number by its name, or 0.
-func number(names []string, s string) int {
+// number is a status's or priority's number by its name. what names the
+// list, such as "status", for the error.
+func number(names []string, what, s string) (int, error) {
 	if i := slices.Index(names, strings.ToLower(strings.TrimSpace(s))); i > 0 {
-		return i
+		return i, nil
 	}
-	return 0
+	known := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == "" })
+	last := len(known) - 1
+	return 0, fmt.Errorf("%q is not a %s; use %s or %s",
+		web.Short(s, 40), what, strings.Join(known[:last], ", "), known[last])
 }
 
 const ticketArg = `"id":{"type":"integer","description":"The ticket's number"}`
@@ -471,9 +475,9 @@ func (a *Adapter) createTicket(ctx context.Context, s site, target string, in st
 		return nil, errors.New("give the customer's email or contact_id")
 	}
 	if in.Priority != "" {
-		p := number(priorities, in.Priority)
-		if p == 0 {
-			return nil, fmt.Errorf("%q is not a priority; use low, medium, high or urgent", web.Short(in.Priority, 40))
+		p, err := number(priorities, "priority", in.Priority)
+		if err != nil {
+			return nil, err
 		}
 		body["priority"] = p
 	}
@@ -513,16 +517,16 @@ func (a *Adapter) updateTicket(ctx context.Context, s site, target string, in st
 	}
 	body := map[string]any{}
 	if in.Status != "" {
-		n := number(statuses, in.Status)
-		if n == 0 {
-			return nil, fmt.Errorf("%q is not a status; use open, pending, resolved or closed", web.Short(in.Status, 40))
+		n, err := number(statuses, "status", in.Status)
+		if err != nil {
+			return nil, err
 		}
 		body["status"] = n
 	}
 	if in.Priority != "" {
-		n := number(priorities, in.Priority)
-		if n == 0 {
-			return nil, fmt.Errorf("%q is not a priority; use low, medium, high or urgent", web.Short(in.Priority, 40))
+		n, err := number(priorities, "priority", in.Priority)
+		if err != nil {
+			return nil, err
 		}
 		body["priority"] = n
 	}

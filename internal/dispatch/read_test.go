@@ -169,20 +169,20 @@ func TestSheetsTextBudget(t *testing.T) {
 		{Name: "Blank"},
 	}
 	f := connectors.File{Name: "Book.xlsx"}
-	got, err := sheetsText(f, sheets, "", 0)
+	got, err := xlsxText(f, sheets, "", 0)
 	if err != nil || !strings.Contains(got, `--- Sheet "Big", part 1 of 2 ---`+"\n\tA\n1\t") || !strings.HasSuffix(got, `[Read on with sheet "Big", part 2.]`) {
 		t.Errorf("first = %.200q ... %q, %v", got, got[max(0, len(got)-60):], err)
 	}
-	got, err = sheetsText(f, sheets, "big", 2)
+	got, err = xlsxText(f, sheets, "big", 2)
 	if err != nil || !strings.Contains(got, `part 2 of 2 ---`+"\n\tA\n") || !strings.Contains(got, "\n100\t") || !strings.HasSuffix(got, `[Read on with sheet "Small".]`) {
 		t.Errorf("part 2 = %.200q ... %q, %v", got, got[max(0, len(got)-60):], err)
 	}
-	got, err = sheetsText(f, sheets[1:], "", 0)
+	got, err = xlsxText(f, sheets[1:], "", 0)
 	if err != nil || !strings.HasSuffix(got, "--- Sheet \"Small\" ---\n\tA\tB\n1\ta\tb\n\n--- Sheet \"Blank\" ---\n(empty)\n") ||
 		!strings.Contains(got, `"Blank": empty`) {
 		t.Errorf("small = %q, %v", got, err)
 	}
-	if _, err := sheetsText(f, sheets, "", 2); err == nil {
+	if _, err := xlsxText(f, sheets, "", 2); err == nil {
 		t.Error("a part without a sheet")
 	}
 }

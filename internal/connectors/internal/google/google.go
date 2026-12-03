@@ -60,9 +60,9 @@ func (a *Auth) Accounts(scope, apis string) oauth.Accounts {
 				"4. Enter its client ID and secret here. Then each person connects their own Google account under Connectors.",
 		},
 		App: func(conn connectors.Connection) (oauth.App, error) {
-			id, secret := web.Value(conn, "client_id"), web.Value(conn, "client_secret")
-			if id == "" || secret == "" {
-				return oauth.App{}, errors.New("the OAuth client ID or secret is missing")
+			id, secret, err := oauth.ClientOf(conn)
+			if err != nil {
+				return oauth.App{}, err
 			}
 			return oauth.App{
 				AuthURL: a.authURL, TokenURL: a.tokenURL, ClientID: id, Secret: secret,

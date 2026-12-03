@@ -189,9 +189,7 @@ func (d *Dispatcher) CheckAccounts(ctx context.Context) {
 	}
 	for _, h := range holders {
 		u, err := d.gw.UserByID(ctx, h.OrgID, h.UserID)
-		// Only the gateway's own answer counts: a stray 404 would sign
-		// everyone out.
-		if !gateway.IsNotFound(err) && (err != nil || !u.Disabled) {
+		if !gateway.Gone(u, err) {
 			continue
 		}
 		d.tokens.forgetUser(h.UserID)

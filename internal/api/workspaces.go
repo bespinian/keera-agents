@@ -91,11 +91,7 @@ func (s *Server) listWorkspaces(w http.ResponseWriter, r *http.Request, p Princi
 	return writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }
 
-func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
+func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
 	bindings, err := s.st.AgentBindings(r.Context(), a.ID)
 	if err != nil {
 		return err
@@ -201,11 +197,7 @@ func nameTaken(p Principal, a store.Agent) string {
 	return a.OwnerEmail + " already has a workspace called " + a.Name
 }
 
-func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
+func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
 	var in workspaceInput
 	if err := readJSON(w, r, &in); err != nil {
 		return err
@@ -227,11 +219,7 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request, p Princ
 // workspaceActivity is a workspace's chart, as agentActivity is an agent's:
 // a workspace runs no tasks, so it is what its machine cost and how often
 // someone connected, over the window in ?since.
-func (s *Server) workspaceActivity(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
+func (s *Server) workspaceActivity(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
 	since, daily, zone, err := chartWindow(r)
 	if err != nil {
 		return err
@@ -289,11 +277,7 @@ const frontDial = 30 * time.Second
 //
 // Only the owner connects. An administrator can stop or delete a workspace,
 // but what is inside is its owner's.
-func (s *Server) connectWorkspace(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.workspaceRef(r, p)
-	if err != nil {
-		return err
-	}
+func (s *Server) connectWorkspace(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
 	if a.OwnerID != p.UserID {
 		return forbid("only " + a.OwnerEmail + " can connect to " + a.Name)
 	}

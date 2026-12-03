@@ -151,7 +151,7 @@ func (r *runner) work(ctx context.Context, task protocol.Task, ev *eventSink) (s
 	switch {
 	case task.Conversation != "":
 		path := historyPath(r.cfg.Workspace, task.Conversation)
-		history = loadHistory(path, historyTurns)
+		history = loadHistory(path, protocol.MaxHistoryTurns)
 		attached = attachmentsDir(path)
 	case len(task.History) > 0:
 		// The app keeps the chat, so its copy is the one people see, with

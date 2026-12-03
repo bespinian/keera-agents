@@ -149,13 +149,14 @@ func (r resource) brief() Resource {
 	return Resource{ID: r.ID, Name: r.Name, Type: r.Type, Location: r.Location, Kind: r.Kind, Tags: r.Tags}
 }
 
-// list follows ARM's pages from u until it has limit resources.
-func (a *Adapter) list(ctx context.Context, app microsoft.App, u string, limit int) ([]resource, error) {
-	var out []resource
+// pages follows ARM's pages from u until it has limit items. Some lists
+// answer with empty pages before the full ones.
+func pages[T any](ctx context.Context, a *Adapter, app microsoft.App, u string, limit int) ([]T, error) {
+	var out []T
 	for range maxPages {
 		var r struct {
-			Value    []resource `json:"value"`
-			NextLink string     `json:"nextLink"`
+			Value    []T    `json:"value"`
+			NextLink string `json:"nextLink"`
 		}
 		if err := a.call(ctx, app, http.MethodGet, u, nil, &r); err != nil {
 			return nil, err
@@ -182,7 +183,7 @@ func (a *Adapter) listGroups(ctx context.Context, app microsoft.App, sub string,
 ) (any, error) {
 	limit := apitool.Limit(in.Limit, 50, 100)
 	q := map[string]string{"api-version": resourcesVersion, "$top": strconv.Itoa(limit)}
-	list, err := a.list(ctx, app, a.arm+"/subscriptions/"+sub+"/resourcegroups"+microsoft.Query(q), limit)
+	list, err := pages[resource](ctx, a, app, a.arm+"/subscriptions/"+sub+"/resourcegroups"+microsoft.Query(q), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +216,7 @@ func (a *Adapter) listResources(ctx context.Context, app microsoft.App, sub stri
 		}
 		q["$filter"] = "resourceType eq '" + in.Type + "'"
 	}
-	list, err := a.list(ctx, app, a.arm+path+"/resources"+microsoft.Query(q), limit)
+	list, err := pages[resource](ctx, a, app, a.arm+path+"/resources"+microsoft.Query(q), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -353,35 +354,26 @@ func (a *Adapter) activityLog(ctx context.Context, app microsoft.App, sub string
 		"$select":     "eventTimestamp,operationName,status,caller,level,resourceId",
 	}
 	u := a.arm + "/subscriptions/" + sub + "/providers/Microsoft.Insights/eventtypes/management/values" + microsoft.Query(q)
-	out := []Event{}
-	// The log may answer with empty pages before the full ones.
-	for range maxPages {
-		var r struct {
-			Value []struct {
-				EventTimestamp time.Time `json:"eventTimestamp"`
-				OperationName  localized `json:"operationName"`
-				Status         localized `json:"status"`
-				Caller         string    `json:"caller"`
-				Level          string    `json:"level"`
-				ResourceID     string    `json:"resourceId"`
-			} `json:"value"`
-			NextLink string `json:"nextLink"`
-		}
-		if err := a.call(ctx, app, http.MethodGet, u, nil, &r); err != nil {
-			return nil, err
-		}
-		for _, e := range r.Value {
-			out = append(out, Event{
-				Time: e.EventTimestamp, Operation: e.OperationName.String(), Status: e.Status.String(),
-				Caller: e.Caller, Level: e.Level, ResourceID: e.ResourceID,
-			})
-		}
-		if len(out) >= limit || r.NextLink == "" {
-			break
-		}
-		u = r.NextLink
+	type event struct {
+		EventTimestamp time.Time `json:"eventTimestamp"`
+		OperationName  localized `json:"operationName"`
+		Status         localized `json:"status"`
+		Caller         string    `json:"caller"`
+		Level          string    `json:"level"`
+		ResourceID     string    `json:"resourceId"`
 	}
-	return out[:min(len(out), limit)], nil
+	list, err := pages[event](ctx, a, app, u, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Event, 0, len(list))
+	for _, e := range list {
+		out = append(out, Event{
+			Time: e.EventTimestamp, Operation: e.OperationName.String(), Status: e.Status.String(),
+			Caller: e.Caller, Level: e.Level, ResourceID: e.ResourceID,
+		})
+	}
+	return out, nil
 }
 
 // Series is one metric over time, in its chosen aggregation.

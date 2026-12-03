@@ -152,8 +152,8 @@ func isBinary(b []byte) bool {
 	return bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0
 }
 
-// memory is durable notes the agent keeps across tasks. They go into every
-// task's system prompt.
+// memoryTools read and write the agent's memory: durable notes it keeps
+// across tasks, which go into every task's system prompt.
 func (w *workspace) memoryTools() []tool {
 	return []tool{
 		{

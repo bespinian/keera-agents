@@ -90,7 +90,7 @@ func (s *Server) withConnector(next handler) http.Handler {
 			func(ctx context.Context, _ string) (gateway.User, error) {
 				return s.gw.UserByEmail(ctx, c.OrgID, email)
 			})
-		if gateway.IsNotFound(err) || (err == nil && u.Disabled) {
+		if gateway.Gone(u, err) {
 			writeError(w, http.StatusForbidden, "not_a_member",
 				"agents take work only from people in this organisation, and "+email+" is not one of them")
 			return

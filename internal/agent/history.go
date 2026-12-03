@@ -17,7 +17,6 @@ import (
 // already says what came of them.
 
 const (
-	historyTurns = 20
 	// maxTurn keeps one long answer from crowding out the others.
 	maxTurn = 8 << 10
 	// maxHistoryFile is when a file is cut back to its recent turns.

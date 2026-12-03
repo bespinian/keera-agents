@@ -138,16 +138,6 @@ func isXlsx(f connectors.File) bool {
 		strings.EqualFold(f.MimeType, "application/vnd.ms-excel.sheet.macroEnabled.12")
 }
 
-// xlsxText is a workbook's text as files_read returns it: the sheet asked
-// for, or as many from the first as fit, each under a heading, with its
-// columns' names above its rows, so the agent can cite cells.
-func xlsxText(f connectors.File, sheets []xlsx.Sheet, sheet string, part int) (string, error) {
-	if len(sheets) == 0 {
-		return fmt.Sprintf("%s (Excel workbook) has no sheets with cells.", f.Name), nil
-	}
-	return sheetsText(f, sheets, sheet, part)
-}
-
 // unreadable says why a file's parser failed on it: a password, its size,
 // or else damage. kind names the format, such as "a PDF".
 func unreadable(f connectors.File, err error, kind string) error {
@@ -160,8 +150,13 @@ func unreadable(f connectors.File, err error, kind string) error {
 	return fmt.Errorf("%s cannot be read as %s: it may be damaged", f.Name, kind)
 }
 
-// sheetsText lays out the sheets of a workbook for xlsxText.
-func sheetsText(f connectors.File, sheets []xlsx.Sheet, sheet string, part int) (string, error) {
+// xlsxText is a workbook's text as files_read returns it: the sheet asked
+// for, or as many from the first as fit, each under a heading, with its
+// columns' names above its rows, so the agent can cite cells.
+func xlsxText(f connectors.File, sheets []xlsx.Sheet, sheet string, part int) (string, error) {
+	if len(sheets) == 0 {
+		return fmt.Sprintf("%s (Excel workbook) has no sheets with cells.", f.Name), nil
+	}
 	head := workbookHead(f, sheets)
 	if sheet == "" && part == 0 {
 		var body strings.Builder

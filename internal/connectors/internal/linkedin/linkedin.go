@@ -123,9 +123,9 @@ func (c *Client) Accounts(app []string, last string, who func(ctx context.Contex
 }
 
 func (c *Client) app(conn connectors.Connection) (oauth.App, error) {
-	id, secret := web.Value(conn, "client_id"), web.Value(conn, "client_secret")
-	if id == "" || secret == "" {
-		return oauth.App{}, errors.New("the client ID or secret is missing")
+	id, secret, err := oauth.ClientOf(conn)
+	if err != nil {
+		return oauth.App{}, err
 	}
 	return oauth.App{
 		AuthURL: c.oauth + "/authorization", TokenURL: c.oauth + "/accessToken",

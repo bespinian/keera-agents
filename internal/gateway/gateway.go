@@ -91,6 +91,13 @@ func IsNotFound(err error) bool {
 	return ok && e.Status == http.StatusNotFound && e.Code == "not_found"
 }
 
+// Gone reports whether a lookup of a person found them gone: not a member,
+// or disabled. Like IsNotFound, only the gateway's own answer counts, so a
+// stray 404 does not stop every agent or sign everyone out.
+func Gone(u User, err error) bool {
+	return IsNotFound(err) || (err == nil && u.Disabled)
+}
+
 // IsUnauthorized reports whether a person's sign-in is no longer valid.
 func IsUnauthorized(err error) bool {
 	e, ok := errors.AsType[*Error](err)

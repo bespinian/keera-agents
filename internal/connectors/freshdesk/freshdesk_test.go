@@ -282,7 +282,7 @@ func TestUpdateTicket(t *testing.T) {
 	if v, ok := sent["responder_id"]; !ok || v != nil {
 		t.Fatalf("responder_id = %v, %v", v, ok)
 	}
-	if err := callErr(t, a, "5", "update_ticket", `{"id":1,"status":"done"}`); !strings.Contains(err.Error(), "not a status") {
+	if err := callErr(t, a, "5", "update_ticket", `{"id":1,"status":"done"}`); !strings.Contains(err.Error(), "not a status; use open, pending, resolved or closed") {
 		t.Fatalf("bad status: %v", err)
 	}
 	if err := callErr(t, a, "5", "update_ticket", `{"id":2,"status":"open"}`); !strings.Contains(err.Error(), "not in this connector's group") {

@@ -54,19 +54,13 @@ func (r *runner) bridge() http.Handler {
 // Answers stream through as they come. A 401 means the key was replaced, so
 // the bootstrap is fetched again for the next request.
 func (r *runner) modelProxy() http.Handler {
-	return &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			boot := r.snapshot()
-			base, err := url.Parse(boot.Gateway.BaseURL)
-			if err != nil {
-				return
-			}
-			r.toGateway(pr, base, strings.TrimPrefix(pr.In.URL.Path, "/v1"))
-		},
-		Transport:      r.gw.http.Transport,
-		FlushInterval:  -1,
-		ModifyResponse: r.refreshOn401,
-	}
+	return r.gatewayProxy(func(pr *httputil.ProxyRequest) {
+		base, err := url.Parse(r.snapshot().Gateway.BaseURL)
+		if err != nil {
+			return
+		}
+		r.toGateway(pr, base, strings.TrimPrefix(pr.In.URL.Path, "/v1"))
+	})
 }
 
 // mcpProxy passes a request to the gateway's MCP server the path names,
@@ -84,14 +78,20 @@ func (r *runner) mcpProxy(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "the MCP server's address is not valid", http.StatusBadGateway)
 		return
 	}
-	(&httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			r.toGateway(pr, base, "")
-		},
+	r.gatewayProxy(func(pr *httputil.ProxyRequest) {
+		r.toGateway(pr, base, "")
+	}).ServeHTTP(w, req)
+}
+
+// gatewayProxy passes requests on to the gateway as rewrite says, streaming
+// answers as they come.
+func (r *runner) gatewayProxy(rewrite func(*httputil.ProxyRequest)) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
+		Rewrite:        rewrite,
 		Transport:      r.gw.http.Transport,
 		FlushInterval:  -1,
 		ModifyResponse: r.refreshOn401,
-	}).ServeHTTP(w, req)
+	}
 }
 
 // toGateway sends a request on to the gateway with the workspace's key in

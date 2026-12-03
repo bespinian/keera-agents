@@ -514,7 +514,7 @@ func (s *Server) setOwner(r *http.Request, p Principal, a *store.Agent, userID *
 		return forbid("only an administrator can create one for someone else")
 	}
 	u, err := s.gw.UserByID(r.Context(), p.OrgID, *userID)
-	if gateway.IsNotFound(err) || (err == nil && u.Disabled) {
+	if gateway.Gone(u, err) {
 		return badRequest("the owner must be an active member of this organisation")
 	}
 	if err != nil {
