@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,9 @@ type fake struct {
 	puts       []put
 	deltaGone  bool
 	searches   []string
+	// sent is the last change asked for: "METHOD path", and its body.
+	sent     string
+	sentBody map[string]any
 }
 
 type put struct {
@@ -94,6 +98,17 @@ func newFake(t *testing.T) *fake {
 	mux.HandleFunc("GET /v1.0/drives/{drive}", g(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"b!drive","name":"Documents","driveType":"documentLibrary"}`))
 	}))
+	change := func(status int, answer string) http.HandlerFunc {
+		return g(func(w http.ResponseWriter, r *http.Request) {
+			f.sent, f.sentBody = r.Method+" "+strings.TrimPrefix(r.URL.Path, "/v1.0/drives/"+drive), nil
+			_ = json.NewDecoder(r.Body).Decode(&f.sentBody)
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(answer))
+		})
+	}
+	mux.HandleFunc("PATCH /v1.0/drives/{drive}/items/TXT", change(200, `{"id":"TXT","name":"old notes.txt","file":{"mimeType":"text/plain"}}`))
+	mux.HandleFunc("DELETE /v1.0/drives/{drive}/items/TXT", change(204, ``))
+	mux.HandleFunc("POST /v1.0/drives/{drive}/items/SUB/children", change(201, `{"id":"NEWDIR","name":"2026","folder":{"childCount":0}}`))
 	mux.HandleFunc("GET /v1.0/drives/{drive}/root", g(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"id":"ROOTID"}`))
 	}))
@@ -379,5 +394,34 @@ func TestCheckFolder(t *testing.T) {
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("CheckFolder(%s) = %v, want %q", folder, err, want)
 		}
+	}
+}
+
+// Files are moved by their parent, renamed, recycled; a folder is made.
+func TestOrganize(t *testing.T) {
+	f := newFake(t)
+	a := f.adapter()
+	ctx := context.Background()
+	c := conn("pw", drive)
+	moved, err := a.Move(ctx, c, "TXT", "", "old notes.txt")
+	if err != nil || moved.Name != "old notes.txt" || f.sent != "PATCH /items/TXT" || f.sentBody["parentReference"] != nil {
+		t.Fatalf("rename = %+v, %v, sent %s %v", moved, err, f.sent, f.sentBody)
+	}
+	// The root is given by its own id, which Graph wants as a parent.
+	if _, err := a.Move(ctx, c, "TXT", "root", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.sentBody["parentReference"].(map[string]any); p["id"] != "ROOTID" {
+		t.Errorf("parent = %v", p)
+	}
+	dir, err := a.MakeFolder(ctx, c, "SUB", "2026")
+	if err != nil || dir.ID != "NEWDIR" || !dir.Folder || f.sentBody["@microsoft.graph.conflictBehavior"] != "fail" {
+		t.Fatalf("MakeFolder = %+v, %v, sent %v", dir, err, f.sentBody)
+	}
+	if err := a.Delete(ctx, c, "TXT"); err != nil || f.sent != "DELETE /items/TXT" {
+		t.Fatalf("Delete = %v, sent %s", err, f.sent)
+	}
+	if err := a.Delete(ctx, c, ""); err == nil {
+		t.Error("the root was deleted")
 	}
 }

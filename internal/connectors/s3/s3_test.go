@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,8 +116,21 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		s3Error(w, http.StatusNotFound, "NoSuchBucket")
 	case key == "" && r.Method == http.MethodGet:
 		f.list(w, r, bucket)
+	case r.Method == http.MethodPut && r.Header.Get("X-Amz-Copy-Source") != "":
+		// The source is encoded as S3 expects it: the path, escaped.
+		src, err := url.PathUnescape(strings.TrimPrefix(r.Header.Get("X-Amz-Copy-Source"), "/"))
+		o, ok := f.objects[src]
+		if err != nil || !ok {
+			s3Error(w, http.StatusNotFound, "NoSuchKey")
+			return
+		}
+		o.modified = f.now
+		f.objects[bucket+"/"+key] = o
 	case r.Method == http.MethodPut:
 		f.objects[bucket+"/"+key] = object{body: string(body), ctype: r.Header.Get("Content-Type"), modified: f.now}
+	case r.Method == http.MethodDelete:
+		delete(f.objects, bucket+"/"+key)
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		o, ok := f.objects[bucket+"/"+key]
 		if !ok {
@@ -401,5 +415,53 @@ func TestChangesTooMany(t *testing.T) {
 	f.page = 1
 	if _, _, err := a.Changes(context.Background(), f.conn(""), "docs/in/", "1:1"); err == nil || !strings.Contains(err.Error(), "more than") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// Files are moved by copy and delete, renamed in place, deleted, and found
+// by name in the folders inside a folder.
+func TestOrganize(t *testing.T) {
+	f, a := newFake(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
+	f.put("docs/in/invoice ü 7.pdf", "pdf", at)
+	f.put("docs/in/notes.txt", "n", at.Add(time.Hour))
+	c := f.conn("")
+
+	dir, err := a.MakeFolder(ctx, c, "docs/in/", "2026")
+	if err != nil || dir.ID != "docs/in/2026/" || !dir.Folder {
+		t.Fatalf("MakeFolder = %+v, %v", dir, err)
+	}
+	moved, err := a.Move(ctx, c, "docs/in/invoice ü 7.pdf", "docs/in/2026/", "")
+	if err != nil || moved.ID != "docs/in/2026/invoice ü 7.pdf" {
+		t.Fatalf("Move = %+v, %v", moved, err)
+	}
+	if _, ok := f.objects["docs/in/invoice ü 7.pdf"]; ok || f.objects["docs/in/2026/invoice ü 7.pdf"].body != "pdf" {
+		t.Fatalf("objects = %v", f.objects)
+	}
+	renamed, err := a.Move(ctx, c, "docs/in/notes.txt", "", "old notes.txt")
+	if err != nil || renamed.ID != "docs/in/old notes.txt" {
+		t.Fatalf("rename = %+v, %v", renamed, err)
+	}
+	if _, err := a.Move(ctx, c, "docs/in/2026/", "docs/", ""); err == nil {
+		t.Error("a folder was moved")
+	}
+
+	found, err := a.Search(ctx, c, "docs/in/", "INVOICE 7")
+	if err != nil || len(found) != 1 || found[0].ID != "docs/in/2026/invoice ü 7.pdf" {
+		t.Fatalf("Search = %+v, %v", found, err)
+	}
+	if found, _ := a.Search(ctx, c, "docs/other/", "invoice"); len(found) != 0 {
+		t.Errorf("found outside the folder: %+v", found)
+	}
+
+	if err := a.Delete(ctx, c, "docs/in/old notes.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.objects["docs/in/old notes.txt"]; ok {
+		t.Error("not deleted")
+	}
+	if err := a.Delete(ctx, c, "docs/in/2026/"); err == nil {
+		t.Error("a folder was deleted")
 	}
 }

@@ -3,6 +3,7 @@ package dispatch
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +32,31 @@ type fakeFiles struct {
 	// hangs is a folder whose changes never come.
 	hangs   string
 	written []string
+	// moved and deleted are what Move and Delete were asked.
+	moved, deleted []string
+}
+
+func (f *fakeFiles) Bin() string { return "to the test bin" }
+
+func (f *fakeFiles) Move(_ context.Context, _ connectors.Connection, id, folder, name string) (connectors.File, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moved = append(f.moved, id+" to "+folder+" as "+name)
+	return connectors.File{ID: id, Name: name, Modified: time.Date(2026, 1, 2, 3, 4, 6, 0, time.UTC)}, nil
+}
+
+func (f *fakeFiles) Delete(_ context.Context, _ connectors.Connection, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted = append(f.deleted, id)
+	return nil
+}
+
+func (f *fakeFiles) MakeFolder(_ context.Context, _ connectors.Connection, folder, name string) (connectors.File, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.written = append(f.written, folder+"/"+name+"/")
+	return connectors.File{ID: "d_" + name, Name: name, Folder: true}, nil
 }
 
 const filesKind = "dispatchfiles"
@@ -879,5 +905,59 @@ func TestFilesReadImages(t *testing.T) {
 	// SVG is text.
 	if got := e.call(t, scout, task, "files_read", string(args("svg")), "ok"); !strings.HasSuffix(got, "<svg/>") {
 		t.Fatalf("svg = %q", got)
+	}
+}
+
+// An agent puts its workspace's files into a folder, files things into
+// folders it makes, renames and deletes, all within its folder.
+func TestFilesOrganize(t *testing.T) {
+	e := setup(t)
+	files := newFakeFiles()
+	connectors.Register(files)
+	scout := e.agent(t, "org_a", "Scout", store.AccessOrg)
+	fc := e.conn(t, "org_a", filesKind, nil)
+	mine := e.bind(t, scout, fc, "root", store.ModeFiles)
+	files.put("root", connectors.File{ID: "doc1", Name: "a.txt"}, "alpha")
+	files.put("other", connectors.File{ID: "elsewhere", Name: "e.txt"}, "")
+	task := taskFor(scout, "usr_ada", "ada@example.ch")
+
+	// The runtime sends the files' content in place of their paths.
+	pdf := base64.StdEncoding.EncodeToString([]byte("%PDF-1.4"))
+	got := e.call(t, scout, task, "files_upload", fmt.Sprintf(`{"folder":%q,"files":[{"name":"report.pdf","data":%q}]}`, mine.ID, pdf), "ok")
+	if !strings.Contains(got, `"mime_type":"application/pdf"`) || files.content["w_report.pdf"] != "%PDF-1.4" {
+		t.Fatalf("uploaded %s, %q", got, files.content["w_report.pdf"])
+	}
+	e.call(t, scout, task, "files_upload", fmt.Sprintf(`{"folder":%q,"files":[{"name":"../x.pdf","data":""}]}`, mine.ID), "without slashes")
+
+	e.call(t, scout, task, "files_move", fmt.Sprintf(`{"folder":%q,"file_id":"doc1","new_name":"b.txt"}`, mine.ID), "list the folder first")
+	e.call(t, scout, task, "files_list", fmt.Sprintf(`{"folder":%q}`, mine.ID), "ok")
+	e.call(t, scout, task, "files_make_folder", fmt.Sprintf(`{"folder":%q,"name":"2026"}`, mine.ID), "ok")
+	e.call(t, scout, task, "files_move", fmt.Sprintf(`{"folder":%q,"file_id":"doc1","to_subfolder_id":"d_2026"}`, mine.ID), "ok")
+	e.call(t, scout, task, "files_move", fmt.Sprintf(`{"folder":%q,"file_id":"doc1","new_name":"b.txt"}`, mine.ID), "ok")
+	e.call(t, scout, task, "files_move", fmt.Sprintf(`{"folder":%q,"file_id":"doc1","to_subfolder_id":%q}`, mine.ID, mine.ID), "ok")
+	e.call(t, scout, task, "files_move", fmt.Sprintf(`{"folder":%q,"file_id":"doc1"}`, mine.ID), "give to_subfolder_id")
+	e.call(t, scout, task, "files_move", fmt.Sprintf(`{"folder":%q,"file_id":"doc1","to_subfolder_id":"other"}`, mine.ID), "list the folder first")
+	e.call(t, scout, task, "files_move", fmt.Sprintf(`{"folder":%q,"file_id":"root","new_name":"x"}`, mine.ID), "cannot itself be moved")
+	want := []string{"doc1 to d_2026 as ", "doc1 to  as b.txt", "doc1 to root as "}
+	if !slices.Equal(files.moved, want) {
+		t.Fatalf("moved %q", files.moved)
+	}
+
+	e.call(t, scout, task, "files_delete", fmt.Sprintf(`{"folder":%q,"file_id":"elsewhere"}`, mine.ID), "list the folder first")
+	e.call(t, scout, task, "files_delete", fmt.Sprintf(`{"folder":%q,"file_id":"root"}`, mine.ID), "cannot itself be deleted")
+	e.call(t, scout, task, "files_delete", fmt.Sprintf(`{"folder":%q,"file_id":"doc1"}`, mine.ID), "ok")
+	if !slices.Equal(files.deleted, []string{"doc1"}) {
+		t.Fatalf("deleted %q", files.deleted)
+	}
+
+	// The tools say where a deleted file goes.
+	specs, _, err := e.d.Tools(e.ctx, scout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(specs, func(s protocol.ToolSpec) bool { return s.Name == "files_delete" })
+	j := slices.IndexFunc(specs, func(s protocol.ToolSpec) bool { return s.Name == "files_upload" })
+	if i < 0 || !strings.Contains(specs[i].Description, "In Test Drive, a deleted file goes to the test bin.") || j < 0 || specs[j].Files != "files" {
+		t.Fatalf("specs = %+v", specs)
 	}
 }

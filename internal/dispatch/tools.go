@@ -100,6 +100,44 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 					"mime_type":{"type":"string","description":"A text type, such as text/csv. Defaults to text/plain."}},
 					"required":["folder","name","content"]}`),
 			},
+			protocol.ToolSpec{
+				Name: "files_upload",
+				Description: "Put files from your workspace, such as a PDF, Word or Excel file you made, into a folder you have access to. " +
+					"A file of the same name is replaced. Up to 3 MiB in all.",
+				Parameters: schema(`{"type":"object","properties":{
+					"folder":{"type":"string"},"subfolder_id":{"type":"string"},
+					"files":{"type":"array","items":{"type":"string"},"description":"Paths of files in your workspace, such as out/report.pdf."}},
+					"required":["folder","files"]}`),
+				Files: "files",
+			},
+		)
+	}
+	if organizable := bindingList(bindings, "Folders you can organise", isOrganizable); organizable != "" {
+		tools = append(tools,
+			protocol.ToolSpec{
+				Name: "files_move",
+				Description: "Move a file or folder found with files_list or files_search into another folder seen in the same " +
+					"folder you have access to, or rename it, or both." + organizable,
+				Parameters: schema(`{"type":"object","properties":{
+					"folder":{"type":"string"},"file_id":{"type":"string"},
+					"to_subfolder_id":{"type":"string","description":"The folder to move it into: one seen with files_list, or the folder id itself for its top. Leave out to only rename."},
+					"new_name":{"type":"string","description":"A new name; leave out to keep it."}},
+					"required":["folder","file_id"]}`),
+			},
+			protocol.ToolSpec{
+				Name:        "files_delete",
+				Description: "Delete a file found with files_list or files_search." + binsOf(bindings),
+				Parameters: schema(`{"type":"object","properties":{
+					"folder":{"type":"string"},"file_id":{"type":"string"}},
+					"required":["folder","file_id"]}`),
+			},
+			protocol.ToolSpec{
+				Name:        "files_make_folder",
+				Description: "Make a folder in a folder you have access to, such as one to file things into.",
+				Parameters: schema(`{"type":"object","properties":{
+					"folder":{"type":"string"},"subfolder_id":{"type":"string"},"name":{"type":"string"}},
+					"required":["folder","name"]}`),
+			},
 		)
 	}
 	if searchable := bindingList(bindings, "Folders you can search", isSearchable); searchable != "" {
@@ -261,6 +299,35 @@ func isChannel(b store.Binding) bool {
 
 func isFolder(b store.Binding) bool { return b.Mode == store.ModeWatch || b.Mode == store.ModeFiles }
 
+func isOrganizable(b store.Binding) bool {
+	if !isFolder(b) {
+		return false
+	}
+	adapter, ok := connectors.FilesFor(connectors.Kind(b.Kind))
+	if !ok {
+		return false
+	}
+	_, ok = adapter.(connectors.FileOrganizer)
+	return ok
+}
+
+// binsOf says, for each kind of folder an agent may delete in, where a
+// deleted file goes.
+func binsOf(bindings []store.Binding) string {
+	var out strings.Builder
+	seen := map[string]bool{}
+	for _, b := range bindings {
+		if !isOrganizable(b) || seen[b.Kind] {
+			continue
+		}
+		seen[b.Kind] = true
+		adapter, _ := connectors.FilesFor(connectors.Kind(b.Kind))
+		org := adapter.(connectors.FileOrganizer)
+		fmt.Fprintf(&out, " In %s, a deleted file goes %s.", adapter.Descriptor().Label, org.Bin())
+	}
+	return out.String()
+}
+
 func isSearchable(b store.Binding) bool {
 	if !isFolder(b) {
 		return false
@@ -303,6 +370,10 @@ type toolArgs struct {
 	Slides    string   `json:"slides"`
 	Sheet     string   `json:"sheet"`
 	Part      int      `json:"part"`
+	// Files are the workspace's files the runtime sent with the call.
+	Files       []protocol.FileData `json:"files"`
+	ToSubfolder string              `json:"to_subfolder_id"`
+	NewName     string              `json:"new_name"`
 }
 
 // decodeArgs reads a tool's arguments and trims every string but a file's
@@ -404,6 +475,14 @@ func (d *Dispatcher) callTool(ctx context.Context, a store.Agent, t store.Task, 
 		out, err = d.toolFilesWrite(ctx, a, t, in)
 	case "files_search":
 		out, err = d.toolFilesSearch(ctx, a, t, in)
+	case "files_upload":
+		out, err = d.toolFilesUpload(ctx, a, t, in)
+	case "files_move":
+		out, err = d.toolFilesMove(ctx, a, t, in)
+	case "files_delete":
+		out, err = d.toolFilesDelete(ctx, a, t, in)
+	case "files_make_folder":
+		out, err = d.toolFilesMakeFolder(ctx, a, t, in)
 	case "model_transcribe":
 		out, err = d.toolTranscribe(ctx, a, t, in)
 	case "model_ask":
@@ -1050,11 +1129,156 @@ func (d *Dispatcher) readFile(ctx context.Context, a store.Agent, t store.Task, 
 	if err != nil {
 		return connectors.File{}, nil, err
 	}
-	watched := t.Origin.BindingID == b.ID && t.Origin.FileID == in.FileID
-	if !watched && !d.files.has(t.ID, b.ID, in.FileID) {
-		return connectors.File{}, nil, fmt.Errorf("list the folder first; %s is not a file you have seen in it", in.FileID)
+	if err := d.seen(t, b, in.FileID); err != nil {
+		return connectors.File{}, nil, err
 	}
 	return adapter.Read(ctx, conn, in.FileID, limit)
+}
+
+// seen checks the task may open a file: it listed or found it, or its
+// watch is about it.
+func (d *Dispatcher) seen(t store.Task, b store.Binding, id string) error {
+	watched := t.Origin.BindingID == b.ID && t.Origin.FileID == id
+	if !watched && !d.files.has(t.ID, b.ID, id) {
+		return fmt.Errorf("list the folder first; %s is not a file you have seen in it", id)
+	}
+	return nil
+}
+
+// fileName checks a name a file or folder is given.
+func fileName(name string) error {
+	if name == "" || strings.ContainsAny(name, "/\\") || name == "." || name == ".." {
+		return errors.New("give the file a name without slashes")
+	}
+	return nil
+}
+
+func (d *Dispatcher) toolFilesUpload(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	if len(in.Files) == 0 {
+		return nil, errors.New("give files: paths of files in your workspace")
+	}
+	b, adapter, conn, err := d.folder(ctx, a, t, in.Folder)
+	if err != nil {
+		return nil, err
+	}
+	folder, err := d.within(t, b, in.Subfolder)
+	if err != nil {
+		return nil, err
+	}
+	out := []connectors.File{}
+	for _, file := range in.Files {
+		if err := fileName(file.Name); err != nil {
+			return nil, err
+		}
+		if len(file.Data) > connectors.MaxFileBytes {
+			return nil, fmt.Errorf("%s is larger than %d MiB", file.Name, connectors.MaxFileBytes>>20)
+		}
+		f, err := adapter.Write(ctx, conn, folder, file.Name, connectors.UploadType(file.Name), file.Data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file.Name, err)
+		}
+		if err := d.st.RecordWrite(ctx, a.ID, conn.ID, f.ID, f.Modified); err != nil {
+			d.log.Warn("could not note a file an agent wrote", "agent", a.ID, "error", err)
+		}
+		d.files.add(t.ID, b.ID, f.ID)
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// organizer is the agent's folder binding and its store, which must be one
+// that moves, deletes and makes folders.
+func (d *Dispatcher) organizer(ctx context.Context, a store.Agent, t store.Task, bindingID string) (store.Binding, connectors.FileOrganizer, connectors.Connection, error) {
+	b, adapter, conn, err := d.folder(ctx, a, t, bindingID)
+	if err != nil {
+		return b, nil, conn, err
+	}
+	org, ok := adapter.(connectors.FileOrganizer)
+	if !ok {
+		return b, nil, conn, fmt.Errorf("%s cannot move, delete or make files", adapter.Descriptor().Label)
+	}
+	return b, org, conn, nil
+}
+
+func (d *Dispatcher) toolFilesMove(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	b, org, conn, err := d.organizer(ctx, a, t, in.Folder)
+	if err != nil {
+		return nil, err
+	}
+	if in.FileID == b.Target {
+		return nil, errors.New("the folder you have access to cannot itself be moved")
+	}
+	if err := d.seen(t, b, in.FileID); err != nil {
+		return nil, err
+	}
+	if in.NewName != "" {
+		if err := fileName(in.NewName); err != nil {
+			return nil, err
+		}
+	}
+	if in.ToSubfolder == "" && in.NewName == "" {
+		return nil, errors.New("give to_subfolder_id to move it, new_name to rename it, or both")
+	}
+	// Empty keeps it where it is; the folder's own id is its top.
+	to := ""
+	if in.ToSubfolder == b.ID {
+		in.ToSubfolder = b.Target
+	}
+	if in.ToSubfolder != "" {
+		if to, err = d.within(t, b, in.ToSubfolder); err != nil {
+			return nil, err
+		}
+	}
+	if to == in.FileID {
+		return nil, errors.New("a folder cannot go into itself")
+	}
+	f, err := org.Move(ctx, conn, in.FileID, to, in.NewName)
+	if err != nil {
+		return nil, err
+	}
+	// A watch on where it went does not take the agent's own move as new.
+	if err := d.st.RecordWrite(ctx, a.ID, conn.ID, f.ID, f.Modified); err != nil {
+		d.log.Warn("could not note a file an agent moved", "agent", a.ID, "error", err)
+	}
+	d.files.add(t.ID, b.ID, f.ID)
+	return f, nil
+}
+
+func (d *Dispatcher) toolFilesDelete(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	b, org, conn, err := d.organizer(ctx, a, t, in.Folder)
+	if err != nil {
+		return nil, err
+	}
+	if in.FileID == b.Target {
+		return nil, errors.New("the folder you have access to cannot itself be deleted")
+	}
+	if err := d.seen(t, b, in.FileID); err != nil {
+		return nil, err
+	}
+	if err := org.Delete(ctx, conn, in.FileID); err != nil {
+		return nil, err
+	}
+	return "deleted " + in.FileID, nil
+}
+
+func (d *Dispatcher) toolFilesMakeFolder(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
+	if err := fileName(in.Name); err != nil {
+		return nil, err
+	}
+	b, org, conn, err := d.organizer(ctx, a, t, in.Folder)
+	if err != nil {
+		return nil, err
+	}
+	folder, err := d.within(t, b, in.Subfolder)
+	if err != nil {
+		return nil, err
+	}
+	f, err := org.MakeFolder(ctx, conn, folder, in.Name)
+	if err != nil {
+		return nil, err
+	}
+	d.files.add(t.ID, b.ID, f.ID)
+	return f, nil
 }
 
 // binaryExtensions are files that text written under their name would

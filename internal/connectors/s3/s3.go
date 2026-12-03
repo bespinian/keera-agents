@@ -451,6 +451,91 @@ func (a *Adapter) Write(ctx context.Context, conn connectors.Connection, folder,
 	return fileOf(p.bucket, p.key, int64(len(content)), modified, mimeType), nil
 }
 
+func (a *Adapter) Bin() string {
+	return "for good: S3 has no bin, unless the bucket keeps versions"
+}
+
+// Move copies the object to its new key and deletes the old one: S3
+// cannot rename. A folder is only a prefix of many keys, so it cannot be
+// moved here.
+func (a *Adapter) Move(ctx context.Context, conn connectors.Connection, id, folder, name string) (connectors.File, error) {
+	s, err := settingsOf(conn)
+	if err != nil {
+		return connectors.File{}, err
+	}
+	from, err := s.parse(id)
+	if err != nil {
+		return connectors.File{}, err
+	}
+	if from.key == "" || strings.HasSuffix(from.key, "/") {
+		return connectors.File{}, errors.New("s3 cannot move a folder, only the files in it")
+	}
+	// Empty is the folder the file is in.
+	if folder == "" {
+		folder = from.bucket + "/" + strings.TrimSuffix(from.key, path.Base(from.key))
+	}
+	dir, err := s.folder(folder)
+	if err != nil {
+		return connectors.File{}, err
+	}
+	to, err := s.parse(dir.id() + cmp.Or(name, path.Base(from.key)))
+	if err != nil {
+		return connectors.File{}, err
+	}
+	if to == from {
+		return connectors.File{}, errors.New("the file is there already")
+	}
+	h := http.Header{}
+	h.Set("X-Amz-Copy-Source", sigv4.URIEncode("/"+from.bucket+"/"+from.key, true))
+	resp, err := a.send(ctx, s, http.MethodPut, s.url(to, nil), nil, h, func(status int, b []byte) error {
+		return fmt.Errorf("s3: copying the file: %w", s.apiError(status, b))
+	})
+	if err != nil {
+		return connectors.File{}, err
+	}
+	_ = resp.Body.Close()
+	if err := a.Delete(ctx, conn, id); err != nil {
+		return connectors.File{}, fmt.Errorf("the file was copied to %s, but %w", to.id(), err)
+	}
+	modified := a.now()
+	if t, err := a.modified(ctx, s, to); err == nil {
+		modified = t
+	}
+	return fileOf(to.bucket, to.key, 0, modified, ""), nil
+}
+
+func (a *Adapter) Delete(ctx context.Context, conn connectors.Connection, id string) error {
+	s, err := settingsOf(conn)
+	if err != nil {
+		return err
+	}
+	p, err := s.parse(id)
+	if err != nil {
+		return err
+	}
+	if p.key == "" || strings.HasSuffix(p.key, "/") {
+		return errors.New("s3 cannot delete a folder, only the files in it")
+	}
+	resp, err := a.send(ctx, s, http.MethodDelete, s.url(p, nil), nil, nil, func(status int, b []byte) error {
+		return fmt.Errorf("s3: deleting the file: %w", s.apiError(status, b))
+	})
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	return nil
+}
+
+// MakeFolder puts an empty object named as the folder, which is how S3's
+// consoles show a folder that holds nothing yet.
+func (a *Adapter) MakeFolder(ctx context.Context, conn connectors.Connection, folder, name string) (connectors.File, error) {
+	f, err := a.Write(ctx, conn, folder, name+"/", "application/x-directory", nil)
+	if err != nil {
+		return f, err
+	}
+	return connectors.File{ID: f.ID, Name: name, Folder: true, Modified: f.Modified}, nil
+}
+
 // modified asks S3 when the object at p last changed.
 func (a *Adapter) modified(ctx context.Context, s settings, p place) (time.Time, error) {
 	resp, err := a.send(ctx, s, http.MethodHead, s.url(p, nil), nil, nil, s.apiError)
@@ -512,4 +597,56 @@ func parseCursor(c string) (start, seen int64, ok bool) {
 	start, err1 := strconv.ParseInt(a, 10, 64)
 	seen, err2 := strconv.ParseInt(b, 10, 64)
 	return start, seen, found && err1 == nil && err2 == nil
+}
+
+// searchKeep bounds what Search returns.
+const searchKeep = 25
+
+// Search finds files in folder, and in the folders inside it, whose names
+// hold every word of query. S3 cannot look inside files.
+func (a *Adapter) Search(ctx context.Context, conn connectors.Connection, folder, query string) ([]connectors.File, error) {
+	s, err := settingsOf(conn)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.folder(folder)
+	if err != nil {
+		return nil, err
+	}
+	words := strings.Fields(strings.ToLower(query))
+	q := url.Values{"list-type": {"2"}}
+	if p.key != "" {
+		q.Set("prefix", p.key)
+	}
+	var out []connectors.File
+	for range maxPages {
+		var r struct {
+			Contents []struct {
+				Key      string    `xml:"Key"`
+				Size     int64     `xml:"Size"`
+				Modified time.Time `xml:"LastModified"`
+			} `xml:"Contents"`
+			Truncated bool   `xml:"IsTruncated"`
+			Next      string `xml:"NextContinuationToken"`
+		}
+		if err := a.getXML(ctx, s, s.url(place{bucket: p.bucket}, q), &r); err != nil {
+			return nil, fmt.Errorf("s3: searching the folder: %w", err)
+		}
+		for _, c := range r.Contents {
+			name := strings.ToLower(path.Base(c.Key))
+			if strings.HasSuffix(c.Key, "/") || len(words) == 0 {
+				continue
+			}
+			if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(name, w) }) {
+				out = append(out, fileOf(p.bucket, c.Key, c.Size, c.Modified, ""))
+			}
+		}
+		if !r.Truncated || r.Next == "" {
+			break
+		}
+		q.Set("continuation-token", r.Next)
+	}
+	// The newest first: what was just added is most often what is wanted.
+	slices.SortFunc(out, func(x, y connectors.File) int { return y.Modified.Compare(x.Modified) })
+	return out[:min(len(out), searchKeep)], nil
 }

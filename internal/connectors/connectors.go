@@ -343,6 +343,24 @@ type Files interface {
 	Changes(ctx context.Context, conn Connection, folder, cursor string) ([]File, string, error)
 }
 
+// FileOrganizer is a file store whose files can be moved, renamed and
+// deleted, and which makes folders.
+type FileOrganizer interface {
+	Files
+	// Move puts the file id into folder, or leaves it where it is when
+	// folder is empty, named name, or as it is named when name is empty.
+	// The caller has checked name as Write's.
+	Move(ctx context.Context, conn Connection, id, folder, name string) (File, error)
+	// Delete puts the file in the store's bin where it has one, so a
+	// person can still get it back.
+	Delete(ctx context.Context, conn Connection, id string) error
+	// MakeFolder makes a folder called name in folder.
+	MakeFolder(ctx context.Context, conn Connection, folder, name string) (File, error)
+	// Bin says what Delete does with a file, for the tool's description:
+	// such as "to the bin, where a person can restore it".
+	Bin() string
+}
+
 // FolderChecker is a file store that checks a folder when an agent is
 // connected to it, so a typo, or a folder not shared, fails then and not
 // unnoticed in every watch.

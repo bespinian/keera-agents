@@ -92,6 +92,17 @@ func newFake(t *testing.T) *fake {
 			t.Errorf("supportsAllDrives missing")
 		}
 		var out []map[string]any
+		// A search, of the whole drive: every file whose name holds the words.
+		if words, ok := strings.CutPrefix(q, "(name contains '"); ok {
+			words, _, _ = strings.Cut(words, "'")
+			for _, file := range f.files {
+				if strings.Contains(strings.ToLower(file["name"].(string)), strings.ToLower(words)) {
+					out = append(out, file)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"files": out})
+			return
+		}
 		for _, file := range f.files {
 			parent := file["parents"].([]any)[0].(string)
 			if !strings.Contains(q, "'"+parent+"' in parents") && (parent != "ROOTID" || !strings.Contains(q, "'root' in parents")) {
@@ -121,6 +132,36 @@ func newFake(t *testing.T) *fake {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(file)
+	}))
+	mux.HandleFunc("PATCH /drive/v3/files/{id}", auth(func(w http.ResponseWriter, r *http.Request) {
+		file, ok := f.files[r.PathValue("id")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if name, ok := in["name"]; ok {
+			file["name"] = name
+		}
+		if in["trashed"] == true {
+			delete(f.files, r.PathValue("id"))
+		}
+		q := r.URL.Query()
+		if add := q.Get("addParents"); add != "" {
+			if q.Get("removeParents") != file["parents"].([]any)[0] {
+				t.Errorf("removeParents = %s", q.Get("removeParents"))
+			}
+			file["parents"] = []any{add}
+		}
+		_ = json.NewEncoder(w).Encode(file)
+	}))
+	mux.HandleFunc("POST /drive/v3/files", auth(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		in["id"] = "NEWDIR"
+		f.files["NEWDIR"] = in
+		_ = json.NewEncoder(w).Encode(in)
 	}))
 	mux.HandleFunc("GET /drive/v3/files/{id}/export", auth(func(w http.ResponseWriter, r *http.Request) {
 		want := map[string]string{"DOC": "text/markdown", "SHEET": xlsxType}[r.PathValue("id")]
@@ -349,5 +390,38 @@ func TestCheckFolder(t *testing.T) {
 	s, _ := settingsOf(f.conn(map[string]string{"shared_drive_id": "DRIVE1"}))
 	if id, _ := s.root("root"); id != "DRIVE1" {
 		t.Errorf("root in a shared drive = %s", id)
+	}
+}
+
+// Files are moved, renamed, put in the bin and found; a folder is made.
+func TestOrganize(t *testing.T) {
+	f := newFake(t)
+	a := f.adapter()
+	ctx := context.Background()
+	c := f.conn(nil)
+	dir, err := a.MakeFolder(ctx, c, "SUB", "2026")
+	if err != nil || dir.ID != "NEWDIR" || !dir.Folder || f.files["NEWDIR"]["parents"].([]any)[0] != "SUB" {
+		t.Fatalf("MakeFolder = %+v, %v", dir, err)
+	}
+	moved, err := a.Move(ctx, c, "TXT", "SUB", "old notes.txt")
+	if err != nil || moved.Name != "old notes.txt" || f.files["TXT"]["parents"].([]any)[0] != "SUB" {
+		t.Fatalf("Move = %+v, %v", moved, err)
+	}
+	if _, err := a.Move(ctx, c, "DOC", "", "Plan 2"); err != nil || f.files["DOC"]["parents"].([]any)[0] != "ROOTID" {
+		t.Fatalf("rename = %v, %v", err, f.files["DOC"])
+	}
+	// Found in a folder inside, not outside.
+	found, err := a.Search(ctx, c, "root", "notes")
+	if err != nil || len(found) != 1 || found[0].ID != "TXT" {
+		t.Fatalf("Search = %+v, %v", found, err)
+	}
+	if found, err := a.Search(ctx, c, "SUB", "plan"); err != nil || len(found) != 0 {
+		t.Fatalf("found outside the folder: %+v, %v", found, err)
+	}
+	if err := a.Delete(ctx, c, "TXT"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.files["TXT"]; ok {
+		t.Error("not put in the bin")
 	}
 }
