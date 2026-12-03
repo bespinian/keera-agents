@@ -103,6 +103,8 @@ type Binding struct {
 	Label          string     `json:"label"`
 	Mode           string     `json:"mode"`
 	Prompt         string     `json:"prompt"`
+	// Tools are the API connector's tools it may use, by name. nil is all.
+	Tools          []string   `json:"tools"`
 	Cursor         string     `json:"-"`
 	CheckedAt      *time.Time `json:"checked_at"`
 	CreatedBy      string     `json:"created_by"`
@@ -114,7 +116,7 @@ type Binding struct {
 }
 
 const bindingSelect = `SELECT b.id, b.agent_id, a.name, b.connection_id, c.name, c.kind, b.target,
-	b.label, b.mode, b.prompt, b.cursor, b.checked_at, b.created_by, b.created_by_id,
+	b.label, b.mode, b.prompt, b.tools, b.cursor, b.checked_at, b.created_by, b.created_by_id,
 	b.created_at, c.org_id, a.owner_id, a.kind
 	FROM bindings b JOIN connections c ON c.id = b.connection_id
 	JOIN agents a ON a.id = b.agent_id AND a.deleted_at IS NULL`
@@ -122,7 +124,7 @@ const bindingSelect = `SELECT b.id, b.agent_id, a.name, b.connection_id, c.name,
 func scanBinding(row pgx.Row) (Binding, error) {
 	var b Binding
 	err := row.Scan(&b.ID, &b.AgentID, &b.AgentName, &b.ConnectionID, &b.ConnectionName, &b.Kind, &b.Target,
-		&b.Label, &b.Mode, &b.Prompt, &b.Cursor, &b.CheckedAt, &b.CreatedBy, &b.CreatedByID,
+		&b.Label, &b.Mode, &b.Prompt, &b.Tools, &b.Cursor, &b.CheckedAt, &b.CreatedBy, &b.CreatedByID,
 		&b.CreatedAt, &b.OrgID, &b.AgentOwnerID, &b.AgentKind)
 	return b, notFound(err)
 }
@@ -133,8 +135,8 @@ func (s *Store) queryBindings(ctx context.Context, where string, args ...any) ([
 
 func (s *Store) CreateBinding(ctx context.Context, b Binding) (Binding, error) {
 	_, err := s.pool.Exec(ctx, `INSERT INTO bindings (id, agent_id, connection_id, target,
-		label, mode, prompt, created_by, created_by_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		b.ID, b.AgentID, b.ConnectionID, b.Target, b.Label, b.Mode, b.Prompt, b.CreatedBy,
+		label, mode, prompt, tools, created_by, created_by_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		b.ID, b.AgentID, b.ConnectionID, b.Target, b.Label, b.Mode, b.Prompt, b.Tools, b.CreatedBy,
 		b.CreatedByID)
 	if err != nil {
 		return Binding{}, conflict(err)

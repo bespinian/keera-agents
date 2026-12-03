@@ -20,6 +20,8 @@ type fake struct {
 	query map[string]string
 	// deleted are the posts deleted.
 	deleted []string
+	// uploaded is the image uploaded, with the token it came with.
+	uploaded, uploadAuth string
 }
 
 func newFake(t *testing.T) (*fake, *Adapter) {
@@ -70,6 +72,17 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		 "content":{"article":{"source":"https://acme.example/a","title":"A"}}},
 		{"id":"urn:li:ugcPost:2","author":"urn:li:organization:42","commentary":"Ho"}],"paging":{"start":0,"count":2}}`))
 	mux.HandleFunc("POST /rest/posts", reply(201, ``))
+	mux.HandleFunc("POST /rest/images", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("action") != "initializeUpload" {
+			t.Errorf("images %s", r.URL.RawQuery)
+		}
+		reply(200, `{"value":{"uploadUrl":"http://`+r.Host+`/upload/img1","image":"urn:li:image:C4D"}}`)(w, r)
+	})
+	mux.HandleFunc("PUT /upload/img1", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		f.uploaded, f.uploadAuth = string(b), r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusCreated)
+	})
 	mux.HandleFunc("GET /rest/posts/{urn}", func(w http.ResponseWriter, r *http.Request) {
 		switch r.PathValue("urn") {
 		case "urn:li:share:1":
@@ -291,6 +304,35 @@ func TestComments(t *testing.T) {
 	} {
 		if _, err := call(t, a, "comment", bad); err == nil {
 			t.Errorf("%.60s passed", bad)
+		}
+	}
+}
+
+// An image from the agent's workspace is uploaded for the page, and posted
+// with what it shows.
+func TestPostImage(t *testing.T) {
+	f, a := newFake(t)
+	out, err := call(t, a, "create_post", `{"text":"Our chart","image":[{"name":"chart.png","data":"iVBORw=="}],"image_alt":"Sales by month"}`)
+	if err != nil || out.(Post).ID != "urn:li:share:900" {
+		t.Fatalf("create_post = %+v, %v", out, err)
+	}
+	if owner := f.sent["POST /rest/images"]["initializeUploadRequest"].(map[string]any)["owner"]; owner != "urn:li:organization:42" {
+		t.Errorf("owner = %v", owner)
+	}
+	if f.uploaded == "" || f.uploadAuth != "Bearer tok" {
+		t.Errorf("uploaded %q with %q", f.uploaded, f.uploadAuth)
+	}
+	media := f.sent["POST /rest/posts"]["content"].(map[string]any)["media"].(map[string]any)
+	if media["id"] != "urn:li:image:C4D" || media["altText"] != "Sales by month" {
+		t.Errorf("media = %v", media)
+	}
+	for args, want := range map[string]string{
+		`{"text":"x","image":[{"name":"notes.txt","data":""}]}`:                             "not a JPEG",
+		`{"text":"x","link":"https://acme.example/a","image":[{"name":"a.png","data":""}]}`: "not both",
+		`{"text":"x","image":[{"name":"a.png","data":""},{"name":"b.png","data":""}]}`:      "one image",
+	} {
+		if _, err := call(t, a, "create_post", args); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", args, err, want)
 		}
 	}
 }

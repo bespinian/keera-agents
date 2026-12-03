@@ -61,6 +61,33 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 	mux.HandleFunc("POST /crm/v3/objects/companies", reply(`{"id":"9","properties":{"name":"Acme"}}`))
 	mux.HandleFunc("PATCH /crm/v3/objects/tickets/3", reply(`{"id":"3","properties":{"hs_pipeline_stage":"4"}}`))
 	mux.HandleFunc("POST /crm/v3/objects/notes", reply(`{"id":"77","properties":{}}`))
+	mux.HandleFunc("GET /crm/v3/pipelines/deals", reply(`{"results":[
+		{"id":"p2","label":"Renewals","displayOrder":1,"stages":[]},
+		{"id":"default","label":"Sales","displayOrder":0,"stages":[
+			{"id":"contractsent","label":"Contract sent","displayOrder":1},{"id":"appointmentscheduled","label":"Appointment","displayOrder":0}]}]}`))
+	mux.HandleFunc("GET /crm/v3/properties/contacts", reply(`{"results":[
+		{"name":"hs_lead_status","label":"Lead status","type":"enumeration","options":[{"label":"New","value":"NEW"},{"label":"Old","value":"OLD","hidden":true}]},
+		{"name":"secret","label":"Secret","type":"string","hidden":true},
+		{"name":"email","label":"Email","type":"string"}]}`))
+	mux.HandleFunc("PUT /crm/v4/objects/deals/7/associations/default/contacts/42", reply(`{}`))
+	mux.HandleFunc("GET /crm/v4/objects/contacts/42/associations/{kind}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("kind") {
+		case "notes":
+			reply(`{"results":[{"toObjectId":501}]}`)(w, r)
+		case "emails":
+			// The key lacks sales-email-read.
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"status":"error","message":"missing scopes","category":"MISSING_SCOPES"}`))
+		case "calls":
+			reply(`{"results":[{"toObjectId":601}]}`)(w, r)
+		default:
+			reply(`{"results":[]}`)(w, r)
+		}
+	})
+	mux.HandleFunc("POST /crm/v3/objects/notes/batch/read", reply(`{"results":[
+		{"id":"501","properties":{"hs_timestamp":"2026-11-01T10:00:00Z","hs_note_body":"<p>Wants a quote &amp; a demo</p>"}}]}`))
+	mux.HandleFunc("POST /crm/v3/objects/calls/batch/read", reply(`{"results":[
+		{"id":"601","properties":{"hs_timestamp":"2026-11-03T10:00:00Z","hs_call_title":"Follow-up","hs_call_body":"Said yes."}}]}`))
 	mux.HandleFunc("GET /crm/v3/owners", reply(`{"results":[{"id":"11","email":"bob@example.com","firstName":"Bob","lastName":"Lee"}]}`))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected %s %s", r.Method, r.URL)
@@ -204,5 +231,32 @@ func TestAPIError(t *testing.T) {
 	_, err := a.Call(context.Background(), conn("wrong"), "*", "list_owners", nil)
 	if err == nil || !strings.Contains(err.Error(), "HubSpot answered 401") || !strings.Contains(err.Error(), "Authentication credentials not found") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// Pipelines and properties say what fields take; records are linked; a
+// record's history is read newest first, without what the key may not read.
+func TestMore(t *testing.T) {
+	f, a := newFake(t)
+	pipes := call(t, a, "list_pipelines", `{"object_type":"deals"}`).([]Pipeline)
+	if len(pipes) != 2 || pipes[0].ID != "default" || pipes[0].Stages[0].ID != "appointmentscheduled" || pipes[0].Stages[1].Label != "Contract sent" {
+		t.Fatalf("pipelines = %+v", pipes)
+	}
+	if _, err := a.Call(context.Background(), conn("tok"), connectors.AnyTarget, "list_pipelines", json.RawMessage(`{"object_type":"contacts"}`)); err == nil {
+		t.Error("contacts' pipelines passed")
+	}
+	props := call(t, a, "list_properties", `{"object_type":"contacts","query":"lead"}`).(map[string]any)["properties"].([]Property)
+	if len(props) != 1 || props[0].Name != "hs_lead_status" || len(props[0].Options) != 1 || props[0].Options[0] != "New=NEW" {
+		t.Fatalf("properties = %+v", props)
+	}
+	call(t, a, "associate", `{"from_type":"deals","from_id":"7","to_type":"contacts","to_id":"42"}`)
+	if _, ok := f.query["PUT /crm/v4/objects/deals/7/associations/default/contacts/42"]; !ok {
+		t.Error("not linked")
+	}
+	got := call(t, a, "list_activity", `{"object_type":"contacts","id":"42"}`).(map[string]any)
+	acts := got["activity"].([]Activity)
+	if len(acts) != 2 || acts[0].Kind != "call" || acts[0].Text != "Said yes." || acts[1].Text != "Wants a quote & a demo" ||
+		got["not_read"] != "emails: the service key lacks the scope to read them" {
+		t.Fatalf("activity = %+v", got)
 	}
 }

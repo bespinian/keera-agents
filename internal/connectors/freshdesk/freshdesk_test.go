@@ -54,7 +54,10 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 	})
 	mux.HandleFunc("GET /api/v2/tickets", reply(`[`+ticket(1, 5)+`,`+ticket(2, 6)+`]`))
 	mux.HandleFunc("GET /api/v2/search/tickets", reply(`{"results":[`+ticket(1, 5)+`,`+ticket(2, 6)+`],"total":2}`))
-	mux.HandleFunc("GET /api/v2/tickets/1", reply(strings.Replace(ticket(1, 5), `"subject"`, `"requester":{"name":"Ada","email":"ada@example.com"},"subject"`, 1)))
+	mux.HandleFunc("GET /api/v2/tickets/1", reply(strings.Replace(ticket(1, 5), `"subject"`,
+		`"requester":{"name":"Ada","email":"ada@example.com"},"custom_fields":{"cf_order":"A-17","cf_empty":null},"subject"`, 1)))
+	mux.HandleFunc("GET /api/v2/search/solutions", reply(`[{"id":31,"title":"Refunds","status":2,"description_text":"Refunds take 5 days."}]`))
+	mux.HandleFunc("GET /api/v2/solutions/articles/31", reply(`{"id":31,"title":"Refunds","status":2,"description_text":"Refunds take 5 days."}`))
 	mux.HandleFunc("GET /api/v2/tickets/2", reply(ticket(2, 6)))
 	mux.HandleFunc("GET /api/v2/tickets/404", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -303,5 +306,40 @@ func TestMessages(t *testing.T) {
 	}
 	if err := callErr(t, a, "5", "reply", `{"id":2,"body":"x"}`); !strings.Contains(err.Error(), "not in this connector's group") {
 		t.Fatalf("other group: %v", err)
+	}
+}
+
+// A customer's tickets are found by their email; custom fields and custom
+// statuses are read and set; the knowledge base is searched and read.
+func TestMore(t *testing.T) {
+	f, a := newFake(t)
+	ctx := context.Background()
+	out, err := a.Call(ctx, conn("key"), connectors.AnyTarget, "search_tickets", json.RawMessage(`{"requester_email":"ada@example.com"}`))
+	if err != nil || len(out.(map[string]any)["tickets"].([]Brief)) != 2 {
+		t.Fatalf("by requester = %+v, %v", out, err)
+	}
+	if q := f.query["GET /api/v2/tickets"]; !strings.Contains(q, "email=ada%40example.com") || !strings.Contains(q, "updated_since=") {
+		t.Errorf("query = %s", q)
+	}
+	if _, err := a.Call(ctx, conn("key"), connectors.AnyTarget, "search_tickets", json.RawMessage(`{"requester_email":"ada","filter":"status:2"}`)); err == nil {
+		t.Error("both passed")
+	}
+	got, err := a.Call(ctx, conn("key"), connectors.AnyTarget, "get_ticket", json.RawMessage(`{"id":1}`))
+	if tk := got.(Ticket); err != nil || tk.CustomFields["cf_order"] != "A-17" || len(tk.CustomFields) != 1 {
+		t.Fatalf("custom fields = %+v, %v", got, err)
+	}
+	if _, err := a.Call(ctx, conn("key"), connectors.AnyTarget, "update_ticket", json.RawMessage(`{"id":1,"status":"7","custom_fields":{"cf_order":"B-2"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if b := f.sent["PUT /api/v2/tickets/1"]; b["status"] != 7.0 || b["custom_fields"].(map[string]any)["cf_order"] != "B-2" {
+		t.Errorf("sent %v", b)
+	}
+	arts, err := a.Call(ctx, conn("key"), connectors.AnyTarget, "search_articles", json.RawMessage(`{"query":"refund"}`))
+	if list := arts.([]Article); err != nil || len(list) != 1 || list[0].ID != 31 || !strings.HasSuffix(list[0].URL, "/support/solutions/articles/31") {
+		t.Fatalf("articles = %+v, %v", arts, err)
+	}
+	art, err := a.Call(ctx, conn("key"), connectors.AnyTarget, "read_article", json.RawMessage(`{"id":31}`))
+	if err != nil || art.(Article).Text != "Refunds take 5 days." {
+		t.Fatalf("article = %+v, %v", art, err)
 	}
 }

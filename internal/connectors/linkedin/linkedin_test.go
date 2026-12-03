@@ -17,6 +17,8 @@ type fake struct {
 	sent map[string]map[string]any
 	// paths are the escaped paths asked for.
 	paths []string
+	// uploaded is the image uploaded.
+	uploaded string
 }
 
 func newFake(t *testing.T) (*fake, *Adapter) {
@@ -53,6 +55,19 @@ func newFake(t *testing.T) (*fake, *Adapter) {
 		w.Header().Set("X-RestLi-Id", "urn:li:share:7123")
 		w.WriteHeader(http.StatusCreated)
 	}))
+	mux.HandleFunc("POST /v2/assets", auth(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"value":{"asset":"urn:li:digitalmediaAsset:C5D","uploadMechanism":{
+			"com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest":{"uploadUrl":"http://` + r.Host + `/upload/a1"}}}}`))
+	}))
+	mux.HandleFunc("PUT /upload/a1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		f.uploaded = string(b)
+		w.WriteHeader(http.StatusCreated)
+	})
 	mux.HandleFunc("DELETE /v2/ugcPosts/{urn}", auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("urn") == "urn:li:share:404" {
 			w.WriteHeader(http.StatusNotFound)
@@ -182,5 +197,23 @@ func TestDeletePost(t *testing.T) {
 	}
 	if _, err := call(t, a, "delete_post", `{"post":"7123"}`); err == nil {
 		t.Fatal("a bare number passed")
+	}
+}
+
+// An image from the agent's workspace is registered for the person, and
+// posted as an image share.
+func TestPostImage(t *testing.T) {
+	f, a := newFake(t)
+	if _, err := call(t, a, "create_post", `{"text":"Our chart","image":[{"name":"chart.jpg","data":"/9j/"}],"image_alt":"Sales"}`); err != nil {
+		t.Fatal(err)
+	}
+	reg := f.sent["POST /v2/assets"]["registerUploadRequest"].(map[string]any)
+	if reg["owner"] != "urn:li:person:abc" || f.uploaded == "" {
+		t.Errorf("registered %v, uploaded %q", reg, f.uploaded)
+	}
+	content := f.sent["POST /v2/ugcPosts"]["specificContent"].(map[string]any)["com.linkedin.ugc.ShareContent"].(map[string]any)
+	media := content["media"].([]any)[0].(map[string]any)
+	if content["shareMediaCategory"] != "IMAGE" || media["media"] != "urn:li:digitalmediaAsset:C5D" {
+		t.Errorf("content = %v", content)
 	}
 }

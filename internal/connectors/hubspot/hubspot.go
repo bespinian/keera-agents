@@ -79,7 +79,8 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Setup: "1. In HubSpot, go to **Development → Keys → Service keys** and choose **Create service key**. " +
 			"You need to be a super admin, or have the Developer tools permission.\n" +
 			"2. Add the scopes agents need. To read: `crm.objects.contacts.read`, `crm.objects.companies.read`, " +
-			"`crm.objects.deals.read`, `crm.objects.tickets.read` and `crm.objects.owners.read`. " +
+			"`crm.objects.deals.read`, `crm.objects.tickets.read` and `crm.objects.owners.read`; " +
+			"to read the emails sent to and from customers, `sales-email-read`. " +
 			"To write as well: `crm.objects.contacts.write`, `crm.objects.companies.write`, `crm.objects.deals.write` " +
 			"and `crm.objects.tickets.write`.\n" +
 			"3. Choose **Show**, then **Copy**, and paste the key here.\n" +
@@ -143,7 +144,7 @@ const valuesArg = `"properties": {"type": "object", "additionalProperties": {"ty
 	"description": "Property names and values, such as {\"firstname\": \"Ada\"}. Owners are set with hubspot_owner_id."}`
 
 func (a *Adapter) toolSet() apitool.Set {
-	return apitool.Set{
+	return append(apitool.Set{
 		{
 			Name:        "search",
 			Description: "Search contacts, companies, deals or tickets by text and exact property values. Returns the matching records, newest first when there is no text.",
@@ -205,7 +206,7 @@ func (a *Adapter) toolSet() apitool.Set {
 			}}`),
 			Run: apitool.Typed(a.listOwners),
 		},
-	}
+	}, a.moreTools()...)
 }
 
 // Record is a record as the model sees it: only properties with a value,

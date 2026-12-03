@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/mail"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,9 +59,11 @@ func (a *Adapter) toolSet() apitool.Set {
 			Name: "search_tickets",
 			Description: "Find tickets with a Freshdesk filter, such as status:2 AND priority:4 or tag:'refund'. " +
 				"Statuses are 2 open, 3 pending, 4 resolved, 5 closed; priorities 1 low to 4 urgent. " +
-				"Without a filter, lists the latest tickets. A connector limited to one group searches only that group.",
+				"Without a filter, lists the latest tickets; with requester_email, a customer's tickets, newest first. " +
+				"A connector limited to one group searches only that group.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"filter":{"type":"string","description":"Fields and values; text values in single quotes"},
+				"requester_email":{"type":"string","description":"A customer's email, instead of a filter: all their tickets"},
 				"page":{"type":"integer","description":"The page, of 30 tickets; default 1, up to 10"}}}`),
 			Run: run(a, a.searchTickets),
 		},
@@ -106,9 +109,10 @@ func (a *Adapter) toolSet() apitool.Set {
 		},
 		{
 			Name:        "update_ticket",
-			Description: "Change a ticket's status, priority, agent, tags or subject. Leave out what stays the same.",
+			Description: "Change a ticket's status, priority, agent, tags, subject or custom fields. Leave out what stays the same.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{` + ticketArg + `,
-				"status":{"type":"string","enum":["open","pending","resolved","closed"]},
+				"status":{"type":"string","description":"open, pending, resolved or closed, or a custom status's number, as get_ticket shows it"},
+				"custom_fields":{"type":"object","description":"Custom fields by their names, as get_ticket shows them, such as {\"cf_order_number\": \"A-17\"}"},
 				"priority":{"type":"string","enum":["low","medium","high","urgent"]},
 				"agent_id":{"type":"integer","description":"The agent to assign, from list_agents, or 0 to unassign"},
 				"tags":{"type":"array","items":{"type":"string"},"description":"Replaces all tags"},
@@ -133,6 +137,20 @@ func (a *Adapter) toolSet() apitool.Set {
 			Write: true,
 			Run:   run(a, a.addNote),
 		},
+		{
+			Name:        "search_articles",
+			Description: "Search the knowledge base's articles, to answer as the helpdesk does.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{
+				"query":{"type":"string","description":"Words to look for"}},"required":["query"]}`),
+			Run: run(a, a.searchArticles),
+		},
+		{
+			Name:        "read_article",
+			Description: "Read a knowledge base article whole.",
+			Parameters: apitool.Schema(`{"type":"object","properties":{
+				"id":{"type":"integer","description":"The article's id, from search_articles"}},"required":["id"]}`),
+			Run: run(a, a.readArticle),
+		},
 	}
 }
 
@@ -156,7 +174,10 @@ type ticket struct {
 	UpdatedAt       string   `json:"updated_at"`
 	DueBy           string   `json:"due_by"`
 	DescriptionText string   `json:"description_text"`
-	Requester       *struct {
+	// CustomFields are the helpdesk's own fields, by name, such as
+	// cf_order_number.
+	CustomFields map[string]any `json:"custom_fields"`
+	Requester    *struct {
 		Name  string `json:"name"`
 		Email string `json:"email"`
 	} `json:"requester"`
@@ -190,18 +211,32 @@ func (t ticket) brief(s site) Brief {
 }
 
 func (a *Adapter) searchTickets(ctx context.Context, s site, target string, in struct {
-	Filter string `json:"filter"`
-	Page   int    `json:"page"`
+	Filter         string `json:"filter"`
+	RequesterEmail string `json:"requester_email"`
+	Page           int    `json:"page"`
 },
 ) (any, error) {
 	page := strconv.Itoa(apitool.Limit(in.Page, 1, 10))
+	email := strings.TrimSpace(in.RequesterEmail)
+	if email != "" && strings.TrimSpace(in.Filter) != "" {
+		return nil, errors.New("give a filter or requester_email, not both")
+	}
 	q, err := scope(target, in.Filter)
 	if err != nil {
 		return nil, err
 	}
 	var ts []ticket
 	total := 0
-	if q == "" {
+	switch {
+	case email != "":
+		// The filter API cannot name a requester; the list can.
+		if _, err := mail.ParseAddress(email); err != nil {
+			return nil, fmt.Errorf("%q is not an email", web.Short(email, 80))
+		}
+		err = a.call(ctx, s, http.MethodGet, "/tickets?"+query(
+			"email", email, "updated_since", "2000-01-01T00:00:00Z",
+			"order_by", "updated_at", "order_type", "desc", "per_page", "30", "page", page), nil, &ts)
+	case q == "":
 		// The filter API needs a filter; every group's latest tickets come
 		// from the list instead. It lists only tickets created in the last
 		// 30 days unless told since when, so an old ticket a customer just
@@ -209,7 +244,7 @@ func (a *Adapter) searchTickets(ctx context.Context, s site, target string, in s
 		err = a.call(ctx, s, http.MethodGet, "/tickets?"+query(
 			"updated_since", "2000-01-01T00:00:00Z",
 			"order_by", "updated_at", "order_type", "desc", "per_page", "30", "page", page), nil, &ts)
-	} else {
+	default:
 		var res struct {
 			Results []ticket `json:"results"`
 			Total   int      `json:"total"`
@@ -260,12 +295,13 @@ func (a *Adapter) ticket(ctx context.Context, s site, target string, n json.Numb
 // Ticket is one ticket in full.
 type Ticket struct {
 	Brief
-	Requester       string    `json:"requester,omitempty"`
-	Created         string    `json:"created"`
-	Due             string    `json:"due,omitempty"`
-	Description     string    `json:"description,omitempty"`
-	Messages        []Message `json:"messages,omitempty"`
-	EarlierMessages int       `json:"earlier_messages,omitempty"`
+	Requester       string         `json:"requester,omitempty"`
+	Created         string         `json:"created"`
+	Due             string         `json:"due,omitempty"`
+	Description     string         `json:"description,omitempty"`
+	CustomFields    map[string]any `json:"custom_fields,omitempty"`
+	Messages        []Message      `json:"messages,omitempty"`
+	EarlierMessages int            `json:"earlier_messages,omitempty"`
 }
 
 // Message is a reply or note on a ticket.
@@ -301,6 +337,14 @@ func (a *Adapter) getTicket(ctx context.Context, s site, target string, in struc
 	}
 	if t.Requester != nil {
 		out.Requester = strings.TrimSpace(t.Requester.Name + " <" + t.Requester.Email + ">")
+	}
+	for k, v := range t.CustomFields {
+		if v != nil {
+			if out.CustomFields == nil {
+				out.CustomFields = map[string]any{}
+			}
+			out.CustomFields[k] = v
+		}
 	}
 	// Replies and notes come oldest first; the latest are on the last page.
 	var all []conversation
@@ -506,12 +550,13 @@ func (a *Adapter) createTicket(ctx context.Context, s site, target string, in st
 }
 
 func (a *Adapter) updateTicket(ctx context.Context, s site, target string, in struct {
-	ID       json.Number  `json:"id"`
-	Status   string       `json:"status"`
-	Priority string       `json:"priority"`
-	AgentID  *json.Number `json:"agent_id"`
-	Tags     *[]string    `json:"tags"`
-	Subject  *string      `json:"subject"`
+	ID           json.Number    `json:"id"`
+	CustomFields map[string]any `json:"custom_fields"`
+	Status       string         `json:"status"`
+	Priority     string         `json:"priority"`
+	AgentID      *json.Number   `json:"agent_id"`
+	Tags         *[]string      `json:"tags"`
+	Subject      *string        `json:"subject"`
 },
 ) (any, error) {
 	t, err := a.ticket(ctx, s, target, in.ID, "")
@@ -520,11 +565,17 @@ func (a *Adapter) updateTicket(ctx context.Context, s site, target string, in st
 	}
 	body := map[string]any{}
 	if in.Status != "" {
-		n, err := number(statuses, "status", in.Status)
-		if err != nil {
-			return nil, err
+		// A helpdesk's own statuses go by their number, from 6.
+		n, err := strconv.Atoi(strings.TrimSpace(in.Status))
+		if err != nil || n < 2 {
+			if n, err = number(statuses, "status", in.Status); err != nil {
+				return nil, err
+			}
 		}
 		body["status"] = n
+	}
+	if len(in.CustomFields) > 0 {
+		body["custom_fields"] = in.CustomFields
 	}
 	if in.Priority != "" {
 		n, err := number(priorities, "priority", in.Priority)
@@ -591,4 +642,61 @@ func (a *Adapter) post(ctx context.Context, s site, target string, in messageIn,
 		return nil, err
 	}
 	return map[string]any{"ticket": t.ID, "url": s.ticketURL(t.ID)}, nil
+}
+
+// Article is a knowledge base article.
+type Article struct {
+	ID     int64  `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status,omitempty"`
+	Text   string `json:"text,omitempty"`
+	URL    string `json:"url,omitempty"`
+}
+
+type article struct {
+	ID              int64  `json:"id"`
+	Title           string `json:"title"`
+	Status          int    `json:"status"`
+	DescriptionText string `json:"description_text"`
+}
+
+func (r article) view(s site, n int) Article {
+	st := "published"
+	if r.Status == 1 {
+		st = "draft"
+	}
+	return Article{ID: r.ID, Title: r.Title, Status: st, Text: web.Cut(r.DescriptionText, n, "…"), URL: s.base + "/support/solutions/articles/" + strconv.FormatInt(r.ID, 10)}
+}
+
+func (a *Adapter) searchArticles(ctx context.Context, s site, _ string, in struct {
+	Query string `json:"query"`
+},
+) (any, error) {
+	if err := apitool.Need("query", in.Query); err != nil {
+		return nil, err
+	}
+	var rs []article
+	if err := a.call(ctx, s, http.MethodGet, "/search/solutions?"+query("term", strings.TrimSpace(in.Query)), nil, &rs); err != nil {
+		return nil, err
+	}
+	out := []Article{}
+	for _, r := range rs[:min(len(rs), 20)] {
+		out = append(out, r.view(s, 300))
+	}
+	return out, nil
+}
+
+func (a *Adapter) readArticle(ctx context.Context, s site, _ string, in struct {
+	ID json.Number `json:"id"`
+},
+) (any, error) {
+	id, err := idOf("article", in.ID)
+	if err != nil {
+		return nil, err
+	}
+	var r article
+	if err := a.call(ctx, s, http.MethodGet, "/solutions/articles/"+id, nil, &r); err != nil {
+		return nil, err
+	}
+	return r.view(s, 20000), nil
 }

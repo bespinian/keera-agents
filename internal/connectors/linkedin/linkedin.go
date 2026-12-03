@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
@@ -72,16 +73,18 @@ func (a *Adapter) toolSet() apitool.Set {
 		{
 			Name: "create_post",
 			Description: "Post to LinkedIn as the person, at once and for everyone to see unless visibility says otherwise. " +
-				"Plain text; #hashtags work. Returns the post's id and address.",
+				"Plain text; #hashtags work. With a link or an image from your workspace, not both. Returns the post's id and address.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"text": {"type": "string", "description": "The post, at most 3000 characters."},
 				"link": {"type": "string", "description": "A web page to share with the post."},
 				"link_title": {"type": "string", "description": "The link's title, shown under the post."},
 				"link_description": {"type": "string", "description": "A line about the link."},
 				"visibility": {"type": "string", "enum": ["PUBLIC", "CONNECTIONS"],
-					"description": "PUBLIC, the default, is anyone on LinkedIn; CONNECTIONS is only the person's connections."}
+					"description": "PUBLIC, the default, is anyone on LinkedIn; CONNECTIONS is only the person's connections."},
+				` + li.ImageParams + `
 			}, "required": ["text"]}`),
 			Write: true,
+			Files: "image",
 			Run:   apitool.Typed(a.createPost),
 		},
 		{
@@ -132,6 +135,7 @@ func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, _ 
 	Text       string `json:"text"`
 	Visibility string `json:"visibility"`
 	li.Link
+	li.Image
 },
 ) (any, error) {
 	text, err := li.Text(in.Text, li.MaxText)
@@ -140,6 +144,13 @@ func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, _ 
 	}
 	if err := in.Check(); err != nil {
 		return nil, err
+	}
+	img, err := in.One()
+	if err != nil {
+		return nil, err
+	}
+	if img != nil && in.URL != "" {
+		return nil, errors.New("a post takes a link or an image, not both")
 	}
 	visibility := cmp.Or(in.Visibility, "PUBLIC")
 	if visibility != "PUBLIC" && visibility != "CONNECTIONS" {
@@ -162,6 +173,18 @@ func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, _ 
 			media["description"] = map[string]string{"text": in.Description}
 		}
 		content["shareMediaCategory"] = "ARTICLE"
+		content["media"] = []any{media}
+	}
+	if img != nil {
+		asset, err := a.c.RegisterImage(ctx, conn, me.ID, *img)
+		if err != nil {
+			return nil, err
+		}
+		media := map[string]any{"status": "READY", "media": asset}
+		if alt := strings.TrimSpace(in.Alt); alt != "" {
+			media["description"] = map[string]string{"text": alt}
+		}
+		content["shareMediaCategory"] = "IMAGE"
 		content["media"] = []any{media}
 	}
 	post := map[string]any{

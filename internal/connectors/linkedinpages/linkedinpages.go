@@ -200,14 +200,16 @@ func (a *Adapter) toolSet() apitool.Set {
 		{
 			Name: "create_post",
 			Description: "Post as the page, at once and for everyone to see. Plain text; #hashtags work. " +
-				"Returns the post's id and address.",
+				"With a link or an image from your workspace, not both. Returns the post's id and address.",
 			Parameters: apitool.Schema(`{"type": "object", "properties": {
 				"text": {"type": "string", "description": "The post, at most 3000 characters."},
 				"link": {"type": "string", "description": "A web page to share with the post."},
 				"link_title": {"type": "string", "description": "The link's title, shown under the post."},
-				"link_description": {"type": "string", "description": "A line about the link."}
+				"link_description": {"type": "string", "description": "A line about the link."},
+				` + li.ImageParams + `
 			}, "required": ["text"]}`),
 			Write: true,
+			Files: "image",
 			Run:   apitool.Typed(a.createPost),
 		},
 		{
@@ -410,6 +412,7 @@ func (a *Adapter) listPosts(ctx context.Context, conn connectors.Connection, tar
 func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, target string, in struct {
 	Text string `json:"text"`
 	li.Link
+	li.Image
 },
 ) (any, error) {
 	org, err := page(target)
@@ -422,6 +425,13 @@ func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, ta
 	}
 	if err := in.Check(); err != nil {
 		return nil, err
+	}
+	img, err := in.One()
+	if err != nil {
+		return nil, err
+	}
+	if img != nil && in.URL != "" {
+		return nil, errors.New("a post takes a link or an image, not both")
 	}
 	body := map[string]any{
 		"author":     org,
@@ -442,6 +452,17 @@ func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, ta
 			article["description"] = in.Description
 		}
 		body["content"] = map[string]any{"article": article}
+	}
+	if img != nil {
+		urn, err := a.c.UploadImage(ctx, conn, org, *img)
+		if err != nil {
+			return nil, err
+		}
+		media := map[string]string{"id": urn}
+		if alt := strings.TrimSpace(in.Alt); alt != "" {
+			media["altText"] = alt
+		}
+		body["content"] = map[string]any{"media": media}
 	}
 	id, err := a.c.Call(ctx, conn, http.MethodPost, "/rest/posts", body, nil)
 	if err != nil {
