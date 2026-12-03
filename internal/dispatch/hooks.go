@@ -104,8 +104,11 @@ func (d *Dispatcher) receive(ctx context.Context, adapter connectors.Chat, conn 
 	}
 	b, ok := route(bindings, msg)
 	if !ok {
-		// Nobody listens here; stay quiet rather than answer every message
-		// in a busy channel.
+		// Adapters pass on only messages for the bot: a direct message or a
+		// mention. Silence would leave the person waiting for an answer.
+		d.log.Info("a message came where no agent listens",
+			"connection", conn.ID, "conversation", msg.Target.Conversation)
+		reply("No agent takes work here yet. Ask an administrator to connect one to this conversation.")
 		return
 	}
 	a, err := d.st.Agent(ctx, b.AgentID)

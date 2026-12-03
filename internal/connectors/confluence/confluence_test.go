@@ -192,6 +192,19 @@ func TestGetPage(t *testing.T) {
 	if _, err := call(t, a, f.dataCenter("pat"), "DOCS", "get_page", `{"id":"1"}`); err != nil {
 		t.Fatal(err)
 	}
+	// Storage format is the page as it is, to change it without losing what
+	// plain text leaves out.
+	out, err = call(t, a, f.cloud(), "DOCS", "get_page", `{"id":"1","format":"storage"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal([]byte(out), &p)
+	if !strings.HasPrefix(p.Body, "<h2>Goals</h2>") || p.Version != 7 {
+		t.Fatalf("storage = %+v", p)
+	}
+	if _, err := call(t, a, f.cloud(), "DOCS", "get_page", `{"id":"1","format":"html"}`); err == nil {
+		t.Fatal("an unknown format passed")
+	}
 }
 
 func TestListSpaces(t *testing.T) {
@@ -235,8 +248,26 @@ func TestUpdatePageAndComment(t *testing.T) {
 	if !strings.Contains(sent, `"version":{"number":8}`) || !strings.Contains(sent, `"title":"Plan 2"`) || !strings.Contains(sent, `<h2>Goals</h2>`) {
 		t.Fatalf("sent %s", sent)
 	}
-	if _, err := call(t, a, f.cloud(), "DOCS", "update_page", `{"id":"2","body":"x"}`); err == nil {
+	if _, err := call(t, a, f.cloud(), "DOCS", "update_page", `{"id":"2","body":"x","version":1}`); err == nil {
 		t.Fatal("an update in another space passed")
+	}
+	// A body needs the version it was read at, so others' edits since are
+	// not overwritten.
+	if _, err := call(t, a, f.cloud(), "DOCS", "update_page", `{"id":"1","body":"<p>New</p>"}`); err == nil || !strings.Contains(err.Error(), "version") {
+		t.Fatalf("no version: %v", err)
+	}
+	delete(f.sent, "PUT /wiki/rest/api/content/1")
+	if _, err := call(t, a, f.cloud(), "DOCS", "update_page", `{"id":"1","body":"<p>New</p>","version":6}`); err == nil || !strings.Contains(err.Error(), "changed since version 6") {
+		t.Fatalf("an old version: %v", err)
+	}
+	if _, ok := f.sent["PUT /wiki/rest/api/content/1"]; ok {
+		t.Fatal("an update from an old version was sent")
+	}
+	if _, err := call(t, a, f.cloud(), "DOCS", "update_page", `{"id":"1","body":"<p>New</p>","version":7}`); err != nil {
+		t.Fatal(err)
+	}
+	if sent := f.sent["PUT /wiki/rest/api/content/1"]; !strings.Contains(sent, `"value":"<p>New</p>"`) || !strings.Contains(sent, `"number":8`) {
+		t.Fatalf("sent %s", sent)
 	}
 	if _, err := call(t, a, f.cloud(), "DOCS", "comment", `{"page_id":"1","body":"Looks <good> to me"}`); err != nil {
 		t.Fatal(err)

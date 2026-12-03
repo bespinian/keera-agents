@@ -60,12 +60,30 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]map[string]any) {
 			"body": map[string]any{"data": b64(`<style>p{}</style><h1>Big &amp; news</h1><ul><li>one</li><li>two</li></ul>`)},
 		},
 	}
+	// m3 is one the mailbox sent itself.
+	m3 := map[string]any{
+		"id": "m3", "threadId": "t3",
+		"payload": map[string]any{
+			"mimeType": "text/plain",
+			"headers": []map[string]string{
+				{"name": "From", "value": "Ada <ada@acme.com>"},
+				{"name": "To", "value": "Bob <bob@example.com>, cy@example.com"},
+				{"name": "Cc", "value": "dee@example.com"},
+				{"name": "Subject", "value": "Offer"},
+				{"name": "Date", "value": "Mon, 2 Nov 2026 10:00:00 +0100"},
+				{"name": "Message-ID", "value": "<m3@acme.com>"},
+			},
+			"body": map[string]any{"data": b64("Here is our offer.")},
+		},
+	}
 	f.Handle("GET "+users+"/messages/{id}", func(w http.ResponseWriter, r *http.Request) {
 		switch r.PathValue("id") {
 		case "m1":
 			_ = json.NewEncoder(w).Encode(m1)
 		case "m2":
 			_ = json.NewEncoder(w).Encode(m2)
+		case "m3":
+			_ = json.NewEncoder(w).Encode(m3)
 		default:
 			workspacetest.Error(w, http.StatusNotFound, "Requested entity was not found.")
 		}
@@ -254,6 +272,17 @@ func TestSend(t *testing.T) {
 	}
 	if _, err := call(t, a, shared(f), box, "change_labels", `{"id":"m1","add":["Nope"]}`); err == nil {
 		t.Error("an unknown label passed")
+	}
+
+	// A reply to all on a message the mailbox sent goes to whom it went to,
+	// as a follow-up does.
+	if _, err := call(t, a, shared(f), box, "reply", `{"id":"m3","body":"Any news?","reply_all":true}`); err != nil {
+		t.Fatal(err)
+	}
+	msg = sentMessage(t, (*posted)[len(*posted)-1])
+	if !strings.Contains(msg, "To: \"Bob\" <bob@example.com>, <cy@example.com>\r\n") ||
+		!strings.Contains(msg, "Cc: <dee@example.com>\r\n") {
+		t.Errorf("follow-up:\n%s", msg)
 	}
 }
 

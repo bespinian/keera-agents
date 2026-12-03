@@ -555,7 +555,7 @@ func TestDeliverPostsAScheduleToItsChannel(t *testing.T) {
 	}
 }
 
-func TestAWatchMakesOneTaskPerChangedFile(t *testing.T) {
+func TestAWatchMakesOneTaskPerNewFile(t *testing.T) {
 	e := setup(t)
 	files := newFakeFiles()
 	connectors.Register(files)
@@ -581,7 +581,10 @@ func TestAWatchMakesOneTaskPerChangedFile(t *testing.T) {
 		{ID: "own", Name: "mine.txt", Modified: t1},
 	}
 	e.d.CheckWatches(e.ctx, later())
-	// The same changes again, as a feed may repeat them, make nothing new.
+	// The same changes again, as a feed may repeat them, make nothing new,
+	// and neither does a later edit to a file that already has its task.
+	e.d.CheckWatches(e.ctx, later())
+	files.changes = []connectors.File{{ID: "f2", Name: "b.txt", Modified: t1.Add(time.Hour)}}
 	e.d.CheckWatches(e.ctx, later())
 	ts := e.tasks(t, a)
 	var got []string
@@ -595,7 +598,7 @@ func TestAWatchMakesOneTaskPerChangedFile(t *testing.T) {
 	if !slices.Equal(got, []string{"f1", "f2"}) {
 		t.Fatalf("tasks for %q", got)
 	}
-	if b, _ := e.st.Binding(e.ctx, w.ID); b.Cursor != "c++" {
+	if b, _ := e.st.Binding(e.ctx, w.ID); b.Cursor != "c+++" {
 		t.Fatalf("cursor %q", b.Cursor)
 	}
 }

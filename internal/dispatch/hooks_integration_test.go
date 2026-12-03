@@ -238,20 +238,23 @@ func TestReceiveRoutesToTheRightAgent(t *testing.T) {
 	}
 }
 
-func TestReceiveStaysQuietWhereNobodyListens(t *testing.T) {
+func TestReceiveSaysWhereNobodyListens(t *testing.T) {
 	e := setup(t)
 	a := e.agent(t, "org_a", "Scout", store.AccessOrg)
 	c := e.conn(t, "org_a", chatKind, map[string]string{"token": "x"})
 	e.bind(t, a, c, "sales", store.ModeChat)
 	adapter, conn := e.chatConn(t, c)
-	// Even a stranger gets no answer: the bot does not reply to every
-	// message in a busy channel.
+	// Only mentions and direct messages reach here, so the person is told
+	// rather than left waiting; who they are does not matter for that.
 	e.d.receive(e.ctx, adapter, conn, inbound(hookBody{ID: "1", Channel: "random", Email: "eve@example.ch", Text: "hi"}))
-	if got := e.chat.messages(); len(got) != 0 {
+	if got := e.chat.messages(); len(got) != 1 || !strings.Contains(got[0], "No agent takes work here yet") {
 		t.Fatalf("answered %v", got)
 	}
 	if n := e.gw.calls.Load(); n != 0 {
 		t.Fatalf("asked the gateway %d times", n)
+	}
+	if n := len(e.tasks(t, a)); n != 0 {
+		t.Fatalf("%d tasks", n)
 	}
 }
 

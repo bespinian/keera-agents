@@ -149,7 +149,8 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 			"Agents can then invite no guests and add no Meet links: Google allows both only through domain-wide delegation.",
 			scope),
 		TargetLabel: "Calendar",
-		TargetHelp:  "The calendar's ID, from its settings: a person's email, such as ada@acme.com, or a shared calendar's …@group.calendar.google.com.",
+		TargetHelp: "The calendar's ID, from its settings: a person's email, such as ada@acme.com, or a shared calendar's …@group.calendar.google.com. " +
+			"On a connector people sign in to, enter me for the calendar of whoever gives the agent work.",
 	}
 }
 
@@ -164,7 +165,14 @@ func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target
 	if err != nil {
 		return "", err
 	}
-	id, err := calendarID(target)
+	// On a connector people sign in to, their own calendar is "primary" to
+	// each of them, so it is kept as me, not as the calendar of whoever
+	// added the binding.
+	if t := strings.ToLower(strings.TrimSpace(target)); conn.PerUser && (t == workspace.Me || t == "primary") {
+		err := a.client.Do(ctx, s, http.MethodGet, a.api+calendarPath("primary"), nil, &struct{}{})
+		return workspace.Me, err
+	}
+	id, err := calendarID(conn, target)
 	if err != nil {
 		return "", err
 	}
@@ -181,8 +189,16 @@ func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target
 	return c.ID, nil
 }
 
-func calendarID(target string) (string, error) {
+// calendarID is the calendar a binding names. Me is the calendar of the
+// person a call is for.
+func calendarID(conn connectors.Connection, target string) (string, error) {
 	id := strings.TrimSpace(target)
+	if strings.EqualFold(id, workspace.Me) {
+		if !conn.PerUser {
+			return "", errors.New("me is for a connector people sign in to; name a calendar, such as ada@acme.com")
+		}
+		return "primary", nil
+	}
 	if id == connectors.AnyTarget || !validCalendar.MatchString(id) {
 		return "", fmt.Errorf("%q is not a calendar ID; it is in the calendar's settings, such as ada@acme.com", web.Short(id, 80))
 	}
@@ -197,7 +213,7 @@ func run[T any](f func(ctx context.Context, s workspace.Settings, cal string, in
 		if err != nil {
 			return nil, err
 		}
-		cal, err := calendarID(target)
+		cal, err := calendarID(conn, target)
 		if err != nil {
 			return nil, err
 		}
@@ -324,6 +340,12 @@ func (a *Adapter) freeBusy(ctx context.Context, s workspace.Settings, cal string
 		return nil, fmt.Errorf("reading free and busy times: %w", err)
 	}
 	c, ok := r.Calendars[cal]
+	if !ok && len(r.Calendars) == 1 {
+		// Google may answer for "primary" under the calendar's own id.
+		for _, only := range r.Calendars {
+			c, ok = only, true
+		}
+	}
 	if !ok {
 		return nil, errors.New("the answer had no free and busy times for the calendar")
 	}

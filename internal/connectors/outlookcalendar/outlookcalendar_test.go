@@ -184,6 +184,13 @@ func TestCreateEvent(t *testing.T) {
 	fails(t, a, "create_event", `{"subject":"x","start":"2026-11-05T15:00","end":"2026-11-05T14:00"}`)
 	fails(t, a, "create_event", `{"subject":"x","start":"2026-11-05T15:00"}`)
 	fails(t, a, "create_event", `{"start":"2026-11-05T14:00","end":"2026-11-05T15:00"}`)
+	// A local time is not taken as UTC: it needs its zone.
+	fails(t, a, "create_event", `{"subject":"x","start":"2026-11-05T14:00","end":"2026-11-05T15:00"}`)
+	fails(t, a, "update_event", `{"id":"e2","start":"2026-11-05T14:00"}`)
+	call[Event](t, a, "create_event", `{"subject":"x","start":"2026-11-05T13:00:00Z","end":"2026-11-05T14:00:00Z"}`)
+	if got := f.body["start"].(map[string]any); got["dateTime"] != "2026-11-05T13:00:00" || got["timeZone"] != "UTC" {
+		t.Errorf("start = %v", got)
+	}
 }
 
 // Only the fields given are sent, so the rest of the event stays.

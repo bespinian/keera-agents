@@ -44,7 +44,7 @@ func setup(t *testing.T) (*workspacetest.Fake, *Adapter, *[]sent) {
 	})
 	record := func(reply string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if r.PathValue("cal") != cal {
+			if c := r.PathValue("cal"); c != cal && c != "primary" {
 				workspacetest.Error(w, http.StatusNotFound, "Not Found")
 				return
 			}
@@ -255,5 +255,32 @@ func TestAPIError(t *testing.T) {
 	_, err := call(t, a, f.Conn(connectors.GoogleCalendar, ""), "bob@acme.com", "list_events", `{}`)
 	if err == nil || !strings.Contains(err.Error(), "listing events: Google answered 404 Not Found") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// On a connector people sign in to, me is the calendar of whoever the call
+// is for, not of whoever added the binding.
+func TestMe(t *testing.T) {
+	f, a, calls := setup(t)
+	ctx := context.Background()
+	user := f.UserConn(connectors.GoogleCalendar, "ws-token")
+	for _, target := range []string{"me", "primary", " Me "} {
+		if got, err := a.Target(ctx, user, target); err != nil || got != "me" {
+			t.Errorf("Target(%q) = %q, %v", target, got, err)
+		}
+	}
+	if _, err := call(t, a, user, "me", "get_event", `{"event_id":"ev1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if p := (*calls)[0].path; p != "/calendar/v3/calendars/primary/events/ev1" {
+		t.Errorf("went to %s", p)
+	}
+	// A shared connector has no one to be me.
+	shared := f.Conn(connectors.GoogleCalendar, "")
+	if _, err := a.Target(ctx, shared, "me"); err == nil || !strings.Contains(err.Error(), "sign in") {
+		t.Errorf("shared me: %v", err)
+	}
+	if _, err := call(t, a, shared, "me", "list_events", `{}`); err == nil {
+		t.Error("shared me passed")
 	}
 }

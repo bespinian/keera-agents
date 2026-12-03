@@ -503,13 +503,14 @@ func (a *Adapter) replyTo(ctx context.Context, s workspace.Settings, mid string,
 		}
 	}
 	add(&o.to, cmp.Or(strings.TrimSpace(h("Reply-To")), h("From")))
-	if all {
-		add(&o.cc, h("To"))
-		add(&o.cc, h("Cc"))
-	}
 	if len(o.to) == 0 {
 		// A message the mailbox sent itself: answer whom it went to.
 		add(&o.to, h("To"))
+	} else if all {
+		add(&o.cc, h("To"))
+	}
+	if all {
+		add(&o.cc, h("Cc"))
 	}
 	o.body = body + "\n\nOn " + h("Date") + ", " + h("From") + " wrote:\n" + quote(mailtext.Body(text(m.Payload), maxThreadBody))
 	return o, nil

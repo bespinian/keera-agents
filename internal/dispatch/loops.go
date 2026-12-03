@@ -359,10 +359,13 @@ func (d *Dispatcher) checkWatch(ctx context.Context, b store.Binding) error {
 		} else if own {
 			continue
 		}
-		dedupe := b.ID + ":" + f.ID + ":" + strconv.FormatInt(f.Modified.Unix(), 36)
+		// One task per file, however often it changes after: people edit
+		// files for a while after adding them, and an agent's edits through
+		// other tools, such as Google Docs', are not recorded as its own.
+		dedupe := b.ID + ":" + f.ID
 		prompt := b.Prompt
 		if strings.TrimSpace(prompt) == "" {
-			prompt = "A file was added or changed in a folder you watch. Read it and do what it needs."
+			prompt = "A file was added to a folder you watch. Read it and do what it needs."
 		}
 		_, err := d.Submit(ctx, store.Task{
 			OrgID: a.OrgID, AgentID: a.ID, Source: protocol.SourceFile,

@@ -63,7 +63,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"subject":{"type":"string"},
 				"start":{"type":"string","description":"` + timeHelp + `"},
 				"end":{"type":"string","description":"As start."},
-				"time_zone":{"type":"string","description":"Such as Europe/Zurich. Default UTC."},
+				"time_zone":{"type":"string","description":"Such as Europe/Zurich. Needed for times without an offset."},
 				"attendees":{"type":"array","items":{"type":"string"},"description":"Email addresses to invite."},
 				"body":{"type":"string","description":"Plain text."},
 				"location":{"type":"string"},
@@ -80,7 +80,7 @@ func (a *Adapter) toolSet() apitool.Set {
 				"subject":{"type":"string"},
 				"start":{"type":"string","description":"` + timeHelp + `"},
 				"end":{"type":"string","description":"As start."},
-				"time_zone":{"type":"string","description":"Such as Europe/Zurich. Default UTC."},
+				"time_zone":{"type":"string","description":"Such as Europe/Zurich. Needed for times without an offset."},
 				"attendees":{"type":"array","items":{"type":"string"},"description":"Email addresses."},
 				"body":{"type":"string","description":"Plain text."},
 				"location":{"type":"string"}}}`),
@@ -468,6 +468,13 @@ func changes(f eventChange, create bool) (map[string]any, string, error) {
 	for i, s := range []string{f.Start, f.End} {
 		if s == "" && !create {
 			continue
+		}
+		// UTC is rarely where people meet: 14:00 would land at 15:00 in
+		// Zurich. A local time needs its zone said.
+		if strings.TrimSpace(f.TimeZone) == "" {
+			if _, offset, err := parseTime(s, time.UTC); err == nil && !offset {
+				return nil, "", errors.New("a time without an offset needs time_zone, such as Europe/Zurich")
+			}
 		}
 		if times[i], err = eventTime(s, tz); err != nil {
 			return nil, "", err

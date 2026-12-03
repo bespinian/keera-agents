@@ -2,7 +2,7 @@
 // and their results back into messages, comments and files.
 //
 // Tasks come from a message in a chat an agent listens on, a schedule that
-// is due, a card assigned to an agent in To do, a new or changed file in a
+// is due, a card assigned to an agent in To do, a new file in a
 // folder an agent watches, and a person in the panel. Each task is queued on
 // its agent, which runs one at a time; the fleet wakes the agent if it was
 // suspended.

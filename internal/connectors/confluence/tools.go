@@ -1,8 +1,10 @@
 package confluence
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -28,10 +30,12 @@ func (a *Adapter) toolSet() apitool.Set {
 			Run: atlassian.Run(a.c, a.search),
 		},
 		{
-			Name:        "get_page",
-			Description: "Read a page or blog post as plain text, with its title, version and address.",
+			Name: "get_page",
+			Description: "Read a page or blog post, with its title, version and address. " +
+				"As plain text by default; in storage format to change it with update_page.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
-				"id":{"type":"string","description":"The page's id, a number"}},"required":["id"]}`),
+				"id":{"type":"string","description":"The page's id, a number"},
+				"format":{"type":"string","enum":["text","storage"],"description":"text, the default, to read it; storage, the page's XHTML, to change it"}},"required":["id"]}`),
 			Run: atlassian.Run(a.c, a.getPage),
 		},
 		{
@@ -53,12 +57,15 @@ func (a *Adapter) toolSet() apitool.Set {
 			Run:   atlassian.Run(a.c, a.createPage),
 		},
 		{
-			Name:        "update_page",
-			Description: "Replace a page's body, its title, or both. Read it with get_page first, so nothing is lost.",
+			Name: "update_page",
+			Description: "Replace a page's body, its title, or both. To change part of a page, read it with get_page in " +
+				"storage format, change only that part, and send the whole body back with the version get_page gave, " +
+				"so tables, macros and images stay.",
 			Parameters: apitool.Schema(`{"type":"object","properties":{
 				"id":{"type":"string","description":"The page's id"},
 				"title":{"type":"string","description":"A new title; leave out to keep it"},
-				"body":{"type":"string","description":"The whole new content in Confluence storage format (XHTML); leave out to keep it"}},"required":["id"]}`),
+				"body":{"type":"string","description":"The whole new content in Confluence storage format (XHTML); leave out to keep it"},
+				"version":{"type":"integer","description":"The version get_page gave. Needed with body: if someone changed the page since, nothing is changed."}},"required":["id"]}`),
 			Write: true,
 			Run:   atlassian.Run(a.c, a.updatePage),
 		},
@@ -175,19 +182,32 @@ type Page struct {
 	Body      string `json:"body"`
 }
 
-type idIn struct {
-	ID string `json:"id"`
+type getIn struct {
+	ID     string `json:"id"`
+	Format string `json:"format"`
 }
 
-func (a *Adapter) getPage(ctx context.Context, s atlassian.Site, target string, in idIn) (any, error) {
+func (a *Adapter) getPage(ctx context.Context, s atlassian.Site, target string, in getIn) (any, error) {
+	format := cmp.Or(strings.TrimSpace(in.Format), "text")
+	if format != "text" && format != "storage" {
+		return nil, fmt.Errorf("format is text or storage, not %q", web.Short(format, 40))
+	}
 	c, err := a.page(ctx, s, target, in.ID, "version,body.storage")
 	if err != nil {
 		return nil, err
 	}
+	body := web.Cut(plainText(c.Body.Storage.Value), maxBody, atlassian.More)
+	if format == "storage" {
+		// Cut XHTML sent back whole would lose the rest of the page.
+		if len(c.Body.Storage.Value) > maxBody {
+			return nil, fmt.Errorf("the page is too long to change here: its storage format has more than %d characters", maxBody)
+		}
+		body = c.Body.Storage.Value
+	}
 	return Page{
 		ID: c.ID, Type: c.Type, Title: c.Title, Space: c.Space.Key, Version: c.Version.Number,
 		Updated: c.Version.When, UpdatedBy: c.Version.By.DisplayName, URL: base(s) + c.Links.WebUI,
-		Body: web.Cut(plainText(c.Body.Storage.Value), maxBody, atlassian.More),
+		Body: body,
 	}, nil
 }
 
@@ -296,9 +316,10 @@ func (a *Adapter) createPage(ctx context.Context, s atlassian.Site, target strin
 }
 
 type updateIn struct {
-	ID    string  `json:"id"`
-	Title *string `json:"title"`
-	Body  *string `json:"body"`
+	ID      string  `json:"id"`
+	Title   *string `json:"title"`
+	Body    *string `json:"body"`
+	Version int     `json:"version"`
 }
 
 func (a *Adapter) updatePage(ctx context.Context, s atlassian.Site, target string, in updateIn) (any, error) {
@@ -317,6 +338,14 @@ func (a *Adapter) updatePage(ctx context.Context, s atlassian.Site, target strin
 		title = strings.TrimSpace(*in.Title)
 	}
 	if in.Body != nil {
+		// A body made from an older read would undo what others changed
+		// since.
+		switch {
+		case in.Version == 0:
+			return nil, errors.New("give the version get_page gave with the body")
+		case in.Version != cur.Version.Number:
+			return nil, fmt.Errorf("the page changed since version %d and is now at %d; read it again with get_page", in.Version, cur.Version.Number)
+		}
 		body = *in.Body
 	}
 	var c content
