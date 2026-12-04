@@ -342,3 +342,29 @@ func (l Link) Check() error {
 	}
 	return nil
 }
+
+// Draft is a new post: its text, and a link or an image.
+type Draft struct {
+	Text string `json:"text"`
+	Link
+	Image
+}
+
+// Check checks a draft, and returns its text and its image, if it has one.
+func (d Draft) Check() (string, *connectors.Upload, error) {
+	text, err := Text(d.Text, MaxText)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := d.Link.Check(); err != nil {
+		return "", nil, err
+	}
+	img, err := d.One()
+	if err != nil {
+		return "", nil, err
+	}
+	if img != nil && d.URL != "" {
+		return "", nil, errors.New("a post takes a link or an image, not both")
+	}
+	return text, img, nil
+}

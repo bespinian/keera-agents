@@ -410,28 +410,16 @@ func (a *Adapter) listPosts(ctx context.Context, conn connectors.Connection, tar
 }
 
 func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, target string, in struct {
-	Text string `json:"text"`
-	li.Link
-	li.Image
+	li.Draft
 },
 ) (any, error) {
 	org, err := page(target)
 	if err != nil {
 		return nil, err
 	}
-	text, err := li.Text(in.Text, li.MaxText)
+	text, img, err := in.Check()
 	if err != nil {
 		return nil, err
-	}
-	if err := in.Check(); err != nil {
-		return nil, err
-	}
-	img, err := in.One()
-	if err != nil {
-		return nil, err
-	}
-	if img != nil && in.URL != "" {
-		return nil, errors.New("a post takes a link or an image, not both")
 	}
 	body := map[string]any{
 		"author":     org,

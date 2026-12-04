@@ -132,25 +132,13 @@ type Post struct {
 }
 
 func (a *Adapter) createPost(ctx context.Context, conn connectors.Connection, _ string, in struct {
-	Text       string `json:"text"`
+	li.Draft
 	Visibility string `json:"visibility"`
-	li.Link
-	li.Image
 },
 ) (any, error) {
-	text, err := li.Text(in.Text, li.MaxText)
+	text, img, err := in.Check()
 	if err != nil {
 		return nil, err
-	}
-	if err := in.Check(); err != nil {
-		return nil, err
-	}
-	img, err := in.One()
-	if err != nil {
-		return nil, err
-	}
-	if img != nil && in.URL != "" {
-		return nil, errors.New("a post takes a link or an image, not both")
 	}
 	visibility := cmp.Or(in.Visibility, "PUBLIC")
 	if visibility != "PUBLIC" && visibility != "CONNECTIONS" {
