@@ -4,7 +4,7 @@
 // operator views every organisation.
 
 import { api } from "../api.js";
-import { h, table, stat, num, plural, pill, date, stamp, dash, empty, listHead, link } from "../ui.js";
+import { h, table, stat, num, plural, pill, date, stamp, dash, emptyCard, listHead, link } from "../ui.js";
 import { gatewayLink } from "../common.js";
 
 /** orgsDashboard is the dashboard while an operator views every
@@ -152,7 +152,7 @@ export async function orgsView(ctx) {
 export function chooseOrg(ctx, what) {
   const orgs = ctx.state.orgs || [];
   if (!orgs.length) {
-    return h("div", { class: "card" }, empty("No organisations yet", "Create one in Keera Gateway first."));
+    return emptyCard("No organisations yet", "Create one in Keera Gateway first.");
   }
 
   const open = async (id) => {
@@ -192,15 +192,8 @@ export function chooseOrg(ctx, what) {
     );
   }
 
-  return h(
-    "div",
-    { class: "card" },
-    h(
-      "div",
-      { class: "empty" },
-      h("strong", {}, "Choose an organisation"),
-      `${what} belong to one organisation. Choose one here or from the account menu.`,
-      picker,
-    ),
-  );
+  return emptyCard("Choose an organisation", [
+    `${what} belong to one organisation. Choose one here or from the account menu.`,
+    picker,
+  ]);
 }

@@ -178,7 +178,7 @@ func connect[T any](ctx context.Context, d *Dispatcher, connectionID, noun strin
 	}
 	adapter, ok := adapterFor(conn.Kind)
 	if !ok {
-		return none, connectors.Connection{}, fmt.Errorf("Keera Agents cannot work with %s %s", conn.Kind, noun)
+		return none, connectors.Connection{}, fmt.Errorf("%s %s do not work with Keera Agents", conn.Kind, noun)
 	}
 	return adapter, conn, nil
 }

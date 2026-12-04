@@ -754,7 +754,7 @@ export function gone(ctx, path, label, title, body = "It was deleted, or it belo
     "div",
     {},
     h("div", { class: "detail-head" }, crumb(ctx, path, label)),
-    h("div", { class: "card" }, empty(title, body)),
+    emptyCard(title, body),
   );
 }
 
@@ -904,6 +904,22 @@ export function empty(title, body) {
   return h("div", { class: "empty" }, h("strong", {}, title), body || null);
 }
 
+/** emptyCard is empty(title, body) in a card of its own. */
+export function emptyCard(title, body) {
+  return h("div", { class: "card" }, empty(title, body));
+}
+
+/** sendOnCtrlEnter presses button on Ctrl+Enter in a textarea, which takes
+ *  Enter for new lines. */
+export function sendOnCtrlEnter(textarea, button) {
+  textarea.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      button.click();
+    }
+  });
+}
+
 /** listCard is a card with a short list of miniRows, such as the latest
  *  tasks. tools, such as a link to the whole list, goes beside the title. With
  *  no rows it shows empty(emptyTitle, emptyBody). */
@@ -993,7 +1009,7 @@ export function table(columns, rows, opts = {}) {
   const key = `keera.table:${location.pathname}:${columns.map((c) => c.label).join("|")}`;
 
   if (!rows.length) {
-    const card = h("div", { class: "card" }, empty(opts.emptyTitle || "Nothing here yet", opts.emptyBody));
+    const card = emptyCard(opts.emptyTitle || "Nothing here yet", opts.emptyBody);
     // Over an empty table, only a toggle that fetches its own list can bring
     // rows back.
     const fetches = toggles.filter((t) => t.onChange);

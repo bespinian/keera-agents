@@ -24,6 +24,7 @@ import {
   stamp,
   date,
   empty,
+  emptyCard,
   miniRow,
   sectionHead,
   banner,
@@ -447,15 +448,9 @@ export async function skillsTab(ctx, subject) {
             given.map((k) => miniRow(ctx, skillPath(k.id), k.name, h("span", { class: "clamp-2" }, k.description))),
           ),
         )
-      : h(
-          "div",
-          { class: "card" },
-          empty(
-            "No skills yet",
-            subject.can_edit
-              ? "Choose skills to give it."
-              : "Its owner or an administrator can give it skills.",
-          ),
+      : emptyCard(
+          "No skills yet",
+          subject.can_edit ? "Choose skills to give it." : "Its owner or an administrator can give it skills.",
         ),
     h("div", { class: "hint" }, where),
   );

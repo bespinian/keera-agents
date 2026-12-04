@@ -20,7 +20,7 @@ import {
   crumb,
   go,
   listHead,
-  empty,
+  emptyCard,
   banner,
   checkButton,
   detailHead,
@@ -81,14 +81,10 @@ export async function connectorsView(ctx) {
       "div",
       {},
       head,
-      h(
-        "div",
-        { class: "card" },
-        empty("No connectors yet", [
-          h("div", {}, "Connect the services your team uses so agents can work in them."),
-          admin ? null : h("div", { class: "faint", style: { marginTop: "6px" } }, "An administrator adds them."),
-        ]),
-      ),
+      emptyCard("No connectors yet", [
+        h("div", {}, "Connect the services your team uses so agents can work in them."),
+        admin ? null : h("div", { class: "faint", style: { marginTop: "6px" } }, "An administrator adds them."),
+      ]),
     );
   }
 

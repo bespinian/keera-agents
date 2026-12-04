@@ -31,6 +31,7 @@ import {
   field,
   listHead,
   lowerFirst,
+  sendOnCtrlEnter,
 } from "../ui.js";
 import { render } from "../markdown.js";
 import {
@@ -208,7 +209,7 @@ export function giveTask(ctx, { agent, agents = [], pick = "" }) {
     choose.addEventListener("change", showHint);
     showHint();
   }
-  formModal({
+  const { button } = formModal({
     title: agent ? `Give ${agent.name} a task` : "Give a task",
     subtitle: agent && !isUp(agent.state) ? starts : null,
     wide: true,
@@ -229,13 +230,7 @@ export function giveTask(ctx, { agent, agents = [], pick = "" }) {
       return "Task given";
     },
   });
-  // A textarea takes Enter for new lines, so Ctrl+Enter sends.
-  prompt.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      document.querySelector(".modal-foot .btn-primary")?.click();
-    }
-  });
+  sendOnCtrlEnter(prompt, button);
 }
 
 /** taskTable lists tasks, each opening its own screen. */

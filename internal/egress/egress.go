@@ -162,7 +162,7 @@ func denyDial(deny []netip.Prefix, why string) func(network, address string, _ s
 		ip := ap.Addr().WithZone("").Unmap()
 		for _, p := range deny {
 			if p.Contains(ip) || p.Contains(embedded(ip)) {
-				return fmt.Errorf("Keera Agents does not connect to %s; %s", ip, why)
+				return fmt.Errorf("connecting to %s is not allowed; %s", ip, why)
 			}
 		}
 		return nil

@@ -11,7 +11,7 @@ import {
   formModal,
   listHead,
   stamp,
-  empty,
+  emptyCard,
   fail,
   dash,
   num,
@@ -159,14 +159,10 @@ function agentTable(ctx, agents) {
 /** noAgents is what the agents list and the dashboard show before the first
  *  agent: what one is. */
 export function noAgents() {
-  return h(
-    "div",
-    { class: "card" },
-    empty(
-      "No agents yet",
-      "An agent is an assistant for your organisation. It takes tasks from chats, folders, " +
-        "schedules and squads, and does them with the tools you allow.",
-    ),
+  return emptyCard(
+    "No agents yet",
+    "An agent is an assistant for your organisation. It takes tasks from chats, folders, " +
+      "schedules and squads, and does them with the tools you allow.",
   );
 }
 

@@ -34,6 +34,7 @@ import {
   every,
   plural,
   pad,
+  sendOnCtrlEnter,
 } from "../ui.js";
 import { taskStatePill, taskPath, squadPath, agentPath, isLive } from "../common.js";
 import { render } from "../markdown.js";
@@ -605,13 +606,7 @@ export async function squadView(ctx) {
       paintComments();
       refresh().catch(() => {});
     });
-    // A textarea takes Enter for new lines, so Ctrl+Enter sends.
-    reply.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        send.click();
-      }
-    });
+    sendOnCtrlEnter(reply, send);
 
     const parent = c.parent_id ? cards.find((x) => x.id === c.parent_id) : null;
     const children = cards.filter((x) => x.parent_id === c.id);
