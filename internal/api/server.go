@@ -147,7 +147,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/v1/agents", s.listAgents)
 	route("POST /api/v1/agents", s.createAgent)
 	route("GET /api/v1/agents/{id}", s.getAgent)
-	route("PATCH /api/v1/agents/{id}", s.updateAgent)
+	route("PATCH /api/v1/agents/{id}", s.onAgent(s.updateAgent))
 	route("DELETE /api/v1/agents/{id}", s.onAgent(s.deleteMachine))
 	route("POST /api/v1/agents/{id}/start", s.onAgent(s.setEnabled(true, false)))
 	route("POST /api/v1/agents/{id}/stop", s.onAgent(s.setEnabled(false, false)))

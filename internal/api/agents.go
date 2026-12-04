@@ -562,11 +562,7 @@ func (s *Server) startLater(ctx context.Context, a store.Agent) store.Agent {
 	return a
 }
 
-func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, p Principal) error {
-	a, err := s.editableAgent(r, p, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
+func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
 	var in agentInput
 	if err := readJSON(w, r, &in); err != nil {
 		return err
