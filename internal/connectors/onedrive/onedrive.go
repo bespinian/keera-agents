@@ -27,7 +27,6 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/internal/microsoft"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/oauth"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
-	"github.com/bespinian/keera-agents/internal/docx"
 )
 
 const (
@@ -35,7 +34,6 @@ const (
 	itemFields = "id,name,size,lastModifiedDateTime,webUrl,file,folder"
 	// deltaFields adds what Changes needs to tell where a file is.
 	deltaFields = itemFields + ",deleted,parentReference"
-	docxType    = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	// maxPages bounds one List or Changes call. Changes picks up where it
 	// stopped on the next call.
 	maxPages = 50
@@ -286,27 +284,7 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 		return f, nil, fmt.Errorf("onedrive: downloading the file: %w", err)
 	}
 	f.Size = int64(len(b))
-	// Word documents are zipped XML. Their text is what an agent wants;
-	// other Office files are returned as stored.
-	if f.MimeType == docxType || strings.HasSuffix(strings.ToLower(it.Name), ".docx") {
-		if text, err := docxText(b); err == nil {
-			f.MimeType, f.Size = "text/plain", int64(len(text))
-			return f, text, nil
-		}
-	}
 	return f, b, nil
-}
-
-// docxText is a Word document's text, cut to what a read returns.
-func docxText(b []byte) ([]byte, error) {
-	text, err := docx.Text(b)
-	if err != nil {
-		return nil, err
-	}
-	if len(text) > connectors.MaxFileBytes {
-		text = text[:connectors.MaxFileBytes]
-	}
-	return []byte(text), nil
 }
 
 func (a *Adapter) Write(ctx context.Context, conn connectors.Connection, folder, name, mimeType string, content []byte) (connectors.File, error) {

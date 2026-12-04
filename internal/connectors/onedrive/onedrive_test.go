@@ -1,8 +1,6 @@
 package onedrive
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -36,19 +34,6 @@ type put struct {
 	path, contentType, body string
 }
 
-func docxFile(t *testing.T) []byte {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	w, _ := zw.Create("word/document.xml")
-	_, _ = w.Write([]byte(`<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>` +
-		`<w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> world</w:t></w:r></w:p>` +
-		`<w:p><w:r><w:t>Second &amp; last</w:t></w:r></w:p></w:body></w:document>`))
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
 func newFake(t *testing.T) *fake {
 	f := &fake{
 		items: map[string]string{
@@ -62,7 +47,7 @@ func newFake(t *testing.T) *fake {
 			"NESTED": `{"id":"NESTED","name":"2025","folder":{},"parentReference":{"id":"SUB"}}`,
 			"OTHER":  `{"id":"OTHER","name":"Private","folder":{},"parentReference":{"id":"ROOTID"}}`,
 		},
-		content: map[string][]byte{"TXT": []byte("hello"), "DOCX": docxFile(t), "XLSX": []byte("PK\x03\x04")},
+		content: map[string][]byte{"TXT": []byte("hello"), "DOCX": []byte("PK\x03\x04"), "XLSX": []byte("PK\x03\x04")},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /login/{tenant}/oauth2/v2.0/token", func(w http.ResponseWriter, r *http.Request) {
@@ -231,13 +216,11 @@ func TestRead(t *testing.T) {
 	if err != nil || string(b) != "hello" || file.Name != "notes.txt" {
 		t.Errorf("TXT = %+v %q %v", file, b, err)
 	}
-	file, b, err = a.Read(context.Background(), c, "DOCX", connectors.MaxReadBytes)
-	if err != nil || string(b) != "Hello\t world\nSecond & last" || file.MimeType != "text/plain" {
-		t.Errorf("DOCX = %+v %q %v", file, b, err)
-	}
-	// Other Office files come back as stored.
-	if _, b, err = a.Read(context.Background(), c, "XLSX", connectors.MaxReadBytes); err != nil || string(b) != "PK\x03\x04" {
-		t.Errorf("XLSX = %q %v", b, err)
+	// Office files come back as stored; the control plane reads their text.
+	for _, id := range []string{"DOCX", "XLSX"} {
+		if _, b, err = a.Read(context.Background(), c, id, connectors.MaxReadBytes); err != nil || string(b) != "PK\x03\x04" {
+			t.Errorf("%s = %q %v", id, b, err)
+		}
 	}
 	for id, want := range map[string]string{"SUB": "is a folder", "BIG": "larger than 25 MiB", "NOPE": "itemNotFound"} {
 		if _, _, err := a.Read(context.Background(), c, id, connectors.MaxReadBytes); err == nil || !strings.Contains(err.Error(), want) {
@@ -308,19 +291,6 @@ func TestCheck(t *testing.T) {
 	}
 	if err := a.Check(context.Background(), conn("pw", "")); err == nil || !strings.Contains(err.Error(), "drive ID is missing") {
 		t.Errorf("err = %v", err)
-	}
-}
-
-func TestDocxTextRejectsOtherZips(t *testing.T) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	_, _ = zw.Create("other.xml")
-	_ = zw.Close()
-	if _, err := docxText(buf.Bytes()); err == nil {
-		t.Error("zip without a document accepted")
-	}
-	if _, err := docxText([]byte("not a zip")); err == nil {
-		t.Error("garbage accepted")
 	}
 }
 
