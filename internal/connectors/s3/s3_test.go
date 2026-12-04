@@ -274,7 +274,7 @@ func TestList(t *testing.T) {
 	}
 	want := []connectors.File{
 		{ID: "docs/reports/2026/", Name: "2026", Folder: true},
-		{ID: "docs/reports/q1 ü.csv", Name: "q1 ü.csv", MimeType: "text/csv; charset=utf-8", Size: 3, Modified: at.Truncate(time.Second)},
+		{ID: "docs/reports/q1 ü.csv", Name: "q1 ü.csv", MimeType: "text/csv", Size: 3, Modified: at.Truncate(time.Second)},
 	}
 	if !slices.Equal(files, want) {
 		t.Fatalf("files =\n%+v\nwant\n%+v", files, want)

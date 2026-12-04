@@ -17,7 +17,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -304,7 +303,7 @@ func mimeOf(key, stored string) string {
 	if stored != "" && stored != "application/octet-stream" && stored != "binary/octet-stream" {
 		return stored
 	}
-	return cmp.Or(mime.TypeByExtension(path.Ext(key)), stored, "application/octet-stream")
+	return connectors.UploadType(key)
 }
 
 // CheckFolder checks that the key may list the folder's bucket. The folder
