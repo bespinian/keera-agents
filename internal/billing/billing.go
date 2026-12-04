@@ -193,9 +193,15 @@ func New(st *store.Store, gw *gateway.Client, prices Prices, log *slog.Logger) *
 }
 
 // On reports whether machines are billed.
-func (b *Biller) On() bool { return b != nil && b.prices.On() }
+func (b *Biller) On() bool { return b.Prices().On() }
 
-func (b *Biller) Prices() Prices { return b.prices }
+// Prices are what machines cost: none without a biller.
+func (b *Biller) Prices() Prices {
+	if b == nil {
+		return Prices{}
+	}
+	return b.prices
+}
 
 // Meter adds the machine time since the last round. The leader runs it.
 func (b *Biller) Meter(ctx context.Context, now time.Time) {

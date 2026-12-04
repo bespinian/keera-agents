@@ -233,9 +233,8 @@ func (s *Server) workspaceActivity(w http.ResponseWriter, r *http.Request, p Pri
 		Bucket: store.BucketUnit(daily), Billing: b.On(), Series: make([]workspacePoint, len(points)),
 	}
 	for i, pt := range points {
-		v := workspacePoint{At: pt.At, Connections: pt.Connections, RunningHours: pt.RunningHours}
-		if b.On() {
-			v.CostMicros = b.Prices().Cost(pt.MachineUse)
+		v := workspacePoint{
+			At: pt.At, Connections: pt.Connections, RunningHours: pt.RunningHours, CostMicros: b.Prices().Cost(pt.MachineUse),
 		}
 		out.Series[i] = v
 		out.Connections += v.Connections

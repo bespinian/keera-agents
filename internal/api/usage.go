@@ -85,15 +85,10 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request, p Principal) erro
 			projects[pr.ID] = pr.Name
 		}
 	}
-	b := s.opts.Billing
-	var prices billing.Prices
-	if b.On() {
-		prices = b.Prices()
-	}
-	rows, chart := usageReport(points, at, groupBy, zone, prices, projects)
+	rows, chart := usageReport(points, at, groupBy, zone, s.opts.Billing.Prices(), projects)
 	chart.Bucket = store.BucketUnit(daily)
 	return writeJSON(w, http.StatusOK, map[string]any{
-		"group_by": groupBy, "billing": b.On(), "data": rows, "chart": chart,
+		"group_by": groupBy, "billing": s.opts.Billing.On(), "data": rows, "chart": chart,
 	})
 }
 
