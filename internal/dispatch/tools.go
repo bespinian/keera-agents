@@ -1321,8 +1321,8 @@ func textFile(name, mimeType string) bool {
 }
 
 func (d *Dispatcher) toolFilesWrite(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
-	if in.Name == "" || strings.ContainsAny(in.Name, "/\\") {
-		return nil, errors.New("give the file a name without slashes")
+	if err := fileName(in.Name); err != nil {
+		return nil, err
 	}
 	if len(in.Content) > connectors.MaxFileBytes {
 		return nil, fmt.Errorf("the file is larger than %d MiB", connectors.MaxFileBytes>>20)
