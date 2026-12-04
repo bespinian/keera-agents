@@ -179,7 +179,7 @@ func connected(bindings []store.Binding) []protocol.Connected {
 			c.What = protocol.ConnectedFolder
 		case b.Mode == store.ModeRepo:
 			c.What, c.Clone = protocol.ConnectedRepository, cloneCommand(b)
-		case isAPI(b):
+		case store.APIMode(b.Mode):
 			if _, ok := connectors.APIFor(connectors.Kind(b.Kind)); !ok {
 				continue
 			}

@@ -578,12 +578,32 @@ func TestBindingsAndWatches(t *testing.T) {
 	if err != nil || len(chats) != 1 || chats[0].AgentName != "Scout" || chats[0].Kind != "slack" {
 		t.Fatalf("ChatBindings = %+v, %v", chats, err)
 	}
-	if err := st.SetWatchCursor(ctx, w.ID, "page-2"); err != nil {
+	if err := st.SetWatchCursor(ctx, w.ID, "F1", "page-2"); err != nil {
 		t.Fatal(err)
 	}
 	watches, _ := st.Watches(ctx)
 	if len(watches) != 1 || watches[0].Cursor != "page-2" || watches[0].CheckedAt == nil {
 		t.Fatalf("Watches = %+v", watches)
+	}
+	// A new prompt keeps the watch's place; a new folder starts afresh.
+	w.Prompt = "Check it"
+	if got, err := st.UpdateBinding(ctx, w); err != nil || got.Prompt != "Check it" || got.Cursor != "page-2" {
+		t.Fatalf("UpdateBinding = %+v, %v", got, err)
+	}
+	w.Target = "F2"
+	if got, err := st.UpdateBinding(ctx, w); err != nil || got.Target != "F2" || got.Cursor != "" || got.CheckedAt != nil {
+		t.Fatalf("UpdateBinding to another folder = %+v, %v", got, err)
+	}
+	// A check of the old folder that ends after the move keeps its place.
+	if err := st.SetWatchCursor(ctx, w.ID, "F1", "page-2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.Binding(ctx, w.ID); got.Cursor != "" {
+		t.Fatalf("the old folder's cursor = %q", got.Cursor)
+	}
+	// Two bindings may not point at the same place.
+	if _, err := st.UpdateBinding(ctx, Binding{ID: chats[0].ID, Target: "F2", Mode: ModeWatch}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("UpdateBinding onto another binding: %v", err)
 	}
 	// A watch skips the agent's own write, until someone changes the file.
 	written := time.Date(2026, 3, 1, 9, 30, 0, 123456000, time.UTC)

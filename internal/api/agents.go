@@ -748,17 +748,22 @@ func submitErr(err error) error {
 
 // ------------------------------------------------------------ bindings
 
+// bindingInput is where and how an agent or a workspace uses a connection.
+type bindingInput struct {
+	Target string `json:"target"`
+	Label  string `json:"label"`
+	Mode   string `json:"mode"`
+	Prompt string `json:"prompt"`
+	// Tools are the API connector's tools it may use. Left out, it may
+	// use all of them, including tools added later.
+	Tools []string `json:"tools"`
+}
+
 // bind connects an agent or a workspace to a connection.
 func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a store.Agent) error {
 	var in struct {
 		ConnectionID string `json:"connection_id"`
-		Target       string `json:"target"`
-		Label        string `json:"label"`
-		Mode         string `json:"mode"`
-		Prompt       string `json:"prompt"`
-		// Tools are the API connector's tools it may use. Left out, it may
-		// use all of them, including tools added later.
-		Tools []string `json:"tools"`
+		bindingInput
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
@@ -767,11 +772,106 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 	if err != nil {
 		return err
 	}
+	if err := s.checkBinding(a, c, &in.bindingInput); err != nil {
+		return err
+	}
+	if err := s.reachBinding(r, p, a, c, &in.bindingInput); err != nil {
+		return err
+	}
+	b, err := s.st.CreateBinding(r.Context(), store.Binding{
+		ID: id.New("bnd"), AgentID: a.ID, ConnectionID: c.ID, Target: in.Target,
+		Label: in.Label, Mode: in.Mode, Prompt: in.Prompt, Tools: in.Tools,
+		CreatedBy: p.Email, CreatedByID: p.UserID,
+	})
+	if err = boundTwice(err, a); err != nil {
+		return err
+	}
+	s.record(r.Context(), p, "binding.create", b.ID, bindingDetail(a, b))
+	return writeJSON(w, http.StatusCreated, b)
+}
+
+// updateBinding changes where a binding points and what it does. Its
+// connector stays: another connector is another binding. Of the modes, only
+// read and write trade places, as both use the connector's tools.
+func (s *Server) updateBinding(w http.ResponseWriter, r *http.Request, p Principal) error {
+	b, a, err := s.editableBinding(r, p)
+	if err != nil {
+		return err
+	}
+	// What the request leaves out stays as it is; tools set to null are all
+	// of them.
+	in := bindingInput{Target: b.Target, Label: b.Label, Mode: b.Mode, Prompt: b.Prompt, Tools: b.Tools}
+	if err := readJSON(w, r, &in); err != nil {
+		return err
+	}
+	if in.Mode != b.Mode && (!store.APIMode(b.Mode) || !store.APIMode(in.Mode)) {
+		return badRequest("only read and write can trade places; for another mode, disconnect it and connect it again")
+	}
+	c, err := s.loadConnection(r, p, b.ConnectionID)
+	if err != nil {
+		return err
+	}
+	if err := s.checkBinding(a, c, &in); err != nil {
+		return err
+	}
+	// The service is asked again only about a new target.
+	if in.Target != b.Target {
+		if b.Mode == store.ModeChat && in.Target == store.AnyConversation {
+			if err := s.repliesHere(r.Context(), p, b); err != nil {
+				return err
+			}
+		}
+		if err := s.reachBinding(r, p, a, c, &in); err != nil {
+			return err
+		}
+	}
+	b.Target, b.Label, b.Mode, b.Prompt, b.Tools = in.Target, in.Label, in.Mode, in.Prompt, in.Tools
+	out, err := s.st.UpdateBinding(r.Context(), b)
+	if err = boundTwice(err, a); err != nil {
+		return err
+	}
+	s.record(r.Context(), p, "binding.update", out.ID, bindingDetail(a, out))
+	return writeJSON(w, http.StatusOK, out)
+}
+
+// repliesHere refuses to turn a chat a schedule posts its results in into
+// every chat, which names none to post in.
+func (s *Server) repliesHere(ctx context.Context, p Principal, b store.Binding) error {
+	schedules, err := s.st.Schedules(ctx, p.OrgID, b.AgentID)
+	if err != nil {
+		return err
+	}
+	for _, sc := range schedules {
+		if sc.ReplyBindingID != nil && *sc.ReplyBindingID == b.ID {
+			return badRequest("the schedule " + sc.Name + " posts its results there, so it needs one conversation, not every one")
+		}
+	}
+	return nil
+}
+
+// boundTwice answers a binding that would point where another of the
+// agent's does.
+func boundTwice(err error, a store.Agent) error {
+	return saved(err, "exists", a.Name+" is already connected there")
+}
+
+func bindingDetail(a store.Agent, b store.Binding) map[string]string {
+	detail := map[string]string{"agent": a.Name, "connection": b.ConnectionName, "target": b.Target, "mode": b.Mode}
+	if b.Tools != nil {
+		detail["tools"] = strings.Join(b.Tools, ", ")
+	}
+	return detail
+}
+
+// checkBinding checks where and how a uses c, without asking the service,
+// and tidies in: the target trimmed, and the tools in the kind's order.
+func (s *Server) checkBinding(a store.Agent, c store.Connection, in *bindingInput) error {
 	desc, _ := connectors.Describe(connectors.Kind(c.Kind))
 	in.Target = strings.TrimSpace(in.Target)
-	apiMode := in.Mode == store.ModeRead || in.Mode == store.ModeWrite
+	in.Label = trim(in.Label, 200)
+	in.Prompt = trim(in.Prompt, 8<<10)
 	// "*" is every chat a bot is in, or all an API connector reaches.
-	anyAllowed := in.Mode == store.ModeChat || apiMode && (desc.AnyTarget || desc.TargetLabel == "")
+	anyAllowed := in.Mode == store.ModeChat || store.APIMode(in.Mode) && (desc.AnyTarget || desc.TargetLabel == "")
 	// An API kind with nothing to narrow to reaches everything, and an app
 	// has no conversations to name: the agent answers in all of them.
 	if desc.API && desc.TargetLabel == "" || desc.App {
@@ -795,9 +895,18 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 	case in.Target == store.AnyConversation && !anyAllowed:
 		return badRequest("name the " + lowerFirst(cmp.Or(desc.TargetLabel, "target")) + "; * is not allowed here")
 	}
+	var err error
 	if in.Tools, err = pickTools(desc, in.Mode, in.Tools); err != nil {
 		return badRequest(err.Error())
 	}
+	return nil
+}
+
+// reachBinding checks in's target with the service, and puts it as the
+// service names it. It also checks whether someone else's agent already
+// listens there.
+func (s *Server) reachBinding(r *http.Request, p Principal, a store.Agent, c store.Connection, in *bindingInput) error {
+	desc, _ := connectors.Describe(connectors.Kind(c.Kind))
 	// All agents answer through the same bot, so people cannot tell whose
 	// agent picks up a message. A member may not join a conversation where
 	// another person's agent already listens; an administrator decides that.
@@ -822,7 +931,7 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 			return badRequest(err.Error())
 		}
 		in.Target = repo.Path
-	case apiMode:
+	case store.APIMode(in.Mode):
 		target, err := s.disp.LookupTarget(r.Context(), c, in.Target, p.UserID)
 		if err != nil {
 			return badRequest(err.Error())
@@ -840,20 +949,7 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 			return badRequest(err.Error())
 		}
 	}
-	b, err := s.st.CreateBinding(r.Context(), store.Binding{
-		ID: id.New("bnd"), AgentID: a.ID, ConnectionID: c.ID, Target: in.Target,
-		Label: trim(in.Label, 200), Mode: in.Mode, Prompt: trim(in.Prompt, 8<<10), Tools: in.Tools,
-		CreatedBy: p.Email, CreatedByID: p.UserID,
-	})
-	if err = saved(err, "exists", a.Name+" is already connected there"); err != nil {
-		return err
-	}
-	detail := map[string]string{"agent": a.Name, "connection": c.Name, "target": b.Target, "mode": b.Mode}
-	if b.Tools != nil {
-		detail["tools"] = strings.Join(b.Tools, ", ")
-	}
-	s.record(r.Context(), p, "binding.create", b.ID, detail)
-	return writeJSON(w, http.StatusCreated, b)
+	return nil
 }
 
 // modesOf are the modes a kind's connector takes.
@@ -881,7 +977,7 @@ func pickTools(desc connectors.Descriptor, mode string, names []string) ([]strin
 	switch {
 	case names == nil:
 		return nil, nil
-	case mode != store.ModeRead && mode != store.ModeWrite:
+	case !store.APIMode(mode):
 		return nil, errors.New("only the tools of a connector in the mode read or write can be chosen")
 	case len(names) == 0:
 		return nil, errors.New("choose at least one tool")
@@ -943,19 +1039,29 @@ func heldByOther(holders []store.Binding, a store.Agent) (store.Binding, bool) {
 	return store.Binding{}, false
 }
 
-func (s *Server) deleteBinding(w http.ResponseWriter, r *http.Request, p Principal) error {
+// editableBinding loads the binding the path names, and its agent, for
+// someone who may change the agent.
+func (s *Server) editableBinding(r *http.Request, p Principal) (store.Binding, store.Agent, error) {
 	b, err := s.st.Binding(r.Context(), r.PathValue("id"))
 	if err = found(err, b.OrgID == p.OrgID, "binding"); err != nil {
-		return err
+		return b, store.Agent{}, err
 	}
 	// Another's workspace is not found, as on its own routes; another's
 	// agent is only forbidden.
 	a, err := s.st.Agent(r.Context(), b.AgentID)
 	if err = found(err, a.OrgID == p.OrgID && seesMachine(p, a.Kind, a.OwnerID), "binding"); err != nil {
-		return err
+		return b, a, err
 	}
 	if !canEdit(p, a) {
-		return forbid("only " + a.OwnerEmail + " and administrators can change " + a.Name)
+		return b, a, forbid("only " + a.OwnerEmail + " and administrators can change " + a.Name)
+	}
+	return b, a, nil
+}
+
+func (s *Server) deleteBinding(w http.ResponseWriter, r *http.Request, p Principal) error {
+	b, _, err := s.editableBinding(r, p)
+	if err != nil {
+		return err
 	}
 	if err := s.st.DeleteBinding(r.Context(), b.ID); err != nil {
 		return err

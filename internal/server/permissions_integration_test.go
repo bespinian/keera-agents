@@ -306,9 +306,11 @@ func permissionTable(f fixture) []check {
 			route: "POST /api/v1/agents/{id}/bindings", id: f.adaAgent,
 			body: map[string]string{"connection_id": f.conn, "target": "random", "mode": "chat"}, other: notFound, member: forbidden,
 		},
+		{route: "PATCH /api/v1/bindings/{id}", id: f.adaBinding, body: map[string]string{"label": "Mine"}, other: notFound, member: forbidden},
 		{route: "DELETE /api/v1/bindings/{id}", id: f.adaBinding, other: notFound, member: forbidden},
 		{route: "PUT /api/v1/agents/{id}/skills", id: f.adaAgent, body: map[string]any{"skills": []string{}}, other: notFound, member: forbidden},
 		// Another member's workspace is not found, as on its own routes.
+		{route: "PATCH /api/v1/bindings/{id}", id: f.wksBinding, body: map[string]string{"label": "Mine"}, other: notFound, member: notFound},
 		{route: "DELETE /api/v1/bindings/{id}", id: f.wksBinding, other: notFound, member: notFound},
 
 		{route: "GET /api/v1/workspaces", other: ok, member: ok},
@@ -609,7 +611,25 @@ func TestOwnersAndAdmins(t *testing.T) {
 		}
 		bind["target"] = "support"
 		must(t, bob, "POST", helper+"/bindings", bind, http.StatusCreated, &b)
-		must(t, bob, "DELETE", "/api/v1/bindings/"+b.ID, nil, http.StatusNoContent, nil)
+		// Moved, it is checked as a new one is; renamed, it keeps its place.
+		edit := "/api/v1/bindings/" + b.ID
+		must(t, bob, "PATCH", edit, map[string]string{"target": "sales"}, http.StatusForbidden, nil)
+		must(t, bob, "PATCH", edit, map[string]string{"mode": "watch"}, http.StatusBadRequest, nil)
+		var edited store.Binding
+		must(t, bob, "PATCH", edit, map[string]string{"label": "#help", "target": "help"}, http.StatusOK, &edited)
+		if edited.Label != "#help" || edited.Target != "help" || edited.Mode != store.ModeChat {
+			t.Errorf("after the edit: %+v", edited)
+		}
+		// A schedule posts there, so it may not become every chat.
+		var posts struct {
+			ID string `json:"id"`
+		}
+		must(t, bob, "POST", "/api/v1/schedules", map[string]string{
+			"agent_id": f.bobAgent, "name": "Daily", "cron": "0 9 * * *", "prompt": "Report.", "reply_binding_id": b.ID,
+		}, http.StatusCreated, &posts)
+		must(t, bob, "PATCH", edit, map[string]string{"target": "*"}, http.StatusBadRequest, nil)
+		must(t, bob, "DELETE", "/api/v1/schedules/"+posts.ID, nil, http.StatusNoContent, nil)
+		must(t, bob, "DELETE", edit, nil, http.StatusNoContent, nil)
 
 		// In Open WebUI each agent is its own model, so anyone's agent may
 		// join where Ada's answers.

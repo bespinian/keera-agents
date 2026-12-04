@@ -316,7 +316,7 @@ func (d *Dispatcher) CheckWatches(ctx context.Context, now time.Time) {
 			// be up, and this must still be written, or the folder would be
 			// first again next round.
 			write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			_ = d.st.SetWatchCursor(write, b.ID, b.Cursor)
+			_ = d.st.SetWatchCursor(write, b.ID, b.Target, b.Cursor)
 			cancel()
 		}
 	}
@@ -382,7 +382,7 @@ func (d *Dispatcher) checkWatch(ctx context.Context, b store.Binding) error {
 			return err
 		}
 	}
-	return d.st.SetWatchCursor(ctx, b.ID, cursor)
+	return d.st.SetWatchCursor(ctx, b.ID, b.Target, cursor)
 }
 
 // mayPickUp applies the card's agent's access rule to whoever gave it the

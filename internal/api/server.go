@@ -159,6 +159,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/v1/agents/{id}/tasks", s.giveTask)
 	route("POST /api/v1/agents/{id}/bindings", s.onAgent(s.bind))
 	route("PUT /api/v1/agents/{id}/skills", s.onAgent(s.giveSkills))
+	route("PATCH /api/v1/bindings/{id}", s.updateBinding)
 	route("DELETE /api/v1/bindings/{id}", s.deleteBinding)
 
 	// {id} is a workspace's id, or the name of one of the caller's own.

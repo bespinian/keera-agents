@@ -50,7 +50,7 @@ export async function bindingsTab(ctx, agent) {
     agent.can_edit && connections.length
       ? h(
           "button",
-          { class: "btn btn-primary", onClick: () => addBinding(ctx, agent, connections, kinds) },
+          { class: "btn btn-primary", onClick: () => bindingForm(ctx, agent, connections, kinds) },
           icon(icons.plus),
           "Connect",
         )
@@ -74,7 +74,7 @@ export async function bindingsTab(ctx, agent) {
       [
         {
           label: "Where",
-          sortKey: (b) => (b.label || targetText(b, kinds)).toLowerCase(),
+          sortKey: (b) => nameOf(b, kinds).toLowerCase(),
           cell: (b) =>
             h(
               "div",
@@ -83,7 +83,7 @@ export async function bindingsTab(ctx, agent) {
               h(
                 "div",
                 { class: "stack" },
-                h("strong", {}, b.label || targetText(b, kinds)),
+                h("strong", {}, nameOf(b, kinds)),
                 h(
                   "span",
                   { class: "faint small" },
@@ -132,12 +132,18 @@ export async function bindingsTab(ctx, agent) {
           shrink: true,
           cell: (b) =>
             agent.can_edit
-              ? iconButton(
+              ? h(
+                  "div",
+                  { class: "row-tight" },
+                  iconButton(icons.pencil, "Edit this connection", () => bindingForm(ctx, agent, connections, kinds, b), {
+                    label: `Edit ${nameOf(b, kinds)}`,
+                  }),
+                  iconButton(
                   icons.trash,
                   "Disconnect it from here",
                   () =>
                     confirm({
-                      title: `Disconnect ${agent.name} from ${b.label || targetText(b, kinds)}?`,
+                      title: `Disconnect ${agent.name} from ${nameOf(b, kinds)}?`,
                       body:
                         // The organisation's connector stays: only this link goes.
                         (isApp(b, kinds)
@@ -146,7 +152,7 @@ export async function bindingsTab(ctx, agent) {
                             ? `${agent.name} stops answering there. Schedules that reply there keep their results in Tasks.`
                             : b.mode === "repo"
                             ? `${agent.name} can no longer clone or push to it. Its branches and pull requests stay.`
-                            : b.mode === "read" || b.mode === "write"
+                            : isApiMode(b.mode)
                               ? `${agent.name} loses the tools of this connector. What it changed there stays.`
                               : `${agent.name} stops using this folder. Its files stay where they are.`) +
                         ` The ${b.connection_name} connector stays.`,
@@ -156,7 +162,8 @@ export async function bindingsTab(ctx, agent) {
                       done: "Disconnected",
                       ctx,
                     }),
-                  { danger: true, label: `Disconnect from ${b.label || targetText(b, kinds)}` },
+                  { danger: true, label: `Disconnect from ${nameOf(b, kinds)}` },
+                  ),
                 )
               : null,
         },
@@ -184,6 +191,12 @@ export function modePill(b) {
   const tone = b.mode === "chat" ? "accent" : b.mode === "write" ? "warn" : "";
   return pill((MODES[b.mode] || [b.mode])[0], tone);
 }
+
+/** isApiMode is true for the modes that use an API connector's tools. */
+const isApiMode = (m) => m === "read" || m === "write";
+
+/** nameOf is how a binding shows: its display name, or where it points. */
+const nameOf = (b, kinds) => b.label || targetText(b, kinds);
 
 /** isApp is true for a binding to an app that calls Keera Agents, such as
  *  Open WebUI: the agent answers there, in the mode chat. */
@@ -221,11 +234,19 @@ export function modesFor(kind, workspace = false) {
   ];
 }
 
-function addBinding(ctx, agent, connections, kinds) {
+/** bindingForm connects the agent to a connector, or, given a binding b,
+ *  edits it. An edit keeps the connector, and of the modes only read and
+ *  write trade places. */
+function bindingForm(ctx, agent, connections, kinds, b) {
   const kindOf = (c) => kinds.find((k) => k.kind === c.kind) || { kind: c.kind, chat: true };
+  if (b) {
+    connections = [
+      connections.find((c) => c.id === b.connection_id) || { id: b.connection_id, name: b.connection_name, kind: b.kind },
+    ];
+  }
   const connection = h(
     "select",
-    { class: "select" },
+    { class: "select", disabled: !!b },
     connections.map((c) => h("option", { value: c.id }, `${c.name} · ${kindLabel(c.kind, kinds)}`)),
   );
   const mode = h("select", { class: "select" });
@@ -260,7 +281,7 @@ function addBinding(ctx, agent, connections, kinds) {
 
   // The tools of an API connector it may use. All of them is the default,
   // and takes tools the connector gains later too.
-  const toolsAll = checkRow("All its tools", "Also tools added to it later.", true);
+  const toolsAll = checkRow("All its tools", "Also tools added to it later.", !b?.tools);
   const toolsGrid = h("div", { class: "check-grid" });
   const toolsSummary = h("span", {});
   const toolsFold = fold(toolsSummary, h("div", { class: "stack", style: { gap: "8px" } }, toolsAll.el, toolsGrid));
@@ -273,14 +294,14 @@ function addBinding(ctx, agent, connections, kinds) {
     const write = mode.value === "write";
     const was = new Map(toolRows.map((x) => [x.name, x.input.checked]));
     // Only API kinds have tools, and only the modes read and write use them.
-    const tools = write || mode.value === "read" ? (kind.tools || []).filter((t) => write || !t.write) : [];
+    const tools = isApiMode(mode.value) ? (kind.tools || []).filter((t) => write || !t.write) : [];
     toolsFold.hidden = !tools.length;
     toolRows = tools.map((t) => ({
       name: t.name,
       ...checkRow(
         [firstSentence(t.description), t.write ? [" ", pill("Writes", "warn")] : null],
         `${kind.kind}_${t.name}`,
-        was.get(t.name) ?? true,
+        was.get(t.name) ?? b?.tools?.includes(t.name) ?? true,
       ),
     }));
     toolRows.forEach((x) => x.input.addEventListener("change", syncPicked));
@@ -314,12 +335,15 @@ function addBinding(ctx, agent, connections, kinds) {
             (c.account ? "" : " Connect yours before adding it.")
         : "",
     );
-    const keep = mode.value;
-    const modes = modesFor(kind, agent.kind === "workspace");
+    const keep = mode.value || b?.mode;
+    const modes = modesFor(kind, agent.kind === "workspace").filter(
+      (m) => !b || m === b.mode || (isApiMode(m) && isApiMode(b.mode)),
+    );
     replace(
       mode,
       modes.map((m) => h("option", { value: m, selected: m === keep }, `${MODES[m][0]}: ${MODES[m][1]}`)),
     );
+    mode.disabled = modes.length < 2 && !!b;
     targetLabel.textContent = kind.target_label || (kind.code ? "Repository" : kind.files ? "Folder" : "Conversation");
     // An API kind with nothing to narrow to reaches all it can, and an app
     // has nothing to narrow to.
@@ -364,6 +388,11 @@ function addBinding(ctx, agent, connections, kinds) {
     syncConnection();
   });
   mode.addEventListener("change", syncMode);
+  if (b) {
+    target.value = b.target;
+    label.value = b.label;
+    prompt.value = b.prompt;
+  }
   syncConnection();
 
   /** useTarget fills in what a picker chose. */
@@ -488,7 +517,7 @@ function addBinding(ctx, agent, connections, kinds) {
   }
 
   formModal({
-    title: `Connect ${agent.name}`,
+    title: b ? `Edit ${nameOf(b, kinds)}` : `Connect ${agent.name}`,
     wide: true,
     body: h(
       "form",
@@ -502,8 +531,8 @@ function addBinding(ctx, agent, connections, kinds) {
       promptField,
       toolsFold,
     ),
-    submitLabel: "Connect",
-    done: "Connected",
+    submitLabel: b ? "Save" : "Connect",
+    done: b ? "Saved" : "Connected",
     ctx,
     submit: () => {
       if (targetField.hidden) target.value = "*";
@@ -511,17 +540,18 @@ function addBinding(ctx, agent, connections, kinds) {
       if (mode.value === "watch" && !prompt.value.trim()) {
         fail(prompt, "Say what the agent should do with each new file.");
       }
-      // Left out, it may use all of them.
-      const tools = toolsFold.hidden || toolsAll.input.checked ? undefined : ticked(toolRows);
+      // null is all of them, including tools added later.
+      const tools = toolsFold.hidden || toolsAll.input.checked ? null : ticked(toolRows);
       if (tools && !tools.length) fail(toolsAll.input, "Choose at least one tool, or all of them.");
-      return api.addBinding(agent, {
-        connection_id: connection.value,
+      const body = {
         target: target.value.trim(),
         label: label.value.trim(),
         mode: mode.value,
         prompt: mode.value === "watch" ? prompt.value.trim() : "",
         tools,
-      });
+      };
+      if (b) return api.updateBinding(b.id, body);
+      return api.addBinding(agent, { connection_id: connection.value, ...body });
     },
   });
 }

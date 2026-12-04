@@ -168,6 +168,7 @@ export const api = {
   addBinding: (m, body) => post(machine(m) + "/bindings", body),
   // Gives exactly these skills, by id.
   setSkills: (m, skills) => put(machine(m) + "/skills", { skills }),
+  updateBinding: (id, body) => patch(V1 + path`/bindings/${id}`, body),
   deleteBinding: (id) => del(V1 + path`/bindings/${id}`),
 
   schedules: (agentID) => get(V1 + "/schedules" + query({ agent_id: agentID })),

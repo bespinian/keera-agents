@@ -19,8 +19,6 @@ import (
 // a read-only binding cannot call a tool that writes, and a binding that
 // names its tools can call only those.
 
-func isAPI(b store.Binding) bool { return b.Mode == store.ModeRead || b.Mode == store.ModeWrite }
-
 // allows reports whether a binding may use a tool.
 func allows(b store.Binding, t connectors.Tool) bool {
 	if t.Write && b.Mode != store.ModeWrite {
@@ -36,7 +34,7 @@ func apiTools(bindings []store.Binding) []protocol.ToolSpec {
 	var kinds []string
 	byKind := map[string][]store.Binding{}
 	for _, b := range bindings {
-		if !isAPI(b) {
+		if !store.APIMode(b.Mode) {
 			continue
 		}
 		if _, ok := byKind[b.Kind]; !ok {

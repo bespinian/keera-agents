@@ -87,6 +87,9 @@ const (
 	ModeWrite = "write"
 )
 
+// APIMode reports whether mode uses an API connector's tools.
+func APIMode(mode string) bool { return mode == ModeRead || mode == ModeWrite }
+
 // AnyConversation binds every conversation a chat connection's bot is in.
 const AnyConversation = "*"
 
@@ -140,6 +143,20 @@ func (s *Store) CreateBinding(ctx context.Context, b Binding) (Binding, error) {
 		b.CreatedByID)
 	if err != nil {
 		return Binding{}, conflict(err)
+	}
+	return s.Binding(ctx, b.ID)
+}
+
+// UpdateBinding changes where a binding points and what it does. A watch of
+// another folder starts afresh, from the folder's changes after now.
+func (s *Store) UpdateBinding(ctx context.Context, b Binding) (Binding, error) {
+	err := one(s.pool.Exec(ctx, `UPDATE bindings SET
+		cursor = CASE WHEN target = $2 THEN cursor ELSE '' END,
+		checked_at = CASE WHEN target = $2 THEN checked_at END,
+		target = $2, label = $3, mode = $4, prompt = $5, tools = $6
+		WHERE id = $1`, b.ID, b.Target, b.Label, b.Mode, b.Prompt, b.Tools))
+	if err != nil {
+		return Binding{}, err
 	}
 	return s.Binding(ctx, b.ID)
 }
@@ -208,9 +225,11 @@ func (s *Store) bindingCount(ctx context.Context, where, arg string) (int, error
 	return n, err
 }
 
-func (s *Store) SetWatchCursor(ctx context.Context, id, cursor string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE bindings SET cursor = $2, checked_at = now() WHERE id = $1`,
-		id, cursor)
+// SetWatchCursor notes where a watch of folder has read to. A watch moved
+// to another folder since keeps its fresh start.
+func (s *Store) SetWatchCursor(ctx context.Context, id, folder, cursor string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE bindings SET cursor = $3, checked_at = now()
+		WHERE id = $1 AND target = $2`, id, folder, cursor)
 	return err
 }
 
