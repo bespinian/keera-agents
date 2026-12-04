@@ -1,10 +1,11 @@
 // Package mailtext holds what the mail adapters share: reading a body sent
-// in an older charset, keeping a body short enough for the model, and
-// checking the addresses an agent writes to.
+// in an older charset or as HTML, keeping a body short enough for the
+// model, and checking the addresses an agent writes to.
 package mailtext
 
 import (
 	"fmt"
+	"html"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -40,4 +41,22 @@ func Addresses(field string, list []string) ([]*mail.Address, error) {
 		out = append(out, addr)
 	}
 	return out, nil
+}
+
+var (
+	hidden = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
+	breaks = regexp.MustCompile(`(?i)<br\s*/?>|</(p|div|li|tr|h[1-6]|blockquote)>`)
+	items  = regexp.MustCompile(`(?i)<li\b[^>]*>`)
+	tags   = regexp.MustCompile(`<[^>]*>`)
+	spaces = regexp.MustCompile(`[ \t\x{a0}]+`)
+)
+
+// HTML turns an HTML body into text good enough to read: paragraphs, line
+// breaks and list items kept, everything else dropped.
+func HTML(s string) string {
+	s = hidden.ReplaceAllString(s, "")
+	s = breaks.ReplaceAllString(s, "\n")
+	s = items.ReplaceAllString(s, "- ")
+	s = html.UnescapeString(tags.ReplaceAllString(s, ""))
+	return spaces.ReplaceAllString(s, " ")
 }

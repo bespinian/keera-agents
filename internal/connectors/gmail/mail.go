@@ -15,7 +15,6 @@ import (
 	"net/mail"
 	"net/textproto"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -257,7 +256,7 @@ func text(p part) string {
 	if plain != "" {
 		return plain
 	}
-	return htmlText(rich)
+	return mailtext.HTML(rich)
 }
 
 // decode reads Gmail's URL-safe base64, with or without padding. Gmail
@@ -324,24 +323,6 @@ func (a *Adapter) attachmentData(ctx context.Context, s workspace.Settings, mid 
 		return nil, fmt.Errorf("could not read %s: Gmail sent it damaged", at.Filename)
 	}
 	return content, nil
-}
-
-var (
-	hidden = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
-	breaks = regexp.MustCompile(`(?i)<br\s*/?>|</(p|div|li|tr|h[1-6]|blockquote)>`)
-	items  = regexp.MustCompile(`(?i)<li\b[^>]*>`)
-	tags   = regexp.MustCompile(`<[^>]*>`)
-	spaces = regexp.MustCompile(`[ \t\x{a0}]+`)
-)
-
-// htmlText turns an HTML body into text good enough to read: paragraphs,
-// line breaks and list items kept, everything else dropped.
-func htmlText(s string) string {
-	s = hidden.ReplaceAllString(s, "")
-	s = breaks.ReplaceAllString(s, "\n")
-	s = items.ReplaceAllString(s, "- ")
-	s = html.UnescapeString(tags.ReplaceAllString(s, ""))
-	return spaces.ReplaceAllString(s, " ")
 }
 
 func (a *Adapter) get(ctx context.Context, s workspace.Settings, mid, format string, headers ...string) (message, error) {

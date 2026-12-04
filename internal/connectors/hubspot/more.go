@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +13,7 @@ import (
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/mailtext"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
 
@@ -297,7 +296,7 @@ func (a *Adapter) listActivity(ctx context.Context, conn connectors.Connection, 
 		for _, x := range r.Results {
 			v := Activity{
 				Kind: strings.TrimSuffix(k.kind, "s"), ID: x.ID, Title: x.Properties[k.title],
-				Text:      web.Cut(strings.TrimSpace(htmlText(x.Properties[k.body])), maxValue, "…"),
+				Text:      web.Cut(strings.TrimSpace(mailtext.HTML(x.Properties[k.body])), maxValue, "…"),
 				Direction: x.Properties["hs_email_direction"],
 			}
 			v.At, _ = time.Parse(time.RFC3339, x.Properties[k.time])
@@ -311,15 +310,4 @@ func (a *Adapter) listActivity(ctx context.Context, conn connectors.Connection, 
 		res["not_read"] = strings.Join(missing, ", ") + ": the service key lacks the scope to read them"
 	}
 	return res, nil
-}
-
-var (
-	lineTags = regexp.MustCompile(`(?i)<br\s*/?>|</(p|div|li|tr|h[1-6])>`)
-	anyTag   = regexp.MustCompile(`<[^>]*>`)
-)
-
-// htmlText is a note's or a call's HTML as plain text.
-func htmlText(s string) string {
-	s = lineTags.ReplaceAllString(s, "\n")
-	return html.UnescapeString(anyTag.ReplaceAllString(s, ""))
 }
