@@ -156,11 +156,13 @@ func (a *Adapter) call(ctx context.Context, s settings, method, path string, q u
 }
 
 func (a *Adapter) getJSON(ctx context.Context, s settings, path string, q url.Values, v any) error {
-	b, err := a.call(ctx, s, http.MethodGet, path, q, nil, "", 8<<20)
-	if err != nil {
-		return err
-	}
-	return web.Decode(b, "Google Drive", v)
+	return a.sendJSON(ctx, s, http.MethodGet, path, q, nil, v)
+}
+
+// sendJSON sends in as JSON, unless it is nil, and reads the JSON answer
+// into out, unless it is nil.
+func (a *Adapter) sendJSON(ctx context.Context, s settings, method, path string, q url.Values, in, out any) error {
+	return a.auth.Call(ctx, s.Creds, scope, method, web.WithQuery(a.base+path, q), in, 8<<20, out)
 }
 
 func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {

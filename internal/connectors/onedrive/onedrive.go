@@ -154,10 +154,8 @@ func (it item) file() connectors.File {
 
 // call makes one Graph request to u, a full URL under the Graph base.
 func (a *Adapter) call(ctx context.Context, s settings, method, u string, body io.Reader, contentType string, limit int64) ([]byte, error) {
-	// Links Graph hands back, and cursors made from them, must stay on
-	// Graph: the request carries the app's token.
-	if !strings.HasPrefix(u, a.graph+"/") {
-		return nil, errors.New("the link does not point to Microsoft Graph")
+	if err := a.onGraph(u); err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
@@ -170,11 +168,25 @@ func (a *Adapter) call(ctx context.Context, s settings, method, u string, body i
 }
 
 func (a *Adapter) getJSON(ctx context.Context, s settings, u string, v any) error {
-	b, err := a.call(ctx, s, http.MethodGet, u, nil, "", 16<<20)
-	if err != nil {
+	return a.callJSON(ctx, s, http.MethodGet, u, nil, 16<<20, v)
+}
+
+// callJSON sends in as JSON, unless it is nil, and reads the JSON answer
+// into out, unless it is nil.
+func (a *Adapter) callJSON(ctx context.Context, s settings, method, u string, in any, limit int64, out any) error {
+	if err := a.onGraph(u); err != nil {
 		return err
 	}
-	return web.Decode(b, "Microsoft Graph", v)
+	return a.auth.Call(ctx, s.app, "Microsoft Graph", method, u, in, limit, out)
+}
+
+// onGraph checks u is on Graph. Links Graph hands back, and cursors made
+// from them, must stay there: the request carries the app's token.
+func (a *Adapter) onGraph(u string) error {
+	if !strings.HasPrefix(u, a.graph+"/") {
+		return errors.New("the link does not point to Microsoft Graph")
+	}
+	return nil
 }
 
 func (a *Adapter) driveURL(s settings, path string, q url.Values) string {

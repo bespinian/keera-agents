@@ -1,9 +1,7 @@
 package onedrive
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -11,19 +9,6 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
-
-// sendJSON makes a request with a JSON body and reads its JSON answer.
-func (a *Adapter) sendJSON(ctx context.Context, s settings, method, u string, in, out any) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	b, err := a.call(ctx, s, method, u, bytes.NewReader(body), "application/json", 1<<20)
-	if err != nil || out == nil {
-		return err
-	}
-	return web.Decode(b, "Microsoft Graph", out)
-}
 
 func (a *Adapter) Bin() string {
 	return "to the site's recycle bin, where a person can restore it for 93 days"
@@ -65,7 +50,7 @@ func (a *Adapter) Move(ctx context.Context, conn connectors.Connection, id, fold
 	}
 	var it item
 	u := a.driveURL(s, "/items/"+url.PathEscape(iid), url.Values{"$select": {itemFields}})
-	if err := a.sendJSON(ctx, s, http.MethodPatch, u, patch, &it); err != nil {
+	if err := a.callJSON(ctx, s, http.MethodPatch, u, patch, 1<<20, &it); err != nil {
 		if web.Status(err) == http.StatusConflict {
 			return connectors.File{}, fmt.Errorf("onedrive: the folder has a file of that name already (%w)", err)
 		}
@@ -102,7 +87,7 @@ func (a *Adapter) MakeFolder(ctx context.Context, conn connectors.Connection, fo
 	body := map[string]any{"name": name, "folder": map[string]any{}, "@microsoft.graph.conflictBehavior": "fail"}
 	var it item
 	u := a.driveURL(s, "/items/"+url.PathEscape(parent)+"/children", url.Values{"$select": {itemFields}})
-	if err := a.sendJSON(ctx, s, http.MethodPost, u, body, &it); err != nil {
+	if err := a.callJSON(ctx, s, http.MethodPost, u, body, 1<<20, &it); err != nil {
 		if web.Status(err) == http.StatusConflict {
 			return connectors.File{}, fmt.Errorf("onedrive: there is a folder of that name already (%w)", err)
 		}

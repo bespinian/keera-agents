@@ -1,9 +1,7 @@
 package gdrive
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,19 +11,6 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/workspace"
 )
-
-// sendJSON makes a request with a JSON body and reads its JSON answer.
-func (a *Adapter) sendJSON(ctx context.Context, s settings, method, path string, q url.Values, in, out any) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	b, err := a.call(ctx, s, method, path, q, bytes.NewReader(body), "application/json", 8<<20)
-	if err != nil || out == nil {
-		return err
-	}
-	return web.Decode(b, "Google Drive", out)
-}
 
 func (a *Adapter) Bin() string {
 	return "to Drive's bin, where a person can restore it for 30 days"
