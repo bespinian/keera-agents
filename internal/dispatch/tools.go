@@ -1190,10 +1190,7 @@ func (d *Dispatcher) toolFilesUpload(ctx context.Context, a store.Agent, t store
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file.Name, err)
 		}
-		if err := d.st.RecordWrite(ctx, a.ID, conn.ID, f.ID, f.Modified); err != nil {
-			d.log.Warn("could not note a file an agent wrote", "agent", a.ID, "error", err)
-		}
-		d.files.add(t.ID, b.ID, f.ID)
+		d.noteWrite(ctx, a, t, b, conn, f)
 		out = append(out, f)
 	}
 	return out, nil
@@ -1249,11 +1246,7 @@ func (d *Dispatcher) toolFilesMove(ctx context.Context, a store.Agent, t store.T
 	if err != nil {
 		return nil, err
 	}
-	// A watch on where it went does not take the agent's own move as new.
-	if err := d.st.RecordWrite(ctx, a.ID, conn.ID, f.ID, f.Modified); err != nil {
-		d.log.Warn("could not note a file an agent moved", "agent", a.ID, "error", err)
-	}
-	d.files.add(t.ID, b.ID, f.ID)
+	d.noteWrite(ctx, a, t, b, conn, f)
 	return f, nil
 }
 
@@ -1344,9 +1337,15 @@ func (d *Dispatcher) toolFilesWrite(ctx context.Context, a store.Agent, t store.
 	if err != nil {
 		return nil, err
 	}
+	d.noteWrite(ctx, a, t, b, conn, f)
+	return f, nil
+}
+
+// noteWrite remembers a file the agent wrote or moved: a watch on its folder
+// does not take it as new, and the task may read it.
+func (d *Dispatcher) noteWrite(ctx context.Context, a store.Agent, t store.Task, b store.Binding, conn connectors.Connection, f connectors.File) {
 	if err := d.st.RecordWrite(ctx, a.ID, conn.ID, f.ID, f.Modified); err != nil {
 		d.log.Warn("could not note a file an agent wrote", "agent", a.ID, "error", err)
 	}
 	d.files.add(t.ID, b.ID, f.ID)
-	return f, nil
 }

@@ -183,9 +183,6 @@ func readDownload(dl connectors.Download, args json.RawMessage) (any, error) {
 	return readContent(f, dl.Content, in)
 }
 
-// LookupTarget checks an API connection reaches a binding's target, and
-// returns the target as it should be stored. A connector people sign in to
-// checks it as userID, who is binding it.
 // LookupFolder checks a folder an agent is to watch or use, as whoever
 // connects it.
 func (d *Dispatcher) LookupFolder(ctx context.Context, c store.Connection, folder, userID string) error {
@@ -203,6 +200,9 @@ func (d *Dispatcher) LookupFolder(ctx context.Context, c store.Connection, folde
 	return nil
 }
 
+// LookupTarget checks an API connection reaches a binding's target, and
+// returns the target as it should be stored. A connector people sign in to
+// checks it as userID, who is binding it.
 func (d *Dispatcher) LookupTarget(ctx context.Context, c store.Connection, target, userID string) (string, error) {
 	api, ok := connectors.APIFor(connectors.Kind(c.Kind))
 	if !ok {
