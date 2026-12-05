@@ -26,7 +26,7 @@ func TestID(t *testing.T) {
 }
 
 func TestPick(t *testing.T) {
-	f := Files{Noun: "document", Arg: "document_id"}
+	f := Files{Noun: "document"}
 	if id, err := f.pick("DOC", ""); err != nil || id != "DOC" {
 		t.Errorf("empty id on a bound target = %q, %v", id, err)
 	}

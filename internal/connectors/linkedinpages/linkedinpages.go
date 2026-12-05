@@ -31,7 +31,6 @@ import (
 const maxComment = 1250
 
 var (
-	validID      = regexp.MustCompile(`^[0-9]{1,20}$`)
 	validVanity  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 	validComment = regexp.MustCompile(`^urn:li:comment:\(urn:li:(activity|share|ugcPost):[0-9]{1,25},[0-9]{1,25}\)$`)
 )
@@ -126,7 +125,7 @@ func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target
 		if err != nil {
 			return "", err
 		}
-		if len(r.Elements) == 0 || !validID.MatchString(r.Elements[0].ID.String()) {
+		if len(r.Elements) == 0 || !apitool.Number.MatchString(r.Elements[0].ID.String()) {
 			return "", fmt.Errorf("LinkedIn has no company page called %s", vanity)
 		}
 		id = r.Elements[0].ID.String()
@@ -156,7 +155,7 @@ func pageOf(s string) (id, vanity string, err error) {
 		s = parts[1]
 	}
 	switch {
-	case validID.MatchString(s):
+	case apitool.Number.MatchString(s):
 		return s, "", nil
 	case validVanity.MatchString(s):
 		return "", s, nil
@@ -166,7 +165,7 @@ func pageOf(s string) (id, vanity string, err error) {
 
 // page is the URN of the binding's page.
 func page(target string) (string, error) {
-	if !validID.MatchString(target) {
+	if !apitool.Number.MatchString(target) {
 		return "", errors.New("no company page is named; add the connector to the agent with one")
 	}
 	return "urn:li:organization:" + target, nil

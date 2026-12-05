@@ -6,10 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
+
+// Number matches the ids that are numbers, as many services use.
+var Number = regexp.MustCompile(`^[0-9]{1,20}$`)
 
 // Run runs one tool. target is the binding's, which Run keeps the call
 // within, or connectors.AnyTarget.
@@ -84,6 +89,21 @@ func Need(name, value string) error {
 		return fmt.Errorf("give %s", name)
 	}
 	return nil
+}
+
+// ID checks an id from the model before it goes into a path, and returns
+// it trimmed. what names it, such as "page id", and may add a hint: "list
+// id; get_board lists them".
+func ID(valid *regexp.Regexp, s, what string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !valid.MatchString(s) {
+		a := "a"
+		if strings.ContainsRune("aeiouAEIOU", rune(what[0])) {
+			a = "an"
+		}
+		return "", fmt.Errorf("%q is not %s %s", web.Short(s, 80), a, what)
+	}
+	return s, nil
 }
 
 // Limit is n, or def when n is not positive, and at most max: how many

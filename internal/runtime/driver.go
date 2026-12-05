@@ -191,17 +191,19 @@ func objectName(agentID string) string {
 	return prefix + id
 }
 
-func checkSpec(spec Spec) error {
+// checkSpec checks a spec before a driver creates it, and returns the
+// runtime its class's tier runs under.
+func checkSpec(spec Spec, runtimes map[Isolation]string, driver string) (string, error) {
 	if spec.AgentID == "" {
-		return errors.New("runtime: an agent needs an id")
+		return "", errors.New("runtime: an agent needs an id")
 	}
 	if spec.Image == "" {
-		return fmt.Errorf("runtime: agent %s has no image", spec.AgentID)
+		return "", fmt.Errorf("runtime: agent %s has no image", spec.AgentID)
 	}
 	if err := spec.Class.Validate(); err != nil {
-		return fmt.Errorf("runtime: agent %s: %w", spec.AgentID, err)
+		return "", fmt.Errorf("runtime: agent %s: %w", spec.AgentID, err)
 	}
-	return nil
+	return runtimeFor(spec.Class, runtimes, driver)
 }
 
 // parseQuantity reads a Kubernetes quantity such as "500m", "2", "4Gi" or

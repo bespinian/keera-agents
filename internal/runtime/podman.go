@@ -55,16 +55,12 @@ func (p *Podman) Name() string { return "podman" }
 
 func (p *Podman) Tiers() []Isolation { return tiersFor(p.opts.Runtimes) }
 
-// containerName and volumeName depend only on the agent's id, so a restarted
+// Containers and volumes are named only by the agent's id, so a restarted
 // control plane finds what it left running.
-func containerName(agentID string) string { return objectName(agentID) }
-func volumeName(agentID string) string    { return objectName(agentID) + "-workspace" }
+func volumeName(agentID string) string { return objectName(agentID) + "-workspace" }
 
 func (p *Podman) Create(ctx context.Context, spec Spec) (Status, error) {
-	if err := checkSpec(spec); err != nil {
-		return Status{}, err
-	}
-	rt, err := runtimeFor(spec.Class, p.opts.Runtimes, p.Name())
+	rt, err := checkSpec(spec, p.opts.Runtimes, p.Name())
 	if err != nil {
 		return Status{}, err
 	}
@@ -73,7 +69,7 @@ func (p *Podman) Create(ctx context.Context, spec Spec) (Status, error) {
 	// pull or an image that fails then leaves the old one running. The volume
 	// is named, so removing the old container keeps it, and the new one
 	// mounts it again.
-	name := containerName(spec.AgentID)
+	name := objectName(spec.AgentID)
 	next := name + "-next"
 	if err := p.removeContainer(ctx, next); err != nil {
 		return Status{}, err
@@ -167,7 +163,7 @@ type podmanInspect struct {
 }
 
 func (p *Podman) inspect(ctx context.Context, agentID string) (podmanInspect, error) {
-	out, err := p.run(ctx, "inspect", "--type", "container", containerName(agentID))
+	out, err := p.run(ctx, "inspect", "--type", "container", objectName(agentID))
 	if err != nil {
 		return podmanInspect{}, podmanNotFound(err)
 	}
@@ -239,17 +235,17 @@ func podmanState(in podmanInspect) (State, string) {
 const stopTimeout = "20"
 
 func (p *Podman) Suspend(ctx context.Context, agentID string) error {
-	_, err := p.run(ctx, "stop", "--time", stopTimeout, containerName(agentID))
+	_, err := p.run(ctx, "stop", "--time", stopTimeout, objectName(agentID))
 	return podmanNotFound(err)
 }
 
 func (p *Podman) Resume(ctx context.Context, agentID string) error {
-	_, err := p.run(ctx, "start", containerName(agentID))
+	_, err := p.run(ctx, "start", objectName(agentID))
 	return podmanNotFound(err)
 }
 
 func (p *Podman) Terminate(ctx context.Context, agentID string) error {
-	if err := p.removeContainer(ctx, containerName(agentID)); err != nil {
+	if err := p.removeContainer(ctx, objectName(agentID)); err != nil {
 		return err
 	}
 	// `podman rm --volumes` leaves a named volume behind.
@@ -278,7 +274,7 @@ func (p *Podman) Logs(ctx context.Context, agentID string, follow bool) (io.Read
 		args = append(args, "--follow")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(ctx, p.opts.Binary, append(args, containerName(agentID))...)
+	cmd := exec.CommandContext(ctx, p.opts.Binary, append(args, objectName(agentID))...)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	if err := cmd.Start(); err != nil {
@@ -304,9 +300,9 @@ func (p *Podman) Address(ctx context.Context, agentID string) (string, error) {
 		return "", ErrNotFound
 	}
 	if p.opts.Network != "" {
-		return net.JoinHostPort(containerName(agentID), strconv.Itoa(protocol.FrontPort)), nil
+		return net.JoinHostPort(objectName(agentID), strconv.Itoa(protocol.FrontPort)), nil
 	}
-	out, err := p.run(ctx, "port", containerName(agentID), strconv.Itoa(protocol.FrontPort)+"/tcp")
+	out, err := p.run(ctx, "port", objectName(agentID), strconv.Itoa(protocol.FrontPort)+"/tcp")
 	if err != nil {
 		return "", podmanNotFound(err)
 	}

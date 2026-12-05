@@ -43,28 +43,26 @@ type Adapter struct {
 
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{
-		Files: workspace.Files{
-			Client:   workspace.NewClient(opts, scope, workspace.DriveMetadata, workspace.DriveFile),
-			MimeType: mimeType, Noun: "document", Arg: "document_id",
+		Files: workspace.NewFiles(opts, workspace.Files{
+			Label: "Google Docs", Scope: scope, MimeType: mimeType, Noun: "document",
 			API: web.Endpoint(opts, "docs", "https://docs.googleapis.com") + "/v1/documents",
-		},
+		}),
 	}
+	idParam := a.IDParam()
 	a.Set = apitool.Set{
 		a.FindTool(),
 		{
 			Name: "read",
 			Description: "Read a Google Doc as text: headings start with #, list items with - or 1., " +
 				"and table rows are written | cell | cell |.",
-			Parameters: apitool.Schema(`{"type":"object","properties":{
-				"document_id":{"type":"string","description":"The document's id or link. Optional when the connector is bound to one document."},
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
 				"part":{"type":"integer","description":"For a long document, which says it has parts: the part to read, from 1."}}}`),
 			Run: apitool.Typed(a.read),
 		},
 		{
 			Name:        "append",
 			Description: "Add text at the end of a Google Doc, as new paragraphs: of its first tab, or of the tab named.",
-			Parameters: apitool.Schema(`{"type":"object","properties":{
-				"document_id":{"type":"string","description":"The document's id or link. Optional when the connector is bound to one document."},
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
 				"tab":{"type":"string","description":"The tab's title, as read shows it. The first tab unless given."},
 				"text":{"type":"string","description":"` + markdown + `"}},
 				"required":["text"]}`),
@@ -74,8 +72,7 @@ func New(opts connectors.Options) *Adapter {
 		{
 			Name:        "replace_text",
 			Description: "Replace every occurrence of a text in a Google Doc, and say how many were changed.",
-			Parameters: apitool.Schema(`{"type":"object","properties":{
-				"document_id":{"type":"string","description":"The document's id or link. Optional when the connector is bound to one document."},
+			Parameters: apitool.Schema(`{"type":"object","properties":{` + idParam + `,
 				"find":{"type":"string","description":"The text to find."},
 				"replace":{"type":"string","description":"What to put in its place. Empty deletes it."},
 				"match_case":{"type":"boolean","description":"Match upper and lower case exactly. True by default."}},
@@ -96,26 +93,13 @@ func New(opts connectors.Options) *Adapter {
 			Run:   apitool.Typed(a.create),
 		},
 	}
-	a.Accounts = workspace.NewAccounts(a.Client, "Google Docs API and the Google Drive API")
+	a.Accounts = a.NewAccounts()
 	return a
 }
 
 func (a *Adapter) Descriptor() connectors.Descriptor {
-	return connectors.Descriptor{
-		Kind:     connectors.GoogleDocs,
-		Label:    "Google Docs",
-		Vendor:   "Google",
-		Category: "Documents",
-		Summary:  "Agents find, read and write Google Docs: add text with headings and lists, replace text and create documents.",
-		Fields:   workspace.Fields("Google Docs API"),
-		Setup: workspace.Setup("Google Docs API and the Google Drive API",
-			"the documents, or a folder holding them, as Editor for agents that write,",
-			"A service account has no storage of its own, so agents can then change documents but not create new ones.",
-			scope, workspace.DriveMetadata, workspace.DriveFile),
-		TargetLabel: "Document",
-		TargetHelp:  "A document's link or ID, or * for every document the connector can see.",
-		AnyTarget:   true,
-	}
+	return a.Describe(connectors.GoogleDocs,
+		"Agents find, read and write Google Docs: add text with headings and lists, replace text and create documents.")
 }
 
 type docView struct {

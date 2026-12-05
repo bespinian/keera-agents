@@ -32,6 +32,9 @@ const (
 	// noAnswer is shown when the gateway is unreachable or its answer
 	// unreadable.
 	noAnswer = "Keera Gateway did not answer; try again in a moment"
+	// codeUnreachable is the code of an error from a gateway that did not
+	// answer.
+	codeUnreachable = "gateway_unreachable"
 
 	callTimeout = 20 * time.Second
 )
@@ -211,7 +214,7 @@ func (c *Client) OperatorSignIn(ctx context.Context, key, redirect, challenge, s
 
 		q := url.Values{"cli_redirect": {redirect}, "cli_challenge": {challenge}, "cli_state": {state}}
 		res, err = c.browse(ctx, "GET", "/auth/login?"+q.Encode(), cookies, "", nil, nil)
-		if e, ok := errors.AsType[*Error](err); ok && e.Code == "gateway_unreachable" {
+		if e, ok := errors.AsType[*Error](err); ok && e.Code == codeUnreachable {
 			return err
 		}
 		// Anything but a redirect back here means the gateway did not hand
@@ -487,7 +490,7 @@ func outcome(err error) string {
 		return "ok"
 	case !ok:
 		return "error"
-	case e.Code == "gateway_unreachable":
+	case e.Code == codeUnreachable:
 		return "unreachable"
 	default:
 		return fmt.Sprintf("%dxx", e.Status/100)
@@ -528,7 +531,7 @@ func (c *Client) exchange(req *http.Request, token, path string, out any, redire
 		if errors.Is(err, context.Canceled) {
 			return nil, err
 		}
-		return nil, &Error{Status: http.StatusBadGateway, Code: "gateway_unreachable", Message: noAnswer}
+		return nil, &Error{Status: http.StatusBadGateway, Code: codeUnreachable, Message: noAnswer}
 	}
 	defer func() { _ = res.Body.Close() }()
 	if class := res.StatusCode / 100; class != 2 && (class != 3 || !redirects) {

@@ -39,19 +39,17 @@ type Adapter struct {
 	workspace.Accounts
 }
 
-const idParam = `"spreadsheet_id":{"type":"string","description":"The spreadsheet's id or link. Optional when the connector is bound to one spreadsheet."}`
-
 const rowsParam = `"rows":{"type":"array","description":"Rows of cells, as you would type them: numbers, dates and formulas starting with = are read as such.",
 	"items":{"type":"array","items":{"type":"string"}}}`
 
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{
-		Files: workspace.Files{
-			Client:   workspace.NewClient(opts, scope, workspace.DriveMetadata, workspace.DriveFile),
-			MimeType: mimeType, Noun: "spreadsheet", Arg: "spreadsheet_id",
+		Files: workspace.NewFiles(opts, workspace.Files{
+			Label: "Google Sheets", Scope: scope, MimeType: mimeType, Noun: "spreadsheet",
 			API: web.Endpoint(opts, "sheets", "https://sheets.googleapis.com") + "/v4/spreadsheets",
-		},
+		}),
 	}
+	idParam := a.IDParam()
 	a.Set = apitool.Set{
 		a.FindTool(),
 		{
@@ -157,26 +155,13 @@ func New(opts connectors.Options) *Adapter {
 			Run:   apitool.Typed(a.create),
 		},
 	}
-	a.Accounts = workspace.NewAccounts(a.Client, "Google Sheets API and the Google Drive API")
+	a.Accounts = a.NewAccounts()
 	return a
 }
 
 func (a *Adapter) Descriptor() connectors.Descriptor {
-	return connectors.Descriptor{
-		Kind:     connectors.GoogleSheets,
-		Label:    "Google Sheets",
-		Vendor:   "Google",
-		Category: "Documents",
-		Summary:  "Agents find, read and write Google Sheets: read, write and format ranges, add rows, manage tabs and create spreadsheets.",
-		Fields:   workspace.Fields("Google Sheets API"),
-		Setup: workspace.Setup("Google Sheets API and the Google Drive API",
-			"the spreadsheets, or a folder holding them, as Editor for agents that write,",
-			"A service account has no storage of its own, so agents can then change spreadsheets but not create new ones.",
-			scope, workspace.DriveMetadata, workspace.DriveFile),
-		TargetLabel: "Spreadsheet",
-		TargetHelp:  "A spreadsheet's link or ID, or * for every spreadsheet the connector can see.",
-		AnyTarget:   true,
-	}
+	return a.Describe(connectors.GoogleSheets,
+		"Agents find, read and write Google Sheets: read, write and format ranges, add rows, manage tabs and create spreadsheets.")
 }
 
 type rangeArgs struct {

@@ -26,12 +26,9 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
 
-var (
-	// validID and validSpace go into URLs and queries. Personal spaces'
-	// keys start with a tilde.
-	validID    = regexp.MustCompile(`^[0-9]{1,20}$`)
-	validSpace = regexp.MustCompile(`^~?[A-Za-z0-9_:-]{1,255}$`)
-)
+// validSpace goes into URLs and queries. Personal spaces' keys start
+// with a tilde.
+var validSpace = regexp.MustCompile(`^~?[A-Za-z0-9_:-]{1,255}$`)
 
 // maxBody bounds the text get_page returns, so one page does not fill the
 // model's context.
@@ -178,9 +175,9 @@ func (a *Adapter) page(ctx context.Context, s atlassian.Site, target, id, expand
 	if expand != "" {
 		expand = "," + expand
 	}
-	id = strings.TrimSpace(id)
-	if !validID.MatchString(id) {
-		return content{}, fmt.Errorf("%q is not a page id, a number such as 123456", web.Short(id, 40))
+	id, err := apitool.ID(apitool.Number, id, "page id, a number such as 123456")
+	if err != nil {
+		return content{}, err
 	}
 	var c content
 	if err := a.call(ctx, s, http.MethodGet, "/content/"+id+"?expand=space"+expand, nil, &c); err != nil {

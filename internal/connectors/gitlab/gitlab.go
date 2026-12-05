@@ -164,8 +164,7 @@ func (a *Adapter) call(ctx context.Context, s settings, method, path string, in,
 	} else {
 		req.Header.Set("PRIVATE-TOKEN", s.token)
 	}
-	req.Header.Set("Accept", "application/json")
-	return web.DoJSON(a.hc, req, "GitLab", 16<<20, func(status int, b []byte) error {
+	return web.DoJSON(a.hc, req, "GitLab", web.MaxJSON, func(status int, b []byte) error {
 		// GitLab's message is a string, a list or an object of lists.
 		var e struct {
 			Message json.RawMessage `json:"message"`

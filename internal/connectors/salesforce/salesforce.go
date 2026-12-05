@@ -217,8 +217,7 @@ func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, 
 			return err
 		}
 		req.Header.Set("Authorization", "Bearer "+s.Access)
-		req.Header.Set("Accept", "application/json")
-		err = web.DoJSON(a.hc, req, "Salesforce", 16<<20, fail, out)
+		err = web.DoJSON(a.hc, req, "Salesforce", web.MaxJSON, fail, out)
 		if web.Status(err) != http.StatusUnauthorized || conn.PerUser {
 			return err
 		}
@@ -336,11 +335,8 @@ func recordOf(object, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id = strings.TrimSpace(id)
-	if !validID.MatchString(id) {
-		return "", fmt.Errorf("%q is not a Salesforce record id; ids have 15 or 18 letters and digits", web.Short(id, 40))
-	}
-	return "/sobjects/" + o + "/" + id, nil
+	id, err = apitool.ID(validID, id, "Salesforce record id; ids have 15 or 18 letters and digits")
+	return "/sobjects/" + o + "/" + id, err
 }
 
 // clean readies a record for the model: without Salesforce's attributes,

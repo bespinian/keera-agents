@@ -62,6 +62,8 @@ const LABELS = {
   "workspace.stop": "Workspace stopped",
   "workspace.restart": "Workspace restarted",
   "workspace.connect": "Workspace port opened",
+  "agent.skills": "Agent's skills changed",
+  "workspace.skills": "Workspace's skills changed",
   "connection.create": "Connector added",
   "connection.update": "Connector changed",
   "connection.delete": "Connector deleted",
@@ -81,6 +83,7 @@ const LABELS = {
   "schedule.update": "Schedule changed",
   "schedule.delete": "Schedule deleted",
   "binding.create": "Connector added to an agent",
+  "binding.update": "Connector changed on an agent",
   "binding.delete": "Connector removed from an agent",
   "task.cancel": "Task cancelled",
 };

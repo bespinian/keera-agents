@@ -16,7 +16,7 @@ func TestPodmanKeepsSecretsOffItsCommandLine(t *testing.T) {
 	p := &Podman{}
 	spec := testSpec()
 	spec.Env["PATH"] = "/opt/bin:/usr/bin"
-	args, env := p.createArgs(spec, "", containerName(spec.AgentID))
+	args, env := p.createArgs(spec, "", objectName(spec.AgentID))
 	line := strings.Join(args, " ")
 	if strings.Contains(line, "rt_secret") {
 		t.Errorf("the command line holds the runtime token: %s", line)
@@ -36,7 +36,7 @@ var standardClass = Class{Isolation: Standard}.WithDefaults()
 
 func TestPodmanCreateArgs(t *testing.T) {
 	p := &Podman{opts: PodmanOptions{Network: "keera"}}
-	args, _ := p.createArgs(testSpec(), "krun", containerName(testSpec().AgentID))
+	args, _ := p.createArgs(testSpec(), "krun", objectName(testSpec().AgentID))
 	line := strings.Join(args, " ")
 	for _, want := range []string{
 		"--name keera-agent-agt-06c1k2rt8g3m4n5p6q7r8s9t0v",
@@ -244,19 +244,19 @@ func TestPodmanSuspendAMissingAgent(t *testing.T) {
 func TestPodmanPublishesAWorkspacesFrontOnTheLoopback(t *testing.T) {
 	p := &Podman{}
 	spec := testSpec()
-	args, _ := p.createArgs(spec, "", containerName(spec.AgentID))
+	args, _ := p.createArgs(spec, "", objectName(spec.AgentID))
 	if slices.Contains(args, "--publish") {
 		t.Errorf("an agent takes no connections, so it publishes nothing: %v", args)
 	}
 	spec.Workspace = true
-	args, _ = p.createArgs(spec, "", containerName(spec.AgentID))
+	args, _ = p.createArgs(spec, "", objectName(spec.AgentID))
 	if line := strings.Join(args, " "); !strings.Contains(line, "--publish 127.0.0.1::7420") {
 		t.Errorf("a workspace's front is not published on the loopback: %s", line)
 	}
 	// On a network of its own, keera-agents is in a container there and
 	// reaches the workspace by name.
 	p.opts.Network = "keera"
-	args, _ = p.createArgs(spec, "", containerName(spec.AgentID))
+	args, _ = p.createArgs(spec, "", objectName(spec.AgentID))
 	if slices.Contains(args, "--publish") {
 		t.Errorf("a workspace on a podman network publishes a port: %v", args)
 	}

@@ -205,8 +205,7 @@ func (c *Client) Call(ctx context.Context, s Site, method, u string, in, out any
 	} else {
 		req.Header.Set("Authorization", "Bearer "+s.token)
 	}
-	req.Header.Set("Accept", "application/json")
-	err = web.DoJSON(c.hc, req, c.service, 16<<20, c.fail, out)
+	err = web.DoJSON(c.hc, req, c.service, web.MaxJSON, c.fail, out)
 	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
 		// Usually a sign-in page or another server's HTML.
 		return fmt.Errorf("%s answered with something other than JSON; check the site URL", c.service)

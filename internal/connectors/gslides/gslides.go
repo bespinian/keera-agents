@@ -42,16 +42,14 @@ type Adapter struct {
 	workspace.Accounts
 }
 
-const idParam = `"presentation_id":{"type":"string","description":"The presentation's id or link. Optional when the connector is bound to one presentation."}`
-
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{
-		Files: workspace.Files{
-			Client:   workspace.NewClient(opts, scope, workspace.DriveMetadata, workspace.DriveFile),
-			MimeType: mimeType, Noun: "presentation", Arg: "presentation_id",
+		Files: workspace.NewFiles(opts, workspace.Files{
+			Label: "Google Slides", Scope: scope, MimeType: mimeType, Noun: "presentation",
 			API: web.Endpoint(opts, "slides", "https://slides.googleapis.com") + "/v1/presentations",
-		},
+		}),
 	}
+	idParam := a.IDParam()
 	a.Set = apitool.Set{
 		a.FindTool(),
 		{
@@ -105,26 +103,13 @@ func New(opts connectors.Options) *Adapter {
 			Run:   apitool.Typed(a.create),
 		},
 	}
-	a.Accounts = workspace.NewAccounts(a.Client, "Google Slides API and the Google Drive API")
+	a.Accounts = a.NewAccounts()
 	return a
 }
 
 func (a *Adapter) Descriptor() connectors.Descriptor {
-	return connectors.Descriptor{
-		Kind:     connectors.GoogleSlides,
-		Label:    "Google Slides",
-		Vendor:   "Google",
-		Category: "Documents",
-		Summary:  "Agents find, read and create Google Slides presentations, replace their text, and add and delete slides.",
-		Fields:   workspace.Fields("Google Slides API"),
-		Setup: workspace.Setup("Google Slides API and the Google Drive API",
-			"the presentations, or a folder holding them, as Editor for agents that write,",
-			"A service account has no storage of its own, so agents can then change presentations but not create new ones.",
-			scope, workspace.DriveMetadata, workspace.DriveFile),
-		TargetLabel: "Presentation",
-		TargetHelp:  "A presentation's link or ID, or * for every presentation the connector can see.",
-		AnyTarget:   true,
-	}
+	return a.Describe(connectors.GoogleSlides,
+		"Agents find, read and create Google Slides presentations, replace their text, and add and delete slides.")
 }
 
 type presentation struct {

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/google"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/oauth"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
@@ -118,10 +119,7 @@ func (s settings) root(folder string) (string, error) {
 		}
 		return "root", nil
 	}
-	if !workspace.ValidID.MatchString(folder) {
-		return "", fmt.Errorf("%q is not a Drive id", web.Short(folder, 80))
-	}
-	return folder, nil
+	return apitool.ID(workspace.ValidID, folder, "Drive id")
 }
 
 type driveFile struct {
@@ -235,8 +233,9 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 	if err != nil {
 		return connectors.File{}, nil, err
 	}
-	if !workspace.ValidID.MatchString(id) {
-		return connectors.File{}, nil, fmt.Errorf("gdrive: %q is not a Drive id", web.Short(id, 80))
+	id, err = apitool.ID(workspace.ValidID, id, "Drive id")
+	if err != nil {
+		return connectors.File{}, nil, err
 	}
 	var meta driveFile
 	if err := a.getJSON(ctx, s, "/drive/v3/files/"+id, url.Values{"fields": {fileFields}, "supportsAllDrives": {"true"}}, &meta); err != nil {

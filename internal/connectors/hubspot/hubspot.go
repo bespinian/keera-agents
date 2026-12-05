@@ -16,7 +16,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,9 +44,6 @@ var noteAssociation = map[string]int{
 	"deals":     214,
 	"tickets":   228,
 }
-
-// validID is a record's id. It goes into URLs.
-var validID = regexp.MustCompile(`^[0-9]{1,20}$`)
 
 // maxValue bounds one property's value in a result, so a long ticket or
 // email body does not fill the model's context.
@@ -107,8 +103,7 @@ func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, 
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Accept", "application/json")
-	return web.DoJSON(a.hc, req, "HubSpot", 16<<20, func(status int, b []byte) error {
+	return web.DoJSON(a.hc, req, "HubSpot", web.MaxJSON, func(status int, b []byte) error {
 		var e struct {
 			Message  string `json:"message"`
 			Category string `json:"category"`
@@ -260,11 +255,7 @@ func typeOf(t string) (string, error) {
 }
 
 func idOf(id string) (string, error) {
-	id = strings.TrimSpace(id)
-	if !validID.MatchString(id) {
-		return "", fmt.Errorf("%q is not a HubSpot record id; ids are numbers", web.Short(id, 40))
-	}
-	return id, nil
+	return apitool.ID(apitool.Number, id, "HubSpot record id; ids are numbers")
 }
 
 func propertiesOf(t string, asked []string) []string {

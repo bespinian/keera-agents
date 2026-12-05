@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/microsoft"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/oauth"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
@@ -117,10 +118,7 @@ func itemID(id string) (string, error) {
 	if id == "" {
 		return "root", nil
 	}
-	if !validID.MatchString(id) {
-		return "", fmt.Errorf("%q is not a drive item id", web.Short(id, 80))
-	}
-	return id, nil
+	return apitool.ID(validID, id, "drive item id")
 }
 
 type item struct {
@@ -168,7 +166,7 @@ func (a *Adapter) call(ctx context.Context, s settings, method, u string, body i
 }
 
 func (a *Adapter) getJSON(ctx context.Context, s settings, u string, v any) error {
-	return a.callJSON(ctx, s, http.MethodGet, u, nil, 16<<20, v)
+	return a.callJSON(ctx, s, http.MethodGet, u, nil, web.MaxJSON, v)
 }
 
 // callJSON sends in as JSON, unless it is nil, and reads the JSON answer
@@ -272,8 +270,9 @@ func (a *Adapter) Read(ctx context.Context, conn connectors.Connection, id strin
 	if err != nil {
 		return connectors.File{}, nil, err
 	}
-	if !validID.MatchString(id) {
-		return connectors.File{}, nil, fmt.Errorf("onedrive: %q is not a drive item id", web.Short(id, 80))
+	id, err = apitool.ID(validID, id, "drive item id")
+	if err != nil {
+		return connectors.File{}, nil, err
 	}
 	var it item
 	if err := a.getJSON(ctx, s, a.driveURL(s, "/items/"+url.PathEscape(id), url.Values{"$select": {itemFields}}), &it); err != nil {

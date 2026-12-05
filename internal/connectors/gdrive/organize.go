@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/workspace"
 )
@@ -21,8 +22,9 @@ func (a *Adapter) Move(ctx context.Context, conn connectors.Connection, id, fold
 	if err != nil {
 		return connectors.File{}, err
 	}
-	if !workspace.ValidID.MatchString(id) {
-		return connectors.File{}, fmt.Errorf("%q is not a Drive id", web.Short(id, 80))
+	id, err = apitool.ID(workspace.ValidID, id, "Drive id")
+	if err != nil {
+		return connectors.File{}, err
 	}
 	q := url.Values{"supportsAllDrives": {"true"}, "fields": {fileFields}}
 	if folder != "" {
@@ -54,8 +56,8 @@ func (a *Adapter) Delete(ctx context.Context, conn connectors.Connection, id str
 	if err != nil {
 		return err
 	}
-	if !workspace.ValidID.MatchString(id) {
-		return fmt.Errorf("%q is not a Drive id", web.Short(id, 80))
+	if id, err = apitool.ID(workspace.ValidID, id, "Drive id"); err != nil {
+		return err
 	}
 	err = a.sendJSON(ctx, s, http.MethodPatch, "/drive/v3/files/"+id, url.Values{"supportsAllDrives": {"true"}}, map[string]bool{"trashed": true}, nil)
 	if web.Status(err) == http.StatusForbidden {

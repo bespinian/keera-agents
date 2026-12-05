@@ -76,11 +76,8 @@ func Mailbox(conn connectors.Connection, target string) (string, error) {
 
 // ID checks an id from the model before it goes into a path.
 func ID(what, s string) (string, error) {
-	s = strings.TrimSpace(s)
-	if !validID.MatchString(s) {
-		return "", fmt.Errorf("%q is not a %s id", web.Short(s, 80), what)
-	}
-	return url.PathEscape(s), nil
+	s, err := apitool.ID(validID, s, what+" id")
+	return url.PathEscape(s), err
 }
 
 // Call makes one Graph request under the mailbox and decodes the answer
@@ -93,7 +90,7 @@ func (c *Client) Call(ctx context.Context, app microsoft.App, box, method, path 
 	for _, p := range prefer {
 		req.Header.Add("Prefer", p)
 	}
-	b, err := c.Auth.Do(req, app, service, 16<<20)
+	b, err := c.Auth.Do(req, app, service, web.MaxJSON)
 	if err != nil {
 		return err
 	}

@@ -103,7 +103,7 @@ func (a *Adapter) call(ctx context.Context, app microsoft.App, method, u string,
 	if !strings.HasPrefix(u, a.arm+"/") {
 		return errors.New("the link does not point to Azure Resource Manager")
 	}
-	return a.auth.Call(ctx, app, service, method, u, in, 16<<20, out)
+	return a.auth.Call(ctx, app, service, method, u, in, web.MaxJSON, out)
 }
 
 func (a *Adapter) Check(ctx context.Context, conn connectors.Connection) error {

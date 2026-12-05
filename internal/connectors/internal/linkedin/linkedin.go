@@ -178,7 +178,6 @@ func (c *Client) do(ctx context.Context, conn connectors.Connection, method, pat
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-Restli-Protocol-Version", "2.0.0")
 	if strings.HasPrefix(path, "/rest/") {
 		req.Header.Set("LinkedIn-Version", Version)

@@ -89,14 +89,14 @@ func authorization(conn connectors.Connection) (string, error) {
 	return `OAuth oauth_consumer_key="` + key + `", oauth_token="` + token + `"`, nil
 }
 
-// call calls Trello's API. path starts with /1/ and may have a query; in,
-// if not nil, is sent as JSON.
 // errCredentials is a key or token Trello does not take.
 var errCredentials = errors.New("the API key or token does not work with Trello; it may have been revoked, so make a new token and copy both again")
 
 // badCredentials are Trello's words for a key or token it does not take.
 var badCredentials = regexp.MustCompile(`(?i)invalid (app )?(key|token)|expired token|token (was )?revoked`)
 
+// call calls Trello's API. path starts with /1/ and may have a query; in,
+// if not nil, is sent as JSON.
 func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, path string, in, out any) error {
 	auth, err := authorization(conn)
 	if err != nil {
@@ -107,8 +107,7 @@ func (a *Adapter) call(ctx context.Context, conn connectors.Connection, method, 
 		return err
 	}
 	req.Header.Set("Authorization", auth)
-	req.Header.Set("Accept", "application/json")
-	return web.DoJSON(a.hc, req, "Trello", 16<<20, func(status int, b []byte) error {
+	return web.DoJSON(a.hc, req, "Trello", web.MaxJSON, func(status int, b []byte) error {
 		// Trello answers most errors in plain text, and some in JSON.
 		var e struct {
 			Message string `json:"message"`
@@ -229,14 +228,14 @@ func (a *Adapter) boardFor(ctx context.Context, conn connectors.Connection, targ
 // listBoard returns the board a list is on, and refuses a list outside the
 // binding's board.
 func (a *Adapter) listBoard(ctx context.Context, conn connectors.Connection, target, list string) (string, error) {
-	list = strings.TrimSpace(list)
-	if !validID.MatchString(list) {
-		return "", fmt.Errorf("%q is not a list id; get_board lists them", web.Short(list, 40))
+	list, err := apitool.ID(validID, list, "list id; get_board lists them")
+	if err != nil {
+		return "", err
 	}
 	var l struct {
 		IDBoard string `json:"idBoard"`
 	}
-	err := a.call(ctx, conn, http.MethodGet, "/1/lists/"+list+"?fields=idBoard", nil, &l)
+	err = a.call(ctx, conn, http.MethodGet, "/1/lists/"+list+"?fields=idBoard", nil, &l)
 	if unseen(err) {
 		return "", fmt.Errorf("the account cannot see a list %s (%w)", list, err)
 	}
@@ -253,9 +252,9 @@ func (a *Adapter) listBoard(ctx context.Context, conn connectors.Connection, tar
 func ids(what string, in []string) ([]string, error) {
 	out := []string{}
 	for _, s := range in {
-		s = strings.TrimSpace(s)
-		if !validID.MatchString(s) {
-			return nil, fmt.Errorf("%q is not a %s id; get_board lists them", web.Short(s, 40), what)
+		s, err := apitool.ID(validID, s, what+" id; get_board lists them")
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, s)
 	}

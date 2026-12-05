@@ -264,10 +264,7 @@ const tmpSize = "1Gi"
 // changes. volumeClaimTemplates cannot change, so a larger Disk only applies
 // to a new agent.
 func (k *Kubernetes) Create(ctx context.Context, spec Spec) (Status, error) {
-	if err := checkSpec(spec); err != nil {
-		return Status{}, err
-	}
-	rc, err := runtimeFor(spec.Class, k.opts.Runtimes, k.Name())
+	rc, err := checkSpec(spec, k.opts.Runtimes, k.Name())
 	if err != nil {
 		return Status{}, err
 	}

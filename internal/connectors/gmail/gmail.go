@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strings"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
 	"github.com/bespinian/keera-agents/internal/connectors/internal/apitool"
@@ -93,13 +92,7 @@ func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target
 }
 
 // id checks an id from the model before it goes into a path.
-func id(what, s string) (string, error) {
-	s = strings.TrimSpace(s)
-	if !validID.MatchString(s) {
-		return "", fmt.Errorf("%q is not a %s id", web.Short(s, 80), what)
-	}
-	return s, nil
-}
+func id(what, s string) (string, error) { return apitool.ID(validID, s, what+" id") }
 
 // run opens the binding's mailbox for a tool.
 func run[T any](f func(ctx context.Context, s workspace.Settings, in T) (any, error)) apitool.Run {

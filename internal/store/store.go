@@ -1,6 +1,6 @@
 // Package store keeps keera-agents' state in Postgres: agents and
-// workspaces, connections, bindings, schedules, squads, tasks, SSH keys and
-// the audit log, people's sign-ins to connectors, the files agents wrote
+// workspaces, connections, bindings, skills, schedules, squads, tasks, SSH
+// keys and the audit log, people's sign-ins to connectors, the files agents wrote
 // and the machine time to bill. People, organisations, projects, models and
 // keys live in Keera Gateway; rows here name them by the gateway's ids.
 package store

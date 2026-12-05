@@ -198,7 +198,7 @@ func (a *Adapter) call(ctx context.Context, s settings, method, path string, in,
 	req.Header.Set("Authorization", "Bearer "+s.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	return web.DoJSON(a.hc, req, "GitHub", 16<<20, func(status int, b []byte) error {
+	return web.DoJSON(a.hc, req, "GitHub", web.MaxJSON, func(status int, b []byte) error {
 		var e struct {
 			Message string `json:"message"`
 			Errors  []struct {

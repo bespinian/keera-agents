@@ -24,13 +24,8 @@ import (
 	"github.com/bespinian/keera-agents/internal/connectors/internal/web"
 )
 
-var (
-	// validSub is the helpdesk's name in acme.freshdesk.com.
-	validSub = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	// validID is the id of a ticket, group, agent or contact. It goes into
-	// URLs.
-	validID = regexp.MustCompile(`^[0-9]{1,20}$`)
-)
+// validSub is the helpdesk's name in acme.freshdesk.com.
+var validSub = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 var _ connectors.API = (*Adapter)(nil)
 
@@ -113,8 +108,7 @@ func (a *Adapter) call(ctx context.Context, s site, method, path string, in, out
 	}
 	// Freshdesk takes the key as the user, with any password.
 	req.SetBasicAuth(s.key, "X")
-	req.Header.Set("Accept", "application/json")
-	return web.DoJSON(a.hc, req, "Freshdesk", 16<<20, func(status int, b []byte) error {
+	return web.DoJSON(a.hc, req, "Freshdesk", web.MaxJSON, func(status int, b []byte) error {
 		var e struct {
 			Code        string `json:"code"`
 			Message     string `json:"message"`
@@ -192,7 +186,7 @@ func (a *Adapter) Target(ctx context.Context, conn connectors.Connection, target
 		return "", err
 	}
 	target = strings.TrimSpace(target)
-	if validID.MatchString(target) {
+	if apitool.Number.MatchString(target) {
 		g, err := a.group(ctx, s, target)
 		return strconv.FormatInt(g.ID, 10), err
 	}
@@ -221,11 +215,7 @@ func run[T any](a *Adapter, f func(ctx context.Context, s site, target string, i
 
 // idOf checks an id an agent gives, which goes into a URL.
 func idOf(what string, v json.Number) (string, error) {
-	s := strings.TrimSpace(v.String())
-	if !validID.MatchString(s) {
-		return "", fmt.Errorf("%q is not a %s id; ids are numbers", web.Short(s, 40), what)
-	}
-	return s, nil
+	return apitool.ID(apitool.Number, v.String(), what+" id; ids are numbers")
 }
 
 // scope narrows a ticket filter to the binding's group. The filter is

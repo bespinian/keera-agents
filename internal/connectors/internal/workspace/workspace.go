@@ -28,8 +28,8 @@ import (
 // list to find files, and making files in a folder, which only Drive can do.
 // drive.file reaches only files the connector created or was shared.
 const (
-	DriveMetadata = "https://www.googleapis.com/auth/drive.metadata.readonly"
-	DriveFile     = "https://www.googleapis.com/auth/drive.file"
+	scopeDriveMetadata = "https://www.googleapis.com/auth/drive.metadata.readonly"
+	scopeDriveFile     = "https://www.googleapis.com/auth/drive.file"
 )
 
 // maxBody bounds an API answer. A large presentation is a few MiB of JSON.
@@ -259,12 +259,53 @@ func parseID(s string) (string, error) {
 // Files is the Drive side of one file kind: Docs, Sheets or Slides.
 type Files struct {
 	*Client
+	// Label is the product, such as "Google Docs", and Scope its API's.
+	Label, Scope string
 	// MimeType is the kind's Drive type. Noun names one file, such as
-	// "document", and Arg is the tool argument that holds its id.
-	MimeType, Noun, Arg string
+	// "document"; tools take its id as <noun>_id.
+	MimeType, Noun string
 	// API is where the kind's own API serves its files, such as
 	// https://docs.googleapis.com/v1/documents.
 	API string
+}
+
+// NewFiles gives f a client for its Scope and Drive's.
+func NewFiles(opts connectors.Options, f Files) Files {
+	f.Client = NewClient(opts, f.Scope, scopeDriveMetadata, scopeDriveFile)
+	return f
+}
+
+// apis names the APIs to enable.
+func (f Files) apis() string { return f.Label + " API and the Google Drive API" }
+
+// NewAccounts lets people sign in to the kind's connectors.
+func (f Files) NewAccounts() Accounts { return NewAccounts(f.Client, f.apis()) }
+
+// IDParam is the schema of the tool argument that names a file.
+func (f Files) IDParam() string {
+	return `"` + f.Noun + `_id":{"type":"string","description":"The ` + f.Noun +
+		`'s id or link. Optional when the connector is bound to one ` + f.Noun + `."}`
+}
+
+// Describe is the kind's descriptor, with what sets it apart: its kind and
+// summary.
+func (f Files) Describe(kind connectors.Kind, summary string) connectors.Descriptor {
+	plural := f.Noun + "s"
+	return connectors.Descriptor{
+		Kind:     kind,
+		Label:    f.Label,
+		Vendor:   "Google",
+		Category: "Documents",
+		Summary:  summary,
+		Fields:   Fields(f.Label + " API"),
+		Setup: Setup(f.apis(),
+			"the "+plural+", or a folder holding them, as Editor for agents that write,",
+			"A service account has no storage of its own, so agents can then change "+plural+" but not create new ones.",
+			f.Scope, scopeDriveMetadata, scopeDriveFile),
+		TargetLabel: strings.ToUpper(f.Noun[:1]) + f.Noun[1:],
+		TargetHelp:  "A " + f.Noun + "'s link or ID, or * for every " + f.Noun + " the connector can see.",
+		AnyTarget:   true,
+	}
 }
 
 // Open reads a tool's settings and the file it works on, as pick chooses.
@@ -364,7 +405,7 @@ func (f Files) Target(ctx context.Context, conn connectors.Connection, target st
 func (f Files) pick(target, id string) (string, error) {
 	if strings.TrimSpace(id) == "" {
 		if target == connectors.AnyTarget {
-			return "", apitool.Need(f.Arg, id)
+			return "", apitool.Need(f.Noun+"_id", id)
 		}
 		return target, nil
 	}

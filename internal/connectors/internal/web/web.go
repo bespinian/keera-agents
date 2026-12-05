@@ -82,8 +82,11 @@ func RepoPath(path string, valid *regexp.Regexp) (string, bool) {
 	return path, valid.MatchString(path) && !strings.Contains(path, "..")
 }
 
-// NewJSONRequest makes a request with in as its JSON body, or with no body
-// when in is nil.
+// MaxJSON is the most a JSON answer from a service's API may be.
+const MaxJSON = 16 << 20
+
+// NewJSONRequest makes a request for a JSON answer, with in as its JSON
+// body, or with no body when in is nil.
 func NewJSONRequest(ctx context.Context, method, u string, in any) (*http.Request, error) {
 	var body io.Reader
 	if in != nil {
@@ -94,10 +97,14 @@ func NewJSONRequest(ctx context.Context, method, u string, in any) (*http.Reques
 		body = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err == nil && in != nil {
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	}
-	return req, err
+	return req, nil
 }
 
 // APIError is a call a service refused. It reads as a sentence for the

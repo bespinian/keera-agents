@@ -302,7 +302,7 @@ func (a *App) Background(ctx context.Context) {
 		}
 		release, ok, err := st.TryLock(ctx, leaderLock)
 		if err != nil {
-			log.Warn("could not take the scheduler lock", "error", err)
+			log.Warn("could not take the lock for periodic work", "error", err)
 			continue
 		}
 		if !ok {
