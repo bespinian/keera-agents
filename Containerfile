@@ -31,7 +31,7 @@ RUN CGO_ENABLED=0 go build -mod=vendor -trimpath \
 RUN sh scripts/third-party-notices.sh ./cmd/keera-agents > /out/THIRD_PARTY_NOTICES \
  && sh scripts/third-party-notices.sh ./cmd/keera-agents-runtime > /out/THIRD_PARTY_NOTICES.runtime
 
-FROM docker.io/library/alpine:3.24 AS agent
+FROM docker.io/library/alpine:3.25 AS agent
 
 LABEL org.opencontainers.image.title="Keera Agent" \
       org.opencontainers.image.vendor="bespinian GmbH" \
