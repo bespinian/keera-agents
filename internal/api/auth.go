@@ -47,6 +47,10 @@ const (
 type session struct {
 	Token   string `json:"t"`
 	Expires int64  `json:"x"`
+	// Org is the organisation the person last switched to. Each replica
+	// caches who a sign-in is, so one whose cache still says the old one
+	// asks the gateway again.
+	Org string `json:"o,omitempty"`
 }
 
 // pending is the login cookie, held while the person is at the gateway. A
@@ -156,14 +160,19 @@ func (s *Server) startSession(ctx context.Context, w http.ResponseWriter, code, 
 	if err != nil {
 		return err
 	}
-	if _, err := s.whoIs(ctx, tok.Token); err != nil {
+	me, err := s.whoIs(ctx, tok.Token)
+	if err != nil {
 		return err
 	}
-	ttl := time.Until(tok.ExpiresAt)
-	if ttl <= 0 {
+	if time.Until(tok.ExpiresAt) <= 0 {
 		return errors.New("the gateway issued a sign-in that has already expired; try again")
 	}
-	return s.setSealed(w, sessionCookie, "/", session{Token: tok.Token, Expires: tok.ExpiresAt.Unix()}, ttl)
+	return s.setSession(w, session{Token: tok.Token, Expires: tok.ExpiresAt.Unix(), Org: me.OrgID})
+}
+
+// setSession keeps sess in the session cookie until the sign-in expires.
+func (s *Server) setSession(w http.ResponseWriter, sess session) error {
+	return s.setSealed(w, sessionCookie, "/", sess, time.Until(time.Unix(sess.Expires, 0)))
 }
 
 // operatorLogin signs in with the gateway's operator key, as the gateway's

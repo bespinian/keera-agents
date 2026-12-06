@@ -1,10 +1,13 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/bespinian/keera-agents/internal/gateway"
 	"github.com/bespinian/keera-agents/internal/store"
@@ -164,5 +167,59 @@ func TestViewOrg(t *testing.T) {
 	}
 	if p := op; s.viewOrg(httptest.NewRequest("GET", "/?org_id=org_b", nil), &p) != nil || p.OrgName != "Bank B" {
 		t.Errorf("an operator in org_b sees the name %q", p.OrgName)
+	}
+}
+
+// Each replica caches who a sign-in is. After a switch on one, another must
+// not go on serving the organisation the person left.
+func TestASwitchReachesEveryReplica(t *testing.T) {
+	org := "org_a"
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/control/v1/me":
+			_, _ = fmt.Fprintf(w, `{"user_id":"usr_1","role":"admin","org_id":%q}`, org)
+		case "/control/v1/me/org":
+			org = "org_b"
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gw.Close()
+	one, two := testServer(t), testServer(t)
+	one.gw, two.gw = gateway.New(gw.URL, ""), gateway.New(gw.URL, "")
+
+	rec := httptest.NewRecorder()
+	if err := one.setSession(rec, session{Token: "tok", Expires: time.Now().Add(time.Hour).Unix(), Org: "org_a"}); err != nil {
+		t.Fatal(err)
+	}
+	cookie := rec.Result().Cookies()[0]
+	inOrg := func(s *Server) string {
+		var got string
+		h := s.signedIn(func(w http.ResponseWriter, r *http.Request, p Principal) error {
+			got = p.OrgID
+			return nil
+		})
+		r := httptest.NewRequest("GET", "/api/v1/agents", nil)
+		r.AddCookie(cookie)
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		return got
+	}
+	if got := inOrg(two); got != "org_a" {
+		t.Fatalf("before the switch, in %q", got)
+	}
+
+	r := httptest.NewRequest("POST", "/api/v1/me/org", strings.NewReader(`{"org_id":"org_b"}`))
+	r.Header.Set("X-CSRF-Token", csrfFor("tok"))
+	r.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	one.signedIn(one.switchOrg).ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK || len(rec.Result().Cookies()) == 0 {
+		t.Fatalf("switch: %d, %s", rec.Code, rec.Body)
+	}
+	cookie = rec.Result().Cookies()[0]
+
+	if got := inOrg(two); got != "org_b" {
+		t.Errorf("the other replica still serves %q after the switch", got)
 	}
 }

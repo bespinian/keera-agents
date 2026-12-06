@@ -251,15 +251,26 @@ type handler func(w http.ResponseWriter, r *http.Request, p Principal) error
 func (s *Server) signedIn(next handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, bearer := bearerToken(r)
+		var sess session
 		if !bearer {
-			sess, ok := s.readSession(r)
-			if !ok {
+			var ok bool
+			if sess, ok = s.readSession(r); !ok {
 				writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in to continue")
 				return
 			}
 			token = sess.Token
 		}
 		me, err := s.whoIs(r.Context(), token)
+		if err == nil && sess.Org != "" && me.OrgID != sess.Org {
+			// The person switched, and this replica's cache, or a request
+			// that crossed the switch, still has the organisation they left.
+			s.who.forget(token)
+			if me, err = s.whoIs(r.Context(), token); err == nil && me.OrgID != sess.Org {
+				// The gateway moved them, so stop asking it on every request.
+				sess.Org = me.OrgID
+				_ = s.setSession(w, sess)
+			}
+		}
 		if err != nil {
 			if gateway.IsUnauthorized(err) {
 				if !bearer {
@@ -381,6 +392,13 @@ func (s *Server) switchOrg(w http.ResponseWriter, r *http.Request, p Principal) 
 		return gatewayErr(err)
 	}
 	s.forget(p.Token)
+	// The other replicas forget it when they see the cookie.
+	if sess, ok := s.readSession(r); ok && sess.Token == p.Token {
+		sess.Org = in.OrgID
+		if err := s.setSession(w, sess); err != nil {
+			return err
+		}
+	}
 	return writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
