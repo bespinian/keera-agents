@@ -86,7 +86,7 @@ fmt:
 lint:
 	@command -v $(GOLANGCI_LINT) >/dev/null 2>&1 || { \
 		echo "golangci-lint is not on PATH. Install it with:"; \
-		echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"; \
+		echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0"; \
 		exit 1; }
 	@$(GOLANGCI_LINT) run ./...
 

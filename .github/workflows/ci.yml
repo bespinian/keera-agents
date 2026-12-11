@@ -44,7 +44,7 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.15
+          version: v2.16
 
       # The other systems compile the files for systems other than Linux,
       # which nothing else here builds.
