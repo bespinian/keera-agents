@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -108,7 +109,7 @@ func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request, p Principa
 }
 
 // workspaceInput is what people set on a workspace: an agent's machine
-// fields and the experience.
+// fields, its MCP servers and the experience.
 type workspaceInput struct {
 	Name        *string        `json:"name"`
 	Icon        *string        `json:"icon"`
@@ -119,6 +120,9 @@ type workspaceInput struct {
 	Budget      *int64         `json:"budget_micros"`
 	Class       *runtime.Class `json:"class"`
 	Image       *string        `json:"image"`
+	// MCPServers are as an agent's: null is every one the project allows,
+	// which a new workspace starts with.
+	MCPServers json.RawMessage `json:"mcp_servers"`
 	// OwnerID is only read on create. A workspace is never taken over: that
 	// would hand its files and keys to someone else.
 	OwnerID *string `json:"owner_id"`
@@ -139,6 +143,7 @@ func (s *Server) applyWorkspace(ctx context.Context, p Principal, a *store.Agent
 	return s.apply(ctx, p, a, agentInput{
 		Name: in.Name, Icon: in.Icon, Description: in.Description, Model: in.Model,
 		ProjectID: in.ProjectID, BudgetMicros: in.Budget, Class: in.Class, Image: in.Image,
+		MCPServers: in.MCPServers,
 	})
 }
 

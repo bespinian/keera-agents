@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -117,6 +119,40 @@ func TestShellArg(t *testing.T) {
 	} {
 		if got := shellArg(in); got != want {
 			t.Errorf("shellArg(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// A workspace chooses its MCP servers as an agent does, checked with the
+// gateway; left out keeps them.
+func TestWorkspaceMCPServers(t *testing.T) {
+	s := catalogServer(t)
+	for _, c := range []struct {
+		name, body string
+		want       []string
+		fails      string
+	}{
+		{"left out", `{}`, nil, ""},
+		{"some", `{"mcp_servers":["jira"]}`, []string{"jira"}, ""},
+		{"none", `{"mcp_servers":[]}`, []string{}, ""},
+		{"one it does not have", `{"mcp_servers":["nope"]}`, nil, `MCP server "nope"`},
+	} {
+		var in workspaceInput
+		if err := json.Unmarshal([]byte(c.body), &in); err != nil {
+			t.Fatal(err)
+		}
+		a := store.Agent{
+			Kind: store.KindWorkspace, Name: "dev", OwnerID: "usr_ada", Access: store.AccessOwner,
+			Experience: store.ExperienceTerminal, ProjectID: "prj_big", Model: "keera-speed",
+		}
+		err := s.applyWorkspace(t.Context(), admin, &a, in)
+		switch {
+		case c.fails == "" && err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case c.fails != "" && (err == nil || !strings.Contains(err.Error(), c.fails)):
+			t.Errorf("%s: %v, want %q", c.name, err, c.fails)
+		case c.fails == "" && ((a.MCPServers == nil) != (c.want == nil) || !slices.Equal(a.MCPServers, c.want)):
+			t.Errorf("%s: servers %#v, want %#v", c.name, a.MCPServers, c.want)
 		}
 	}
 }
