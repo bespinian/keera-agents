@@ -54,11 +54,9 @@ type usageLine struct {
 
 // usage is the organisation's tasks and machine cost over a window, grouped
 // by project, agent, user or day. An agent's or workspace's use counts under
-// its project and owner as they are now. Administrators only, as Billing.
+// its project and owner as they are now. Every member reads it, as Usage on
+// Keera Gateway.
 func (s *Server) usage(w http.ResponseWriter, r *http.Request, p Principal) error {
-	if !p.CanAdmin() {
-		return forbid("only an administrator can read the organisation's usage")
-	}
 	groupBy := cmp.Or(r.URL.Query().Get("group_by"), "project")
 	if !slices.Contains(usageGroups, groupBy) {
 		return badRequest("group_by is project, agent, user or day")

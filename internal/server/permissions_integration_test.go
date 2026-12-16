@@ -285,7 +285,7 @@ func permissionTable(f fixture) []check {
 		// Each reads their own organisation's. This deployment bills no
 		// machine time, so an administrator finds nothing.
 		{route: "GET /api/v1/billing", other: notFound, member: forbidden},
-		{route: "GET /api/v1/usage", other: ok, member: forbidden},
+		{route: "GET /api/v1/usage", other: ok, member: ok},
 		// Only an operator sees every organisation.
 		{route: "GET /api/v1/orgs", other: forbidden, member: forbidden},
 

@@ -11,14 +11,13 @@ import (
 	"github.com/bespinian/keera-agents/internal/store"
 )
 
-func TestUsageIsForAdministrators(t *testing.T) {
+func TestUsageChecksItsQuery(t *testing.T) {
 	s := testServer(t)
 	for _, tc := range []struct {
 		name, query string
 		p           Principal
 		status      int
 	}{
-		{"a member", "", member, http.StatusForbidden},
 		{"an unknown grouping", "?group_by=model", admin, http.StatusBadRequest},
 		{"too long a window", "?since=2200h", admin, http.StatusBadRequest},
 	} {
