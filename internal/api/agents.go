@@ -34,6 +34,8 @@ type agentView struct {
 	CanEdit       bool   `json:"can_edit"`
 	// CanGive is whether the caller may give it work.
 	CanGive bool `json:"can_give"`
+	// Models are its other models, of any kind.
+	Models []string `json:"models"`
 	// BindingCount counts what the agent is bound to: chats, folders,
 	// repositories and services.
 	BindingCount int `json:"binding_count"`
@@ -59,7 +61,7 @@ func canGive(p Principal, a store.Agent) bool {
 func viewAgent(p Principal, a store.Agent, l store.AgentLoad, bindings int) agentView {
 	return agentView{
 		Agent: a, Queued: l.Queued, RunningTaskID: l.RunningTaskID,
-		CanEdit: canEdit(p, a), CanGive: canGive(p, a), BindingCount: bindings,
+		CanEdit: canEdit(p, a), CanGive: canGive(p, a), BindingCount: bindings, Models: a.Models(),
 		GatewayKeyID: gatewayKeyID(p, a),
 	}
 }
@@ -221,10 +223,9 @@ type agentInput struct {
 	Description  *string `json:"description"`
 	Instructions *string `json:"instructions"`
 	Model        *string `json:"model"`
-	// TranscriptionModel and AskModels are other models it may use as
-	// tools. Empty offers none.
-	TranscriptionModel *string   `json:"transcription_model"`
-	AskModels          *[]string `json:"ask_models"`
+	// Models are other models it may use as tools, of any kind: chat models
+	// to ask and transcription models. Empty offers none.
+	Models *[]string `json:"models"`
 	// MCPServers stays raw, so a PATCH tells null, every server the project
 	// allows, from leaving the field out.
 	MCPServers    json.RawMessage `json:"mcp_servers"`
@@ -248,10 +249,11 @@ var (
 )
 
 // checkCatalog asks the gateway whether the project allows the models and
-// MCP servers that in sets. A new project checks them all.
+// MCP servers that in sets. A new project checks them all. It sorts the
+// agent's other models by kind into a.
 func (s *Server) checkCatalog(ctx context.Context, a *store.Agent, in agentInput) error {
 	all := in.ProjectID != nil
-	if !all && in.Model == nil && in.TranscriptionModel == nil && in.AskModels == nil && in.MCPServers == nil {
+	if !all && in.Model == nil && in.Models == nil && in.MCPServers == nil {
 		return nil
 	}
 	cat, err := s.gw.Catalog(ctx, a.OrgID, a.ProjectID)
@@ -260,7 +262,8 @@ func (s *Server) checkCatalog(ctx context.Context, a *store.Agent, in agentInput
 	}
 	a.ProjectID = cat.ProjectID
 	allowed := func(refs []gateway.CatalogRef, alias string) bool {
-		return slices.ContainsFunc(refs, func(m gateway.CatalogRef) bool { return m.Alias == alias })
+		_, ok := gateway.Find(refs, alias)
+		return ok
 	}
 	mcpAllowed := func(alias string) bool {
 		return slices.ContainsFunc(cat.MCPServers, func(r gateway.MCPRef) bool { return r.Alias == alias })
@@ -268,17 +271,25 @@ func (s *Server) checkCatalog(ctx context.Context, a *store.Agent, in agentInput
 	if (all || in.Model != nil) && !allowed(cat.Models, a.Model) {
 		return fmt.Errorf("the project does not allow the model %q; choose one from the list", a.Model)
 	}
-	if (all || in.TranscriptionModel != nil) && a.TranscriptionModel != "" &&
-		!allowed(cat.TranscriptionModels, a.TranscriptionModel) {
-		return fmt.Errorf("the project does not allow the transcription model %q; choose one from the list",
-			a.TranscriptionModel)
-	}
-	if all || in.AskModels != nil {
-		for _, m := range a.AskModels {
-			if !allowed(cat.Models, m) {
-				return fmt.Errorf("the project does not allow the model %q to ask; choose one from the list", m)
+	// Its other models are sorted by kind here, as each kind is a tool of
+	// its own: chat models it asks, transcription models that hear audio.
+	if all || in.Models != nil {
+		models := a.Models()
+		if in.Models != nil {
+			models = cleanList(*in.Models)
+		}
+		var ask, speech []string
+		for _, m := range models {
+			switch {
+			case allowed(cat.Models, m):
+				ask = append(ask, m)
+			case allowed(cat.TranscriptionModels, m):
+				speech = append(speech, m)
+			default:
+				return fmt.Errorf("the project does not allow the model %q; choose one from the list", m)
 			}
 		}
+		a.AskModels, a.TranscriptionModels = ask, speech
 	}
 	if all || in.MCPServers != nil {
 		for _, m := range a.MCPServers {
@@ -353,12 +364,6 @@ func (s *Server) apply(ctx context.Context, p Principal, a *store.Agent, in agen
 	}
 	if in.Model != nil {
 		a.Model = strings.TrimSpace(*in.Model)
-	}
-	if in.TranscriptionModel != nil {
-		a.TranscriptionModel = strings.TrimSpace(*in.TranscriptionModel)
-	}
-	if in.AskModels != nil {
-		a.AskModels = cleanList(*in.AskModels)
 	}
 	if in.MCPServers != nil {
 		servers, err := mcpServersOf(in.MCPServers)

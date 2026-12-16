@@ -389,11 +389,16 @@ func (m CatalogRef) ReadsImages() bool {
 
 // Model finds a model or router by its alias.
 func (c Catalog) Model(alias string) (CatalogRef, bool) {
-	i := slices.IndexFunc(c.Models, func(m CatalogRef) bool { return m.Alias == alias })
+	return Find(c.Models, alias)
+}
+
+// Find finds a model in refs by its alias.
+func Find(refs []CatalogRef, alias string) (CatalogRef, bool) {
+	i := slices.IndexFunc(refs, func(m CatalogRef) bool { return m.Alias == alias })
 	if i < 0 {
 		return CatalogRef{}, false
 	}
-	return c.Models[i], true
+	return refs[i], true
 }
 
 type MCPRef struct {

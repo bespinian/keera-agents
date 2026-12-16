@@ -231,8 +231,8 @@ func catalogServer(t *testing.T) *Server {
 }
 
 // The models an agent uses as tools are checked with the gateway like its
-// own: a transcription model among the transcription models, models to ask
-// among the chat models. A new project checks them all.
+// own, and sorted by kind: chat models to ask, transcription models to hear
+// audio. A new project checks them all.
 func TestModelsAsToolsAreWhatTheProjectAllows(t *testing.T) {
 	s := catalogServer(t)
 	str := func(s string) *string { return &s }
@@ -242,12 +242,10 @@ func TestModelsAsToolsAreWhatTheProjectAllows(t *testing.T) {
 		in   agentInput
 		want string
 	}{
-		{"a transcription model", agentInput{TranscriptionModel: str("whisper")}, ""},
-		{"none", agentInput{TranscriptionModel: str("")}, ""},
-		{"a chat model to transcribe", agentInput{TranscriptionModel: str("keera-think")}, "transcription model"},
-		{"models to ask", agentInput{AskModels: list("keera-think", " keera-speed", "keera-think")}, ""},
-		{"a transcription model to ask", agentInput{AskModels: list("whisper")}, `"whisper" to ask`},
-		{"a project without a model to ask", agentInput{ProjectID: str("prj_small")}, `"keera-think" to ask`},
+		{"models of both kinds", agentInput{Models: list("keera-think", " whisper", "keera-speed", "keera-think")}, ""},
+		{"none", agentInput{Models: list()}, ""},
+		{"a model the project lacks", agentInput{Models: list("keera-vision")}, `"keera-vision"`},
+		{"a project without one of its models", agentInput{ProjectID: str("prj_small")}, `"keera-think"`},
 	} {
 		a := store.Agent{
 			Name: "Scout", Access: store.AccessOwner, ProjectID: "prj_big", Model: "keera-speed",
@@ -260,8 +258,9 @@ func TestModelsAsToolsAreWhatTheProjectAllows(t *testing.T) {
 		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
-		if c.name == "models to ask" && strings.Join(a.AskModels, ",") != "keera-speed,keera-think" {
-			t.Errorf("ask models = %q", a.AskModels)
+		if c.name == "models of both kinds" && (strings.Join(a.AskModels, ",") != "keera-speed,keera-think" ||
+			strings.Join(a.TranscriptionModels, ",") != "whisper") {
+			t.Errorf("ask models = %q, transcription models = %q", a.AskModels, a.TranscriptionModels)
 		}
 	}
 }

@@ -24,16 +24,25 @@ import (
 // connected folders, from which it transcribes.
 func modelTools(a store.Agent, folders string) []protocol.ToolSpec {
 	var tools []protocol.ToolSpec
-	if a.TranscriptionModel != "" && folders != "" {
+	if len(a.TranscriptionModels) > 0 && folders != "" {
+		// With one model there is nothing to choose, so the model is asked
+		// for only when there are several.
+		model, required, which := "", "", ""
+		if len(a.TranscriptionModels) > 1 {
+			models, _ := json.Marshal(a.TranscriptionModels)
+			model = `"model":{"type":"string","enum":` + string(models) + `},`
+			required = `,"model"`
+			which = " Models: " + strings.Join(a.TranscriptionModels, ", ") + "."
+		}
 		tools = append(tools, protocol.ToolSpec{
 			Name: "model_transcribe",
 			Description: fmt.Sprintf("Turn a recording in a folder you have access to into text: "+
 				"audio or video, such as mp3, m4a, wav or mp4, up to %d MiB. Find it with files_list, "+
-				"or take the one named in your task.", connectors.MaxReadBytes>>20) + folders,
-			Parameters: schema(`{"type":"object","properties":{
+				"or take the one named in your task.", connectors.MaxReadBytes>>20) + which + folders,
+			Parameters: schema(`{"type":"object","properties":{` + model + `
 				"folder":{"type":"string","description":"A folder id from the list."},
 				"file_id":{"type":"string"}},
-				"required":["folder","file_id"]}`),
+				"required":["folder","file_id"` + required + `]}`),
 		})
 	}
 	if len(a.AskModels) > 0 {
@@ -53,8 +62,9 @@ func modelTools(a store.Agent, folders string) []protocol.ToolSpec {
 }
 
 func (d *Dispatcher) toolTranscribe(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {
-	if a.TranscriptionModel == "" {
-		return nil, errors.New("you have no transcription model")
+	model, err := transcriptionModel(a, in.Model)
+	if err != nil {
+		return nil, err
 	}
 	f, audio, err := d.readFile(ctx, a, t, in, connectors.MaxReadBytes)
 	if err != nil {
@@ -67,7 +77,7 @@ func (d *Dispatcher) toolTranscribe(ctx context.Context, a store.Agent, t store.
 	if err != nil {
 		return nil, err
 	}
-	text, err := d.gw.Transcribe(ctx, key, t.ID, a.TranscriptionModel, f.Name, f.MimeType, audio)
+	text, err := d.gw.Transcribe(ctx, key, t.ID, model, f.Name, f.MimeType, audio)
 	if err != nil {
 		return nil, fmt.Errorf("transcribing %s: %w", f.Name, err)
 	}
@@ -75,6 +85,21 @@ func (d *Dispatcher) toolTranscribe(ctx context.Context, a store.Agent, t store.
 		return fmt.Sprintf("%s has no speech the model could hear.", f.Name), nil
 	}
 	return fmt.Sprintf("Transcript of %s:\n\n%s", f.Name, text), nil
+}
+
+// transcriptionModel is the model to transcribe with: the one named, or the
+// agent's only one.
+func transcriptionModel(a store.Agent, named string) (string, error) {
+	switch {
+	case len(a.TranscriptionModels) == 0:
+		return "", errors.New("you have no transcription model")
+	case named == "" && len(a.TranscriptionModels) == 1:
+		return a.TranscriptionModels[0], nil
+	case !slices.Contains(a.TranscriptionModels, named):
+		return "", fmt.Errorf("you may not transcribe with %q; use one of %s",
+			named, strings.Join(a.TranscriptionModels, ", "))
+	}
+	return named, nil
 }
 
 func (d *Dispatcher) toolAsk(ctx context.Context, a store.Agent, t store.Task, in toolArgs) (any, error) {

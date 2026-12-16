@@ -1096,7 +1096,7 @@ func (d *Dispatcher) toolFilesRead(ctx context.Context, a store.Agent, t store.T
 	// their bytes would only fill the model's context anyway.
 	if isAudio(f) {
 		how := "you cannot read it as text"
-		if a.TranscriptionModel != "" {
+		if len(a.TranscriptionModels) > 0 {
 			how = "read it with model_transcribe"
 		}
 		return fmt.Sprintf("%s (%s) is audio; %s.", f.Name, f.MimeType, how), nil

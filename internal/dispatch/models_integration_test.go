@@ -76,7 +76,10 @@ func (e *testEnv) withModels(t *testing.T, a store.Agent, transcription string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.TranscriptionModel, a.AskModels = transcription, ask
+	a.TranscriptionModels, a.AskModels = nil, ask
+	if transcription != "" {
+		a.TranscriptionModels = []string{transcription}
+	}
 	if a, err = e.st.UpdateAgent(e.ctx, a); err != nil {
 		t.Fatal(err)
 	}

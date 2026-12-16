@@ -61,10 +61,10 @@ type Agent struct {
 	Description  string `json:"description"`
 	Instructions string `json:"instructions"`
 	Model        string `json:"model"`
-	// TranscriptionModel and AskModels are other models of the gateway it
-	// may use as tools. Empty offers none.
-	TranscriptionModel string   `json:"transcription_model"`
-	AskModels          []string `json:"ask_models"`
+	// AskModels and TranscriptionModels are other models of the gateway it
+	// may use as tools, sorted by kind. People see them as one list, Models.
+	AskModels           []string `json:"-"`
+	TranscriptionModels []string `json:"-"`
 	// MCPServers are the gateway's MCP servers it may call, by alias. nil is
 	// every one its project allows; empty is none. Its key carries them.
 	MCPServers    []string      `json:"mcp_servers"`
@@ -103,6 +103,11 @@ type KeyFor struct {
 	MCPServers   []string
 }
 
+// Models are its other models, as people see them: one list.
+func (a Agent) Models() []string {
+	return emptyIfNil(slices.Concat(a.AskModels, a.TranscriptionModels))
+}
+
 // KeyFor is what a's key should carry now.
 func (a Agent) KeyFor() KeyFor {
 	return KeyFor{OwnerID: a.OwnerID, ProjectID: a.ProjectID, BudgetMicros: a.BudgetMicros, MCPServers: a.MCPServers}
@@ -124,7 +129,7 @@ const agentColumns = `id, kind, experience, org_id, project_id, owner_id, owner_
 	instructions, model, builtins, max_steps, access, allowed_emails, budget_micros, image,
 	class, state, state_detail, enabled, gateway_key_id, gateway_key, runtime_token_hash,
 	last_active_at, created_at, updated_at, key_owner_id, key_project_id, key_budget_micros, has_disk,
-	transcription_model, ask_models, owner_name, mcp_servers, key_mcp_servers, unmetered_runs`
+	transcription_models, ask_models, owner_name, mcp_servers, key_mcp_servers, unmetered_runs`
 
 func scanAgent(row pgx.Row) (Agent, error) {
 	var a Agent
@@ -134,7 +139,7 @@ func scanAgent(row pgx.Row) (Agent, error) {
 		&a.AllowedEmails, &a.BudgetMicros, &a.Image, &class, &a.State, &a.StateDetail,
 		&a.Enabled, &a.GatewayKeyID, &a.GatewayKey, &a.RuntimeTokenHash, &a.LastActiveAt,
 		&a.CreatedAt, &a.UpdatedAt, &a.Key.OwnerID, &a.Key.ProjectID, &a.Key.BudgetMicros, &a.HasDisk,
-		&a.TranscriptionModel, &a.AskModels, &a.OwnerName, &a.MCPServers, &a.Key.MCPServers,
+		&a.TranscriptionModels, &a.AskModels, &a.OwnerName, &a.MCPServers, &a.Key.MCPServers,
 		&a.UnmeteredRuns)
 	if err != nil {
 		return a, notFound(err)
@@ -143,6 +148,7 @@ func scanAgent(row pgx.Row) (Agent, error) {
 	a.Builtins = emptyIfNil(a.Builtins)
 	a.AllowedEmails = emptyIfNil(a.AllowedEmails)
 	a.AskModels = emptyIfNil(a.AskModels)
+	a.TranscriptionModels = emptyIfNil(a.TranscriptionModels)
 	return a, nil
 }
 
@@ -155,13 +161,13 @@ func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 	row := s.pool.QueryRow(ctx, `INSERT INTO agents (id, org_id, project_id, owner_id,
 		owner_email, name, description, instructions, model, builtins, max_steps, access,
 		allowed_emails, budget_micros, image, class, state, enabled, icon, kind, experience,
-		transcription_model, ask_models, owner_name, mcp_servers)
+		transcription_models, ask_models, owner_name, mcp_servers)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
 		RETURNING `+agentColumns,
 		a.ID, a.OrgID, a.ProjectID, a.OwnerID, a.OwnerEmail, a.Name, a.Description,
 		a.Instructions, a.Model, emptyIfNil(a.Builtins), a.MaxSteps, a.Access,
 		emptyIfNil(a.AllowedEmails), a.BudgetMicros, a.Image, class, AgentStopped, a.Enabled, a.Icon,
-		a.Kind, a.Experience, a.TranscriptionModel, emptyIfNil(a.AskModels), a.OwnerName, a.MCPServers)
+		a.Kind, a.Experience, emptyIfNil(a.TranscriptionModels), emptyIfNil(a.AskModels), a.OwnerName, a.MCPServers)
 	out, err := scanAgent(row)
 	return out, conflict(err)
 }
@@ -173,12 +179,12 @@ func (s *Store) UpdateAgent(ctx context.Context, a Agent) (Agent, error) {
 	row := s.pool.QueryRow(ctx, `UPDATE agents SET name = $2, description = $3,
 		instructions = $4, model = $5, builtins = $6, max_steps = $7, access = $8,
 		allowed_emails = $9, budget_micros = $10, image = $11, class = $12,
-		project_id = $13, icon = $14, experience = $15, transcription_model = $16,
+		project_id = $13, icon = $14, experience = $15, transcription_models = $16,
 		ask_models = $17, mcp_servers = $18, updated_at = now()
 		WHERE id = $1 AND deleted_at IS NULL RETURNING `+agentColumns,
 		a.ID, a.Name, a.Description, a.Instructions, a.Model, emptyIfNil(a.Builtins),
 		a.MaxSteps, a.Access, emptyIfNil(a.AllowedEmails), a.BudgetMicros, a.Image, class,
-		a.ProjectID, a.Icon, a.Experience, a.TranscriptionModel, emptyIfNil(a.AskModels), a.MCPServers)
+		a.ProjectID, a.Icon, a.Experience, emptyIfNil(a.TranscriptionModels), emptyIfNil(a.AskModels), a.MCPServers)
 	out, err := scanAgent(row)
 	return out, conflict(err)
 }
