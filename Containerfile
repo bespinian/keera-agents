@@ -16,7 +16,7 @@
 # drivers mount the root filesystem read-only, so only /workspace and /tmp are
 # writable at run time.
 
-FROM docker.io/library/golang:1.27.4-alpine AS build
+FROM docker.io/library/golang:1.27.5-alpine AS build
 
 ARG VERSION=""
 
