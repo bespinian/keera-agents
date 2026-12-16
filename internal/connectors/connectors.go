@@ -103,6 +103,9 @@ type Field struct {
 	Required bool   `json:"required,omitempty"`
 	// Multiline is for keys and JSON files pasted whole.
 	Multiline bool `json:"multiline,omitempty"`
+	// Unfolded is an optional setting shown with the required ones, not
+	// under Advanced options, as most connections need it.
+	Unfolded bool `json:"unfolded,omitempty"`
 	// Endpoint is a setting that says where the secrets are sent, or how
 	// TLS protects them on the way. Changing it needs the secrets entered
 	// again, so whoever edits a connector cannot send its saved token to a

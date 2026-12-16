@@ -41,7 +41,8 @@ func Fields(product string) []connectors.Field {
 			Help: "Your Atlassian site, such as https://acme.atlassian.net, or the address of your " + product + " Data Center.",
 		},
 		{
-			Name: "email", Label: "Email",
+			// Cloud, which most use, needs it; Data Center does not.
+			Name: "email", Label: "Email", Unfolded: true,
 			Help: "Only for Atlassian Cloud: the email of the account the API token belongs to. Empty for a Data Center personal access token.",
 		},
 		{
@@ -91,7 +92,7 @@ func open(conn connectors.Connection) (Site, error) {
 	}
 	if s.email == "" && onCloud(base) {
 		// Without it, the site would be taken for Data Center.
-		return s, errors.New("on Atlassian Cloud, enter the email of the account the API token belongs to, under Advanced options")
+		return s, errors.New("on Atlassian Cloud, enter the email of the account the API token belongs to")
 	}
 	return s, nil
 }

@@ -668,8 +668,10 @@ function openEditor(ctx, kinds, conn, kind = null) {
       return field(f.label, input, f.help || null);
     };
     // Optional settings are folded, so what every connector needs comes
-    // first. The fold opens when one is set, so an edit shows what is saved.
-    const optional = fields.filter((f) => !f.required);
+    // first, unless most need them too. The fold opens when one is set, so
+    // an edit shows what is saved.
+    const shown = (f) => f.required || f.unfolded;
+    const optional = fields.filter((f) => !shown(f));
     const advanced = optional.length ? fold("Advanced options", optional.map(fieldOf)) : null;
     if (advanced) advanced.open = optional.some((f) => (f.secret ? set.includes(f.name) : !!config[f.name]));
     replace(
@@ -678,7 +680,7 @@ function openEditor(ctx, kinds, conn, kind = null) {
         ? field("Acts as", h("div", {}, "Each person's own account"), "Each person connects theirs on the connector.")
         : null,
       field("Name", name, "Shown when adding it to an agent."),
-      fields.filter((f) => f.required).map(fieldOf),
+      fields.filter(shown).map(fieldOf),
       advanced,
       conn && conn.webhook_url
         ? field("Webhook URL", secretField(conn.webhook_url, "Webhook URL", { hidden: true }))
