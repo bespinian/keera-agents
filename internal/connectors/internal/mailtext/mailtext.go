@@ -1,6 +1,7 @@
 // Package mailtext holds what the mail adapters share: reading a body sent
 // in an older charset or as HTML, keeping a body short enough for the
-// model, and checking the addresses an agent writes to.
+// model, checking the addresses an agent writes to, and telling mail no
+// person wrote.
 package mailtext
 
 import (
@@ -59,4 +60,31 @@ func HTML(s string) string {
 	s = items.ReplaceAllString(s, "- ")
 	s = html.UnescapeString(tags.ReplaceAllString(s, ""))
 	return spaces.ReplaceAllString(s, " ")
+}
+
+// AutomaticHeaders are the headers Automatic reads.
+var AutomaticHeaders = []string{"Auto-Submitted", "Precedence", "X-Autoreply", "X-Autorespond", "List-Unsubscribe"}
+
+// Automatic reports whether a message is one no person wrote: an
+// out-of-office reply, a bounce, a newsletter or a mailing list's. Answering
+// such mail can start a loop of replies. header returns a header's value,
+// or empty; from is the sender's address.
+func Automatic(from string, header func(name string) string) bool {
+	// RFC 3834: anything but "no" is sent by a machine.
+	if v := strings.ToLower(strings.TrimSpace(header("Auto-Submitted"))); v != "" && v != "no" {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(header("Precedence"))) {
+	case "bulk", "list", "junk", "auto_reply":
+		return true
+	}
+	if header("X-Autoreply") != "" || header("X-Autorespond") != "" || header("List-Unsubscribe") != "" {
+		return true
+	}
+	from = strings.ToLower(from)
+	if a, err := mail.ParseAddress(from); err == nil {
+		from = a.Address
+	}
+	local, _, _ := strings.Cut(from, "@")
+	return local == "mailer-daemon" || local == "postmaster"
 }

@@ -296,6 +296,7 @@ export const SOURCES = {
   // The API still calls a squad's board this source "board".
   board: { label: "Squad", icon: icons.squads },
   file: { label: "File", icon: icons.file },
+  mail: { label: "Email", icon: icons.send },
   // By a person: in the panel, the CLI or the API.
   manual: { label: "By hand", icon: icons.person },
 };
@@ -366,6 +367,7 @@ export const MODES = {
   repo: ["Repository", "May clone it, push keera/ branches and open pull requests."],
   read: ["Read", "May look things up, never change them."],
   write: ["Read and write", "May look things up and make changes."],
+  inbox: ["New mail", "Each new email in the inbox becomes a task. May read, answer and file mail."],
 };
 
 /** gives says in a few words what a connector kind gives agents. */

@@ -35,9 +35,10 @@ type Origin struct {
 	ReplyBindingID string `json:"reply_binding_id,omitempty"`
 	// A card.
 	CardID string `json:"card_id,omitempty"`
-	// A file in a watched folder.
+	// A file in a watched folder, or an email in a watched mailbox.
 	BindingID string `json:"binding_id,omitempty"`
 	FileID    string `json:"file_id,omitempty"`
+	MessageID string `json:"message_id,omitempty"`
 }
 
 // KeeraChat labels a chat task from Keera Chat. It has no connection:

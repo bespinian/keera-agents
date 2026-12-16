@@ -40,6 +40,7 @@ func TestModesOf(t *testing.T) {
 		{connectors.Descriptor{Chat: true, Files: true}, "chat, watch or files"},
 		{connectors.Descriptor{Code: true}, "repo"},
 		{connectors.Descriptor{API: true}, "read or write"},
+		{connectors.Descriptor{API: true, Inbox: true}, "read, write or inbox"},
 		{connectors.Descriptor{App: true}, "chat"},
 		{connectors.Descriptor{}, ""},
 	} {

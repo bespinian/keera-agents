@@ -21,7 +21,7 @@ import (
 
 // allows reports whether a binding may use a tool.
 func allows(b store.Binding, t connectors.Tool) bool {
-	if t.Write && b.Mode != store.ModeWrite {
+	if t.Write && !store.Writes(b.Mode) {
 		return false
 	}
 	return b.Tools == nil || slices.Contains(b.Tools, t.Name)
@@ -135,7 +135,7 @@ func (d *Dispatcher) toolAPI(ctx context.Context, a store.Agent, t store.Task, n
 	if connector == "" {
 		return nil, errors.New("give the connector to use, from the tool's list")
 	}
-	b, api, conn, err := bound(ctx, d, a, t, connector, "connectors", connectors.APIFor, store.ModeRead, store.ModeWrite)
+	b, api, conn, err := bound(ctx, d, a, t, connector, "connectors", connectors.APIFor, store.ModeRead, store.ModeWrite, store.ModeInbox)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (d *Dispatcher) toolAPI(ctx context.Context, a store.Agent, t store.Task, n
 		return nil, fmt.Errorf("there is no tool called %s", name)
 	}
 	switch tool := api.Tools()[i]; {
-	case tool.Write && b.Mode != store.ModeWrite:
+	case tool.Write && !store.Writes(b.Mode):
 		return nil, fmt.Errorf("%s is read only, so %s is not allowed", connector, name)
 	case !allows(b, tool):
 		return nil, fmt.Errorf("%s is not allowed on %s; use one of the connectors the tool lists", name, connector)

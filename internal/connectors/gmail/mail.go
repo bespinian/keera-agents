@@ -153,6 +153,8 @@ type message struct {
 	LabelIDs []string `json:"labelIds"`
 	Snippet  string   `json:"snippet"`
 	Payload  part     `json:"payload"`
+	// InternalDate is when Gmail received it, in milliseconds since 1970.
+	InternalDate string `json:"internalDate"`
 }
 
 type part struct {

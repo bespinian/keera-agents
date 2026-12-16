@@ -804,7 +804,9 @@ func (s *Server) updateBinding(w http.ResponseWriter, r *http.Request, p Princip
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	if in.Mode != b.Mode && (!store.APIMode(b.Mode) || !store.APIMode(in.Mode)) {
+	// An inbox brings work, so it is not one of them.
+	tools := func(mode string) bool { return mode == store.ModeRead || mode == store.ModeWrite }
+	if in.Mode != b.Mode && (!tools(b.Mode) || !tools(in.Mode)) {
 		return badRequest("only read and write can trade places; for another mode, disconnect it and connect it again")
 	}
 	c, err := s.loadConnection(r, p, b.ConnectionID)
@@ -880,11 +882,11 @@ func (s *Server) checkBinding(a store.Agent, c store.Connection, in *bindingInpu
 	modes := modesOf(desc)
 	switch {
 	case !slices.Contains([]string{
-		store.ModeChat, store.ModeWatch, store.ModeFiles, store.ModeRepo, store.ModeRead, store.ModeWrite,
+		store.ModeChat, store.ModeWatch, store.ModeFiles, store.ModeRepo, store.ModeRead, store.ModeWrite, store.ModeInbox,
 	}, in.Mode):
-		return badRequest("mode must be chat, watch, files, repo, read or write")
-	case a.Kind == store.KindWorkspace && (in.Mode == store.ModeChat || in.Mode == store.ModeWatch):
-		// Both give work, and a workspace takes none.
+		return badRequest("mode must be chat, watch, files, repo, read, write or inbox")
+	case a.Kind == store.KindWorkspace && (in.Mode == store.ModeChat || in.Mode == store.ModeWatch || in.Mode == store.ModeInbox):
+		// They give work, and a workspace takes none.
 		return badRequest("a workspace takes no tasks, so it connects with files, repo, read or write")
 	case len(modes) == 0:
 		return badRequest(cmp.Or(desc.Label, c.Kind) + " cannot be added to an agent")
@@ -968,6 +970,9 @@ func modesOf(d connectors.Descriptor) []string {
 	if d.API {
 		modes = append(modes, store.ModeRead, store.ModeWrite)
 	}
+	if d.Inbox {
+		modes = append(modes, store.ModeInbox)
+	}
 	return modes
 }
 
@@ -992,7 +997,7 @@ func pickTools(desc connectors.Descriptor, mode string, names []string) ([]strin
 		if !slices.Contains(names, t.Name) {
 			continue
 		}
-		if t.Write && mode != store.ModeWrite {
+		if t.Write && !store.Writes(mode) {
 			return nil, fmt.Errorf("%s changes things, so it needs the mode write", t.Name)
 		}
 		out = append(out, t.Name)

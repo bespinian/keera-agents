@@ -36,3 +36,33 @@ func TestText(t *testing.T) {
 		t.Errorf("Windows-1252 = %q", got)
 	}
 }
+
+func TestAutomatic(t *testing.T) {
+	headers := func(kv ...string) func(string) string {
+		return func(name string) string {
+			for i := 0; i < len(kv); i += 2 {
+				if strings.EqualFold(kv[i], name) {
+					return kv[i+1]
+				}
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		from string
+		h    func(string) string
+		want bool
+	}{
+		{"ada@example.com", headers(), false},
+		{"ada@example.com", headers("Auto-Submitted", "no"), false},
+		{"ada@example.com", headers("Auto-Submitted", "auto-replied"), true},
+		{"ada@example.com", headers("Precedence", "Bulk"), true},
+		{"ada@example.com", headers("X-Autoreply", "yes"), true},
+		{"news@example.com", headers("List-Unsubscribe", "<mailto:u@example.com>"), true},
+		{"Mail Delivery System <MAILER-DAEMON@example.com>", headers(), true},
+	} {
+		if got := Automatic(c.from, c.h); got != c.want {
+			t.Errorf("Automatic(%q) = %v, want %v", c.from, got, c.want)
+		}
+	}
+}

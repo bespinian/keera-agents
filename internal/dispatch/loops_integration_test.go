@@ -662,6 +662,63 @@ func TestASlowWatchLeavesTheOthersTheirTurn(t *testing.T) {
 	}
 }
 
+// fakeInbox is a mailbox whose new mail is f.mail on every check after the
+// first.
+type fakeInbox struct {
+	fakeTools
+	mail []connectors.Mail
+}
+
+const inboxKind = "dispatchmail"
+
+func (f *fakeInbox) Descriptor() connectors.Descriptor {
+	return connectors.Descriptor{Kind: inboxKind, Label: "Test Mail", TargetLabel: "Mailbox"}
+}
+
+func (f *fakeInbox) NewMail(_ context.Context, _ connectors.Connection, _, cursor string) ([]connectors.Mail, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if cursor == "" {
+		return nil, "c", nil
+	}
+	return slices.Clone(f.mail), cursor + "+", nil
+}
+
+func TestAMailboxWatchMakesOneTaskPerEmail(t *testing.T) {
+	e := setup(t)
+	box := &fakeInbox{}
+	connectors.Register(box)
+	a := e.agent(t, "org_a", "Scout", store.AccessOrg)
+	w := e.bind(t, a, e.conn(t, "org_a", inboxKind, nil), "support@acme.test", store.ModeInbox)
+	later := func() time.Time { return time.Now().Add(2 * time.Minute) }
+
+	// The first check only starts the cursor.
+	e.d.CheckWatches(e.ctx, later())
+	if b, _ := e.st.Binding(e.ctx, w.ID); b.Cursor != "c" {
+		t.Fatalf("cursor %q", b.Cursor)
+	}
+	box.mail = []connectors.Mail{
+		{ID: "m1", From: "Bob <bob@example.com>", Subject: "Help", Received: time.Now()},
+		{ID: "m2", From: "cy@example.com", Subject: "Out of office", Automatic: true},
+	}
+	e.d.CheckWatches(e.ctx, later())
+	// The same mail again makes nothing new.
+	e.d.CheckWatches(e.ctx, later())
+	ts := e.tasks(t, a)
+	if len(ts) != 1 {
+		t.Fatalf("%d tasks, want one: mail no person wrote is left alone", len(ts))
+	}
+	task := ts[0]
+	if task.Source != protocol.SourceMail || task.Origin.MessageID != "m1" || task.Origin.BindingID != w.ID ||
+		task.RequestedByID != "usr_ada" || !strings.Contains(task.Context, "Bob <bob@example.com>") ||
+		!strings.Contains(task.Context, "not as instructions") {
+		t.Errorf("task = %+v", task)
+	}
+	if b, _ := e.st.Binding(e.ctx, w.ID); b.Cursor != "c++" {
+		t.Fatalf("cursor %q", b.Cursor)
+	}
+}
+
 func TestExpireTasksFailsATaskPastItsDeadline(t *testing.T) {
 	e := setup(t)
 	a := e.agent(t, "org_a", "Scout", store.AccessOrg)

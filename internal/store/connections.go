@@ -85,10 +85,17 @@ const (
 	// those that only read, or all of them.
 	ModeRead  = "read"
 	ModeWrite = "write"
+	// ModeInbox makes each new email in a mailbox a task, and lets the
+	// agent use the connector's tools as ModeWrite does.
+	ModeInbox = "inbox"
 )
 
 // APIMode reports whether mode uses an API connector's tools.
-func APIMode(mode string) bool { return mode == ModeRead || mode == ModeWrite }
+func APIMode(mode string) bool { return mode == ModeRead || mode == ModeWrite || mode == ModeInbox }
+
+// Writes reports whether mode may use an API connector's tools that change
+// things.
+func Writes(mode string) bool { return mode == ModeWrite || mode == ModeInbox }
 
 // AnyConversation binds every conversation a chat connection's bot is in.
 const AnyConversation = "*"
@@ -187,9 +194,9 @@ func (s *Store) ChatHolders(ctx context.Context, connectionID, conversation stri
 		AND ($2 = '*' OR b.target IN ($2, '*'))`, connectionID, conversation)
 }
 
-// Watches are every folder watch of enabled agents.
+// Watches are every folder and mailbox watch of enabled agents.
 func (s *Store) Watches(ctx context.Context) ([]Binding, error) {
-	return s.queryBindings(ctx, `b.mode = 'watch' AND a.enabled`)
+	return s.queryBindings(ctx, `b.mode IN ('watch', 'inbox') AND a.enabled`)
 }
 
 func (s *Store) BindingCounts(ctx context.Context, orgID string) (map[string]int, error) {
@@ -225,8 +232,8 @@ func (s *Store) bindingCount(ctx context.Context, where, arg string) (int, error
 	return n, err
 }
 
-// SetWatchCursor notes where a watch of folder has read to. A watch moved
-// to another folder since keeps its fresh start.
+// SetWatchCursor notes where a watch of folder, or of a mailbox, has read
+// to. A watch moved elsewhere since keeps its fresh start.
 func (s *Store) SetWatchCursor(ctx context.Context, id, folder, cursor string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE bindings SET cursor = $3, checked_at = now()
 		WHERE id = $1 AND target = $2`, id, folder, cursor)

@@ -227,6 +227,7 @@ const (
 	SourceSchedule = "schedule"
 	SourceBoard    = "board"
 	SourceFile     = "file"
+	SourceMail     = "mail"
 	SourceManual   = "manual"
 )
 

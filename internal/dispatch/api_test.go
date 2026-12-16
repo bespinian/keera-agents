@@ -85,6 +85,11 @@ func TestAPITools(t *testing.T) {
 	if !slices.Equal(create.Properties["connector"].Enum, []string{"bnd_w"}) {
 		t.Errorf("create's connector: %+v", create.Properties["connector"])
 	}
+	// A watched mailbox may use the tools that write, to answer its mail.
+	inbox := store.Binding{ID: "bnd_i", Kind: "fakeapi", Target: "ACME", Mode: store.ModeInbox}
+	if got := names(inbox); !slices.Equal(got, []string{"fakeapi_search", "fakeapi_create"}) {
+		t.Errorf("inbox: %v", got)
+	}
 
 	// A binding that names its tools offers only those.
 	picked := write

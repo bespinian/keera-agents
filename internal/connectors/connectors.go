@@ -126,13 +126,15 @@ type Descriptor struct {
 	// Chat kinds take messages and send replies. Files kinds are watched
 	// folders and file tools. Code kinds hold repositories agents clone,
 	// push to and open changes in. API kinds give agents Tools. Channels
-	// kinds are Chat kinds that list their channels for a picker. Register
-	// sets these, and Tools, from the interfaces the adapter implements.
+	// kinds are Chat kinds that list their channels for a picker. Inbox
+	// kinds are API kinds whose new mail can become tasks. Register sets
+	// these, and Tools, from the interfaces the adapter implements.
 	Chat     bool    `json:"chat"`
 	Channels bool    `json:"channels,omitempty"`
 	Files    bool    `json:"files"`
 	Code     bool    `json:"code"`
 	API      bool    `json:"api"`
+	Inbox    bool    `json:"inbox,omitempty"`
 	Tools    []Tool  `json:"tools,omitempty"`
 	Fields   []Field `json:"fields"`
 	// Setup lists, as numbered Markdown steps, what to create on the
@@ -614,6 +616,30 @@ type API interface {
 	Call(ctx context.Context, conn Connection, target, tool string, args json.RawMessage) (any, error)
 }
 
+// Inbox is an API kind whose binding is a mailbox, and whose new mail can
+// each become a task.
+type Inbox interface {
+	API
+	// NewMail returns the mail that arrived in the inbox of the binding's
+	// mailbox since cursor, oldest first, and the cursor to ask with next.
+	// An empty cursor returns no mail, only a cursor to start from, so
+	// turning a watch on does not answer the past. It may return only the
+	// oldest of many, and the rest next time.
+	NewMail(ctx context.Context, conn Connection, target, cursor string) ([]Mail, string, error)
+}
+
+// Mail is an email in an inbox.
+type Mail struct {
+	ID string
+	// From is the sender, such as "Ada <ada@example.com>".
+	From     string
+	Subject  string
+	Received time.Time
+	// Automatic is mail no person wrote, such as an out-of-office reply or
+	// a newsletter. Answering it could start a loop of replies.
+	Automatic bool
+}
+
 // Grant is what signing someone in gives: a refresh token to get access
 // tokens with, the first access token, and who they are at the service.
 type Grant struct {
@@ -674,6 +700,7 @@ func Register(a Adapter) {
 	if x, ok := a.(API); ok {
 		d.API, d.Tools = true, x.Tools()
 	}
+	_, d.Inbox = a.(Inbox)
 	if p, ok := a.(PerUser); ok {
 		signIn := p.SignIn()
 		d.SignIn = &signIn
@@ -709,6 +736,8 @@ func FileSearcherFor(k Kind) (FileSearcher, bool) { return lookup[FileSearcher](
 func CodeFor(k Kind) (Code, bool) { return lookup[Code](k) }
 
 func APIFor(k Kind) (API, bool) { return lookup[API](k) }
+
+func InboxFor(k Kind) (Inbox, bool) { return lookup[Inbox](k) }
 
 // PerUserFor returns the adapter of a kind people may sign in to.
 func PerUserFor(k Kind) (PerUser, bool) { return lookup[PerUser](k) }
