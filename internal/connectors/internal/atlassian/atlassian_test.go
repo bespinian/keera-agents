@@ -61,6 +61,8 @@ func TestOpen(t *testing.T) {
 		conn("http://acme.atlassian.net", "", "tok"),
 		conn("", "", "tok"),
 		conn("https://acme.atlassian.net", "", ""),
+		// Without the email, Cloud would be taken for Data Center.
+		conn("https://acme.atlassian.net/", "", "tok"),
 	} {
 		if _, err := open(c); err == nil {
 			t.Errorf("open(%v) passed", c.Config)
@@ -158,5 +160,68 @@ func TestPerUser(t *testing.T) {
 	conn.Config["base_url"] = "https://nope.atlassian.net"
 	if _, err := c.Open(ctx, conn); err == nil || !strings.Contains(err.Error(), "not given access to https://nope.atlassian.net") {
 		t.Errorf("a site not granted: %v", err)
+	}
+}
+
+// TestScopedToken checks that a token the site refuses is tried through
+// the gateway, as scoped tokens and service accounts' must be, and that
+// later calls go there first.
+func TestScopedToken(t *testing.T) {
+	var siteCalls, lookups atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pw, _ := r.BasicAuth()
+		switch r.URL.Path {
+		case "/_edge/tenant_info":
+			lookups.Add(1)
+			_, _ = w.Write([]byte(`{"cloudId":"cloud-1"}`))
+		case "/rest/api/2/myself":
+			siteCalls.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+		case "/ex/jira/cloud-1/rest/api/2/myself":
+			if user != "bot@serviceaccount.atlassian.com" || pw != "scoped" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"accountType":"app"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := New(connectors.Options{HTTP: srv.Client(), Endpoints: map[string]string{"api": srv.URL}}, "Jira")
+	ctx := context.Background()
+	conn := connectors.Connection{
+		Kind:    connectors.Jira,
+		Config:  map[string]string{"base_url": srv.URL, "email": "bot@serviceaccount.atlassian.com"},
+		Secrets: map[string]string{"api_token": "scoped"},
+	}
+	for range 2 {
+		s, err := c.Open(ctx, conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var me struct {
+			AccountType string `json:"accountType"`
+		}
+		if err := c.Call(ctx, s, http.MethodGet, s.APIBase()+"/rest/api/2/myself", nil, &me); err != nil || me.AccountType != "app" {
+			t.Fatalf("Call = %+v, %v", me, err)
+		}
+	}
+	if siteCalls.Load() != 1 || lookups.Load() != 1 {
+		t.Errorf("the site was called %d times and the cloud id looked up %d times, want 1 and 1", siteCalls.Load(), lookups.Load())
+	}
+
+	// A token neither takes keeps the site's answer.
+	conn.Secrets["api_token"] = "wrong"
+	s, err := c.Open(ctx, conn)
+	if err != nil || s.API != "" {
+		t.Fatalf("Open = %+v, %v", s, err)
+	}
+	err = c.Call(ctx, s, http.MethodGet, s.APIBase()+"/rest/api/2/myself", nil, nil)
+	if !strings.Contains(c.CheckError(s, err).Error(), "does not accept the email and API token") {
+		t.Errorf("wrong token: %v", err)
+	}
+	if s, _ := c.Open(ctx, conn); s.API != "" {
+		t.Error("a token neither takes is sent to the gateway first")
 	}
 }

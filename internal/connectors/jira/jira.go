@@ -50,10 +50,14 @@ type Adapter struct {
 	oauth.Accounts
 }
 
+// scopes are what the tools need, of a person's sign-in or a scoped API
+// token.
+var scopes = []string{"read:jira-work", "write:jira-work", "read:jira-user"}
+
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{c: atlassian.New(opts, "Jira")}
 	a.Set = a.toolSet()
-	a.Accounts = a.c.Accounts("read:jira-work", "write:jira-work", "read:jira-user")
+	a.Accounts = a.c.Accounts(scopes...)
 	return a
 }
 
@@ -65,10 +69,9 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Category: "Projects and wikis",
 		Summary:  "Agents search, read, create and update issues, comment on them and move them through the workflow.",
 		Fields:   atlassian.Fields("Jira"),
-		Setup: "1. Create an Atlassian account for your agents and add it to the projects they work in. " +
+		Setup: "1. Create an Atlassian account or service account for your agents and add it to the projects they work in. " +
 			"To read, it needs **Browse projects**; to write, also **Create**, **Edit**, **Assign** and **Transition issues** and **Add comments**.\n" +
-			"2. On Atlassian Cloud, sign in as that account and create an API token, without scopes, " +
-			"under [API tokens](https://id.atlassian.com/manage-profile/security/api-tokens). Enter it with the account's email.\n" +
+			"2. On Atlassian Cloud, " + atlassian.TokenSetup(scopes) + " Enter it with the account's email.\n" +
 			"3. On Jira Data Center, sign in as that account and create a personal access token in your profile. " +
 			"Leave the email empty.",
 		TargetLabel: "Project",

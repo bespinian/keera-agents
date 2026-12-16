@@ -4,7 +4,9 @@
 // within a binding's project or space.
 //
 // A person's token is not for the site itself: calls go through Atlassian's
-// API gateway, at api.atlassian.com/ex/{product}/{cloud id}.
+// API gateway, at api.atlassian.com/ex/{product}/{cloud id}. So do those of a
+// scoped API token, the only kind service accounts have: the site refuses
+// them.
 //
 // Endpoints, for people who sign in:
 //   - "auth": Atlassian's sign-in, default https://auth.atlassian.com
@@ -55,8 +57,8 @@ type Site struct {
 	Base  string
 	email string
 	token string
-	// API is where a person's calls go, through Atlassian's gateway. It is
-	// empty for a shared account, which calls the site itself.
+	// API is where calls go through Atlassian's gateway, for a person or a
+	// scoped API token. It is empty for a token the site itself takes.
 	API string
 }
 
@@ -87,7 +89,36 @@ func open(conn connectors.Connection) (Site, error) {
 	if s.token == "" {
 		return s, errors.New("the API token is missing")
 	}
+	if s.email == "" && onCloud(base) {
+		// Without it, the site would be taken for Data Center.
+		return s, errors.New("on Atlassian Cloud, enter the email of the account the API token belongs to, under Advanced options")
+	}
 	return s, nil
+}
+
+// onCloud is a site at Atlassian Cloud's own addresses. Cloud on a custom
+// domain is known by its email instead.
+func onCloud(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && strings.HasSuffix(strings.ToLower(u.Hostname()), ".atlassian.net")
+}
+
+// origin is the site's scheme and host: Cloud serves everything from there.
+func origin(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return base
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// TokenSetup tells how to create an API token with the product's scopes.
+// It follows "On Atlassian Cloud, ".
+func TokenSetup(scopes []string) string {
+	return "sign in as that account and create an API token under " +
+		"[API tokens](https://id.atlassian.com/manage-profile/security/api-tokens), " +
+		"or for a service account, in its settings in Atlassian Administration. " +
+		"A token with scopes needs `" + strings.Join(scopes, "`, `") + "`."
 }
 
 // Client calls one Atlassian product.
@@ -98,6 +129,9 @@ type Client struct {
 	auth, api string
 	// clouds are sites' cloud ids, which never change.
 	clouds *web.Cache[string]
+	// scoped are the API tokens, by fingerprint, that only the gateway
+	// takes, so their calls go there first.
+	scoped *web.Cache[bool]
 }
 
 // New makes a client. The site is the organisation's own setting, so
@@ -108,6 +142,7 @@ func New(opts connectors.Options, service string) *Client {
 		auth:   web.Endpoint(opts, "auth", "https://auth.atlassian.com"),
 		api:    web.Endpoint(opts, "api", "https://api.atlassian.com"),
 		clouds: web.NewCache[string](24*time.Hour, 1000),
+		scoped: web.NewCache[bool](24*time.Hour, 1000),
 	}
 }
 
@@ -115,8 +150,14 @@ func New(opts connectors.Options, service string) *Client {
 // people sign in to, where the person's calls go.
 func (c *Client) Open(ctx context.Context, conn connectors.Connection) (Site, error) {
 	s, err := open(conn)
-	if err != nil || !conn.PerUser {
+	if err != nil {
 		return s, err
+	}
+	if !conn.PerUser {
+		if _, ok := c.scoped.Get(s.fingerprint(), time.Now()); ok {
+			return c.viaGateway(ctx, s)
+		}
+		return s, nil
 	}
 	id, ok := c.clouds.Get(s.Base, time.Now())
 	if !ok {
@@ -125,7 +166,38 @@ func (c *Client) Open(ctx context.Context, conn connectors.Connection) (Site, er
 		}
 		c.clouds.Put(s.Base, id, time.Now())
 	}
-	s.API = c.api + "/ex/" + strings.ToLower(c.service) + "/" + url.PathEscape(id)
+	s.API = c.gateway(id)
+	return s, nil
+}
+
+func (c *Client) gateway(cloudID string) string {
+	return c.api + "/ex/" + strings.ToLower(c.service) + "/" + url.PathEscape(cloudID)
+}
+
+func (s Site) fingerprint() string { return web.Fingerprint(s.Base, s.email, s.token) }
+
+// viaGateway is the site with its calls sent through Atlassian's gateway,
+// for a scoped API token. The site names its cloud id to anyone.
+func (c *Client) viaGateway(ctx context.Context, s Site) (Site, error) {
+	id, ok := c.clouds.Get(s.Base, time.Now())
+	if !ok {
+		req, err := web.NewJSONRequest(ctx, http.MethodGet, origin(s.Base)+"/_edge/tenant_info", nil)
+		if err != nil {
+			return Site{}, err
+		}
+		var info struct {
+			CloudID string `json:"cloudId"`
+		}
+		if err := web.DoJSON(c.hc, req, c.service, web.MaxJSON, c.fail, &info); err != nil {
+			return Site{}, err
+		}
+		if info.CloudID == "" {
+			return Site{}, fmt.Errorf("found no Atlassian Cloud site at %s", s.Base)
+		}
+		id = info.CloudID
+		c.clouds.Put(s.Base, id, time.Now())
+	}
+	s.API = c.gateway(id)
 	return s, nil
 }
 
@@ -195,12 +267,39 @@ func (c *Client) Accounts(scopes ...string) oauth.Accounts {
 
 // Call sends in as JSON to the full URL u and decodes the answer into out,
 // unless out is nil.
+//
+// When Cloud refuses an API token at the site, the call is made again
+// through the gateway, in case the token has scopes. If the gateway takes
+// it, the token's later calls go there first.
 func (c *Client) Call(ctx context.Context, s Site, method, u string, in, out any) error {
+	err := c.call(ctx, s, method, u, in, out)
+	if web.Status(err) != http.StatusUnauthorized || s.email == "" || s.API != "" {
+		return err
+	}
+	rest, ok := strings.CutPrefix(u, origin(s.Base))
+	if !ok {
+		return err
+	}
+	g, gerr := c.viaGateway(ctx, s)
+	if gerr != nil {
+		return err
+	}
+	gerr = c.call(ctx, g, method, g.API+rest, in, out)
+	if web.Status(gerr) == http.StatusUnauthorized {
+		return err
+	}
+	c.scoped.Put(s.fingerprint(), true, time.Now())
+	return gerr
+}
+
+func (c *Client) call(ctx context.Context, s Site, method, u string, in, out any) error {
 	req, err := web.NewJSONRequest(ctx, method, u, in)
 	if err != nil {
 		return err
 	}
-	if s.email != "" && s.API == "" {
+	// The gateway takes an API token with its email too; a person's token
+	// has no email.
+	if s.email != "" {
 		req.SetBasicAuth(s.email, s.token)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+s.token)
@@ -238,7 +337,8 @@ func (c *Client) CheckError(s Site, err error) error {
 	switch web.Status(err) {
 	case http.StatusUnauthorized:
 		if s.Cloud() {
-			return fmt.Errorf("%s does not accept the email and API token; check both, and that the token has not expired (%w)", c.service, err)
+			return fmt.Errorf("%s does not accept the email and API token; check both, that the token has not expired, "+
+				"and that a token with scopes has those the setup names (%w)", c.service, err)
 		}
 		return fmt.Errorf("%s does not accept the personal access token; check it has not expired, or enter the email if this is Atlassian Cloud (%w)", c.service, err)
 	case http.StatusForbidden:

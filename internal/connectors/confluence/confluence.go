@@ -45,11 +45,17 @@ type Adapter struct {
 	oauth.Accounts
 }
 
+// scopes are what the tools need, of a person's sign-in or a scoped API
+// token.
+var scopes = []string{
+	"search:confluence", "read:confluence-content.all", "read:confluence-space.summary",
+	"write:confluence-content", "read:confluence-user",
+}
+
 func New(opts connectors.Options) *Adapter {
 	a := &Adapter{c: atlassian.New(opts, "Confluence")}
 	a.Set = a.toolSet()
-	a.Accounts = a.c.Accounts("search:confluence", "read:confluence-content.all", "read:confluence-space.summary",
-		"write:confluence-content", "read:confluence-user")
+	a.Accounts = a.c.Accounts(scopes...)
 	return a
 }
 
@@ -61,10 +67,9 @@ func (a *Adapter) Descriptor() connectors.Descriptor {
 		Category: "Projects and wikis",
 		Summary:  "Agents search and read pages, write new ones, update them and comment on them.",
 		Fields:   atlassian.Fields("Confluence"),
-		Setup: "1. Create an Atlassian account for your agents and give it access to the spaces they work in: " +
+		Setup: "1. Create an Atlassian account or service account for your agents and give it access to the spaces they work in: " +
 			"**View** to read; to write, also **Add pages** and **Add comments**.\n" +
-			"2. On Atlassian Cloud, sign in as that account and create an API token, without scopes, " +
-			"under [API tokens](https://id.atlassian.com/manage-profile/security/api-tokens). Enter it with the account's email, " +
+			"2. On Atlassian Cloud, " + atlassian.TokenSetup(scopes) + " Enter it with the account's email, " +
 			"and the site's address without `/wiki`.\n" +
 			"3. On Confluence Data Center, sign in as that account and create a personal access token in your profile. " +
 			"Leave the email empty.",
