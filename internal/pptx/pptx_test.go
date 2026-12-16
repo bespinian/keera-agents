@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,11 +46,11 @@ func deckOf(t *testing.T, parts map[string]string, slides ...string) []byte {
 	// by absolute paths, as some programs write them.
 	put("_rels/.rels", `<Relationships><Relationship Id="r1" Type="`+relNS+`officeDocument" Target="deck/main.xml"/></Relationships>`)
 	rels, list := `<Relationships>`, ""
-	for i := len(slides) - 1; i >= 0; i-- {
+	for i, slide := range slices.Backward(slides) {
 		n := string(rune('1' + i))
 		rels += `<Relationship Id="s` + n + `" Type="` + relNS + `slide" Target="/deck/slide` + n + `.xml"/>`
 		list += `<p:sldId id="25` + n + `" r:id="s` + n + `"/>`
-		put("deck/slide"+n+".xml", slides[i])
+		put("deck/slide"+n+".xml", slide)
 	}
 	put("deck/_rels/main.xml.rels", rels+`</Relationships>`)
 	put("deck/main.xml", `<p:presentation xmlns:p="p" xmlns:r="`+relNS+`"><p:sldIdLst>`+list+`</p:sldIdLst></p:presentation>`)

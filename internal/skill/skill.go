@@ -289,7 +289,7 @@ func Zip(s Skill) ([]byte, error) {
 		_, err = io.WriteString(w, content)
 		return err
 	}
-	md := protocol.Skill{SkillRef: protocol.SkillRef{Name: s.Name, Description: s.Description}, Body: s.Body}
+	md := protocol.Skill{Name: s.Name, Description: s.Description, Body: s.Body}
 	if err := write(protocol.SkillFile, md.SkillMD()); err != nil {
 		return nil, err
 	}

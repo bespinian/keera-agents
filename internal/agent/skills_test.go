@@ -68,8 +68,8 @@ func (ss *skillServer) count() int {
 }
 
 var offers = protocol.Skill{
-	SkillRef: protocol.SkillRef{Name: "write-offers", Description: "Write offers.\nIn CHF.", Version: "v1"},
-	Body:     "# Offers\n\nSee references/prices.md.",
+	Name: "write-offers", Description: "Write offers.\nIn CHF.", Version: "v1",
+	Body: "# Offers\n\nSee references/prices.md.",
 	Files: map[string]string{
 		"references/prices.md": "# Prices\n",
 		"scripts/total.sh":     "#!/bin/sh\necho 42\n",
@@ -133,7 +133,7 @@ func TestSkillReadReadsASkillAndItsFiles(t *testing.T) {
 }
 
 func TestSyncSkillsWritesOnlyItsOwnFolders(t *testing.T) {
-	triage := protocol.Skill{SkillRef: protocol.SkillRef{Name: "triage", Description: "Sort.", Version: "v1"}, Body: "# Triage"}
+	triage := protocol.Skill{Name: "triage", Description: "Sort.", Version: "v1", Body: "# Triage"}
 	r, ss := newSkillRunner(t, offers, triage)
 	root := filepath.Join(t.TempDir(), "skills")
 	ctx := context.Background()

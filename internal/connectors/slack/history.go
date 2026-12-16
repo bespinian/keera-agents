@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,8 +144,8 @@ func (a *Adapter) Thread(ctx context.Context, conn connectors.Connection, in con
 		}
 	}
 	// What came before the bot's last post is in its history already.
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if m := msgs[i]; m.User == me.user || (me.bot != "" && m.BotID == me.bot) {
+	for i, m := range slices.Backward(msgs) {
+		if m.User == me.user || (me.bot != "" && m.BotID == me.bot) {
 			msgs = msgs[i+1:]
 			break
 		}

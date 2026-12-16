@@ -195,8 +195,8 @@ func (rn *Runner) skill(w http.ResponseWriter, r *http.Request, a store.Agent) {
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.Skill{
-		SkillRef: protocol.SkillRef{Name: k.Name, Description: k.Description, Version: k.Version()},
-		Body:     k.Body, Files: k.Files,
+		Name: k.Name, Description: k.Description, Version: k.Version(),
+		Body: k.Body, Files: k.Files,
 	})
 }
 

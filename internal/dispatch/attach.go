@@ -125,15 +125,15 @@ const (
 func threadText(said []connectors.Said) string {
 	var parts []string
 	total, cut := 0, false
-	for i := len(said) - 1; i >= 0; i-- {
-		text := strings.TrimSpace(said[i].Text)
+	for _, s := range slices.Backward(said) {
+		text := strings.TrimSpace(s.Text)
 		if text == "" {
 			continue
 		}
 		if len(text) > maxSaidBytes {
 			text = splitText(text, maxSaidBytes)[0] + " […]"
 		}
-		p := fmt.Sprintf("<message from=%q>\n%s\n</message>\n", said[i].Author, text)
+		p := fmt.Sprintf("<message from=%q>\n%s\n</message>\n", s.Author, text)
 		if len(parts) == maxThreadMessages || total+len(p) > maxThreadBytes {
 			cut = true
 			break
