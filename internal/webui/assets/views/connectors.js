@@ -291,7 +291,7 @@ export async function connectorView(ctx) {
         [
           fact("Service", kindLabel(c.kind, kinds)),
           fact("Gives agents", gives(kind)),
-          fact("Acts as", c.per_user ? accountControl(ctx, c) : "One shared account"),
+          fact("Acts as", c.per_user ? actsAsPerson(ctx, c, kind) : "One shared account"),
           fact("Uses", num(c.bindings)),
           fact("Added", c.created_by ? `${date(c.created_at)} by ${c.created_by}` : date(c.created_at)),
           admin && c.webhook_url
@@ -567,6 +567,40 @@ export function setupText(setup, saved, callback = "") {
     .replaceAll("{callback}", callback ? "`" + callback + "`" : "this panel's /auth/connector/callback");
 }
 
+/** actsAsPerson is the viewer's account on a connector each person signs
+ *  in to. On a mailbox, people look here for where to choose it. */
+function actsAsPerson(ctx, c, kind) {
+  if (!kind.mailbox) return accountControl(ctx, c);
+  return h(
+    "div",
+    { class: "stack" },
+    accountControl(ctx, c),
+    h(
+      "span",
+      { class: "faint small" },
+      "Connecting signs you in. Which mailbox the agent uses, yours or one shared with you " +
+        "such as support@acme.com, you choose when adding the connector to an agent.",
+    ),
+  );
+}
+
+/** accessFor is whom a connector of kind may act as. A mailbox many people
+ *  use needs everyone to connect theirs unless it is one shared account. */
+function accessFor(kind) {
+  if (!kind.mailbox) return ACCESS;
+  return ACCESS.map((a) =>
+    a.value === "per_user"
+      ? {
+          ...a,
+          what:
+            a.what +
+            " For a mailbox several people use, such as support@, one shared account is simpler: " +
+            "nobody has to connect their own.",
+        }
+      : a,
+  );
+}
+
 // ACCESS is whom a connector of a kind people may sign in to acts as.
 const ACCESS = [
   {
@@ -594,7 +628,7 @@ function openEditor(ctx, kinds, conn, kind = null) {
   let perUser = !!(conn && conn.per_user);
   const access =
     kind && kind.sign_in && !conn
-      ? modeTiles(ACCESS, null, (value) => {
+      ? modeTiles(accessFor(kind), null, (value) => {
           perUser = value === "per_user";
           drawFields();
         })
