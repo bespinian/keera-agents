@@ -1,6 +1,6 @@
 // Schedules: the same task given to an agent at set times, such as a summary
-// every weekday morning. The list and the editor are shared with an agent's
-// Schedules tab.
+// every weekday morning. The list and the editor are shared by the Triggers
+// page and an agent's Triggers tab.
 
 import { api } from "../api.js";
 import {
@@ -14,44 +14,17 @@ import {
   iconButton,
   icons,
   busyButton,
-  listHead,
   replace,
   stamp,
   dash,
   link,
   checkRow,
   debounce,
-  plural,
   pad,
   pill,
   avatarOf,
 } from "../ui.js";
 import { agentPath, taskPath } from "../common.js";
-
-export async function schedulesView(ctx) {
-  const [s, a] = await Promise.all([api.schedules(), api.agents()]);
-  const schedules = s.data || [];
-  const agents = a.data || [];
-  ctx.setSubtitle(`${schedules.length} ${plural(schedules.length, "schedule")}`);
-  const editable = agents.filter((x) => x.can_edit);
-  return h(
-    "div",
-    {},
-    listHead(
-      null,
-      [],
-      editable.length
-        ? { label: "New schedule", onClick: () => openScheduleEditor(ctx, { agents: editable, onSaved: ctx.reload }) }
-        : null,
-    ),
-    scheduleTable(ctx, schedules, { agents, showAgent: true, onChange: ctx.reload }),
-    h(
-      "div",
-      { class: "hint", style: { marginTop: "14px" } },
-      "A schedule gives an agent the same task at set times. Its result can go to a chat.",
-    ),
-  );
-}
 
 /** scheduleTable lists schedules with their next run, their status, and Run now.
  *  agents are those the editor may offer; agent is the one owner, on an
@@ -681,7 +654,7 @@ export function openScheduleEditor(ctx, { schedule = null, agent = null, agents 
       field(
         "Send the result to",
         reply,
-        "A channel of the agent's, or your direct messages. Add one on the agent's Connectors tab.",
+        "A channel of the agent's, or your direct messages. Add one on the agent's Triggers tab.",
       ),
       h("div", { class: "field" }, enabled.el),
     ),

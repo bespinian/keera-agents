@@ -1,6 +1,8 @@
-// An agent's connectors: the chats it answers in, the folders it watches or
-// works in, its repositories and the services it calls, each through one of
-// the organisation's connectors. The API calls each of these a binding.
+// An agent's connectors: the chats it answers in, the folders and mailboxes
+// it watches, the folders it works in, its repositories and the services it
+// calls, each through one of the organisation's connectors. The API calls each
+// of these a binding. Those that bring work show on the agent's Triggers tab,
+// the rest on its Tools tab.
 
 import { api } from "../api.js";
 import {
@@ -15,9 +17,9 @@ import {
   icons,
   kindMark,
   replace,
-  sectionHead,
   pill,
   stamp,
+  dash,
   link,
   plural,
   banner,
@@ -27,44 +29,57 @@ import {
   checkRow,
   ticked,
 } from "../ui.js";
-import { kindLabel, MODES } from "../common.js";
+import { kindLabel, section, addButton, MODES } from "../common.js";
 
-export async function bindingsTab(ctx, agent) {
-  const [conns, kindsRes] = await Promise.all([
+/** loadConnectors is the organisation's connectors and the kinds there are,
+ *  for bindingsSection. */
+export async function loadConnectors() {
+  const [conns, kinds] = await Promise.all([
     api.connections().catch(() => ({ data: [] })),
     api.connectionKinds().catch(() => ({ data: [] })),
   ]);
-  const kinds = kindsRes.data || [];
-  // Only connectors it can use: a workspace has no use for a chat or an
-  // app such as Open WebUI.
-  const connections = (conns.data || []).filter((c) => {
+  return { all: conns.data || [], kinds: kinds.data || [] };
+}
+
+/** WORK_MODES give an agent tasks: a chat it answers in, and a folder or
+ *  mailbox it watches. The others are what it may use. */
+export const WORK_MODES = ["chat", "watch", "inbox"];
+
+/** bringsWork is true for the modes in WORK_MODES. */
+export const bringsWork = (mode) => WORK_MODES.includes(mode);
+
+/** watches is true for the modes that turn what arrives into tasks, each
+ *  with the instructions the binding gives. */
+const watches = (mode) => mode === "watch" || mode === "inbox";
+
+/** bindingsSection is the agent's bindings of one side: with work, where it
+ *  takes work; without, what it may use. extra rows, such as the gateway's
+ *  MCP servers, join them, shaped as bindingRow's. buttons go beside
+ *  Connect, and note under the table. */
+export function bindingsSection(ctx, agent, { all, kinds }, { work, title, extra = [], buttons = [], note }) {
+  const workspace = agent.kind === "workspace";
+  // Only connectors it can use on this side: a workspace has no use for a
+  // chat or an app such as Open WebUI.
+  const connections = all.filter((c) => {
     const kind = kinds.find((k) => k.kind === c.kind);
-    if (!kind) return agent.kind !== "workspace";
-    return modesFor(kind, agent.kind === "workspace").length > 0;
+    // The form takes a kind it does not know for a chat.
+    if (!kind) return work && !workspace;
+    return modesFor(kind, workspace).some((m) => bringsWork(m) === work);
   });
-  const bindings = agent.bindings || [];
-  const admin = isAdmin(ctx);
+  const bindings = (agent.bindings || []).filter((b) => bringsWork(b.mode) === work);
   const noShell = lacksShell(agent) && bindings.some((b) => b.mode === "repo");
+  const edit = (b) => bindingForm(ctx, agent, connections, kinds, b, work);
 
-  const add =
-    agent.can_edit && connections.length
-      ? h(
-          "button",
-          { class: "btn btn-primary", onClick: () => bindingForm(ctx, agent, connections, kinds) },
-          icon(icons.plus),
-          "Connect",
-        )
-      : null;
+  const add = agent.can_edit && connections.length ? addButton("Connect", () => edit(null)) : null;
 
-  return h(
-    "div",
-    { class: "stack", style: { gap: "12px" } },
-    sectionHead(`${bindings.length} ${plural(bindings.length, "connector")}`, add, { margin: "0" }),
-    !connections.length
+  return section(
+    title,
+    h("div", { class: "row-tight" }, buttons, add),
+    !all.length
       ? banner(
           "info",
           "This organisation has no connectors yet, such as to a chat, a file store or a CRM. ",
-          admin
+          isAdmin(ctx)
             ? ["Add one on the ", link(ctx, "/connectors", "Connectors"), " page first."]
             : "An administrator adds them.",
         )
@@ -73,122 +88,122 @@ export async function bindingsTab(ctx, agent) {
     table(
       [
         {
-          label: "Where",
-          sortKey: (b) => nameOf(b, kinds).toLowerCase(),
-          cell: (b) =>
+          label: work ? "Where" : "What",
+          sortKey: (r) => r.name.toLowerCase(),
+          cell: (r) =>
             h(
               "div",
               { class: "row" },
-              h("span", { class: "tile-mark tile-mark-sm" }, kindMark(b.kind, kinds)),
-              h(
-                "div",
-                { class: "stack" },
-                h("strong", {}, nameOf(b, kinds)),
-                h(
-                  "span",
-                  { class: "faint small" },
-                  b.connection_name,
-                  " · ",
-                  kindLabel(b.kind, kinds),
-                  b.label && b.target !== b.label ? [" · ", h("span", { class: "mono" }, targetText(b, kinds))] : null,
-                ),
-              ),
+              h("span", { class: "tile-mark tile-mark-sm" }, r.mark),
+              h("div", { class: "stack" }, h("strong", {}, r.name), h("span", { class: "faint small" }, r.sub)),
             ),
         },
-        {
-          label: "Mode",
-          shrink: true,
-          sortKey: (b) => b.mode,
-          cell: modePill,
-        },
-        {
-          label: "What it does",
-          cell: (b) =>
-            b.mode === "watch" && b.prompt
-              ? h("div", { class: "faint clamp-2" }, b.prompt)
-              : h(
-                  "span",
-                  { class: "faint" },
-                  isApp(b, kinds)
-                    ? `Answers the people who may give it work, in ${kindLabel(b.kind, kinds)}.`
-                    : b.mode === "chat" && b.target === "*"
-                      ? "Answers wherever it is asked, but cannot post on its own."
-                    : (MODES[b.mode] || ["", ""])[1],
-                  b.tools
-                    ? h("span", { title: b.tools.join(", ") }, ` Only ${b.tools.length} ${plural(b.tools.length, "tool")}.`)
-                    : null,
-                ),
-        },
+        { label: "Mode", shrink: true, sortKey: (r) => r.modeName, cell: (r) => r.mode },
+        { label: "What it does", cell: (r) => r.what },
         {
           label: "Added",
           shrink: true,
           num: true,
-          sortKey: (b) => b.created_at,
+          sortKey: (r) => r.created_at || "",
           sortDir: "desc",
-          cell: (b) => stamp(b.created_at),
+          cell: (r) => (r.created_at ? stamp(r.created_at) : dash()),
         },
-        {
-          label: "",
-          shrink: true,
-          cell: (b) =>
-            agent.can_edit
-              ? h(
-                  "div",
-                  { class: "row-tight" },
-                  iconButton(icons.pencil, "Edit this connection", () => bindingForm(ctx, agent, connections, kinds, b), {
-                    label: `Edit ${nameOf(b, kinds)}`,
-                  }),
-                  iconButton(
-                  icons.trash,
-                  "Disconnect it from here",
-                  () =>
-                    confirm({
-                      title: `Disconnect ${agent.name} from ${nameOf(b, kinds)}?`,
-                      body:
-                        // The organisation's connector stays: only this link goes.
-                        (isApp(b, kinds)
-                          ? `${agent.name} no longer shows in ${b.connection_name}. Its tasks stay in Tasks.`
-                          : b.mode === "chat"
-                            ? `${agent.name} stops answering there. Schedules that reply there keep their results in Tasks.`
-                            : b.mode === "repo"
-                            ? `${agent.name} can no longer clone or push to it. Its branches and pull requests stay.`
-                            : isApiMode(b.mode)
-                              ? `${agent.name} loses the tools of this connector. What it changed there stays.`
-                              : `${agent.name} stops using this folder. Its files stay where they are.`) +
-                        ` The ${b.connection_name} connector stays.`,
-                      confirmLabel: "Disconnect",
-                      danger: true,
-                      onConfirm: () => api.deleteBinding(b.id),
-                      done: "Disconnected",
-                      ctx,
-                    }),
-                  { danger: true, label: `Disconnect from ${nameOf(b, kinds)}` },
-                  ),
-                )
-              : null,
-        },
+        { label: "", shrink: true, cell: (r) => r.actions },
       ],
-      bindings,
+      [...bindings.map((b) => bindingRow(ctx, agent, kinds, b, edit)), ...extra],
       {
         sortBy: "Added",
         sortDir: "desc",
-        emptyTitle: "No connectors yet",
-        emptyBody:
-          "Connectors are where the agent works: a chat it answers in, a folder it watches, a repository it codes in, " +
-          "or a service it calls, such as Jira or AWS.",
+        emptyTitle: work ? "No channels yet" : "No services yet",
+        emptyBody: work
+          ? "A chat it answers in, or a folder or mailbox whose new files or mail become its tasks."
+          : "Folders it works in, repositories it codes in, and services it calls, such as Jira or AWS.",
       },
     ),
+    note ? h("div", { class: "hint" }, note) : null,
+  );
+}
+
+/** bindingRow is how a binding shows in bindingsSection's table: { name,
+ *  sub, mark, mode, modeName, what, created_at, actions }. edit opens its
+ *  form. */
+function bindingRow(ctx, agent, kinds, b, edit) {
+  const name = nameOf(b, kinds);
+  return {
+    name,
+    sub: [
+      b.connection_name,
+      " · ",
+      kindLabel(b.kind, kinds),
+      b.label && b.target !== b.label ? [" · ", h("span", { class: "mono" }, targetText(b, kinds))] : null,
+    ],
+    mark: kindMark(b.kind, kinds),
+    mode: modePill(b),
+    modeName: b.mode,
+    what: bindingWhat(b, kinds),
+    created_at: b.created_at,
+    actions: agent.can_edit
+      ? h(
+          "div",
+          { class: "row-tight" },
+          iconButton(icons.pencil, "Edit this connection", () => edit(b), { label: `Edit ${name}` }),
+          iconButton(
+            icons.trash,
+            "Disconnect it from here",
+            () =>
+              confirm({
+                title: `Disconnect ${agent.name} from ${name}?`,
+                body:
+                  // The organisation's connector stays: only this link goes.
+                  (isApp(b, kinds)
+                    ? `${agent.name} no longer shows in ${b.connection_name}. Its tasks stay in Tasks.`
+                    : b.mode === "chat"
+                      ? `${agent.name} stops answering there. Schedules that reply there keep their results in Tasks.`
+                      : b.mode === "repo"
+                        ? `${agent.name} can no longer clone or push to it. Its branches and pull requests stay.`
+                        : isApiMode(b.mode)
+                          ? `${agent.name} loses the tools of this connector. What it changed there stays.`
+                          : b.mode === "inbox"
+                            ? `${agent.name} stops watching this mailbox. Its mail stays where it is.`
+                            : `${agent.name} stops using this folder. Its files stay where they are.`) +
+                  ` The ${b.connection_name} connector stays.`,
+                confirmLabel: "Disconnect",
+                danger: true,
+                onConfirm: () => api.deleteBinding(b.id),
+                done: "Disconnected",
+                ctx,
+              }),
+            { danger: true, label: `Disconnect from ${name}` },
+          ),
+        )
+      : null,
+  };
+}
+
+/** bindingWhat says what a binding has the agent do: a watch's
+ *  instructions, or what its mode means. */
+export function bindingWhat(b, kinds) {
+  if (watches(b.mode) && b.prompt) return h("div", { class: "faint clamp-2" }, b.prompt);
+  return h(
+    "span",
+    { class: "faint" },
+    isApp(b, kinds)
+      ? `Answers the people who may give it work, in ${kindLabel(b.kind, kinds)}.`
+      : b.mode === "chat" && b.target === "*"
+        ? "Answers wherever it is asked, but cannot post on its own."
+        : (MODES[b.mode] || ["", ""])[1],
+    b.tools ? h("span", { title: b.tools.join(", ") }, ` Only ${b.tools.length} ${plural(b.tools.length, "tool")}.`) : null,
   );
 }
 
 const NO_SHELL =
   "This agent has no shell, so it cannot clone repositories, only work with their issues and pull requests. " +
-  "Turn on Shell in its settings.";
+  "Turn on Shell under Built-in tools.";
 
 /** modePill names a binding's mode: those that bring work stand out, and
  *  write warns. */
 export function modePill(b) {
-  const tone = b.mode === "chat" ? "accent" : b.mode === "write" ? "warn" : "";
+  const tone = b.mode === "chat" ? "accent" : b.mode === "write" || b.mode === "inbox" ? "warn" : "";
   return pill((MODES[b.mode] || [b.mode])[0], tone);
 }
 
@@ -231,17 +246,23 @@ export function modesFor(kind, workspace = false) {
     ...(kind.files ? (workspace ? ["files"] : ["watch", "files"]) : []),
     ...(kind.code ? ["repo"] : []),
     ...(kind.api ? ["read", "write"] : []),
+    ...(kind.inbox && !workspace ? ["inbox"] : []),
   ];
 }
 
 /** bindingForm connects the agent to a connector, or, given a binding b,
- *  edits it. An edit keeps the connector, and of the modes only read and
- *  write trade places. */
-function bindingForm(ctx, agent, connections, kinds, b) {
+ *  edits it. work offers the modes that bring work, or else those it uses.
+ *  An edit keeps the connector, and of the modes only read and write trade
+ *  places. */
+function bindingForm(ctx, agent, connections, kinds, b, work) {
   const kindOf = (c) => kinds.find((k) => k.kind === c.kind) || { kind: c.kind, chat: true };
   if (b) {
     connections = [
-      connections.find((c) => c.id === b.connection_id) || { id: b.connection_id, name: b.connection_name, kind: b.kind },
+      connections.find((c) => c.id === b.connection_id) || {
+        id: b.connection_id,
+        name: b.connection_name,
+        kind: b.kind,
+      },
     ];
   }
   const connection = h(
@@ -276,7 +297,9 @@ function bindingForm(ctx, agent, connections, kinds, b) {
   );
   target.id = "binding-target";
   targetLabel.setAttribute("for", target.id);
-  const promptField = field("What to do with each new file", prompt, "The file comes with the task.");
+  const promptHint = h("div", { class: "hint" }, "The file comes with the task.");
+  const promptField = field("What to do with each new file", prompt, promptHint);
+  const promptLabel = promptField.querySelector("label");
   const shellHint = banner("warn", NO_SHELL);
 
   // The tools of an API connector it may use. All of them is the default,
@@ -291,10 +314,12 @@ function bindingForm(ctx, agent, connections, kinds, b) {
    *  what was ticked when only the mode changes. */
   function syncTools() {
     const kind = kindOf(chosen());
-    const write = mode.value === "write";
+    const write = mode.value === "write" || mode.value === "inbox";
     const was = new Map(toolRows.map((x) => [x.name, x.input.checked]));
-    // Only API kinds have tools, and only the modes read and write use them.
-    const tools = isApiMode(mode.value) ? (kind.tools || []).filter((t) => write || !t.write) : [];
+    // Only API kinds have tools, and only the modes read, write and inbox
+    // use them.
+    const tools =
+      isApiMode(mode.value) || mode.value === "inbox" ? (kind.tools || []).filter((t) => write || !t.write) : [];
     toolsFold.hidden = !tools.length;
     toolRows = tools.map((t) => ({
       name: t.name,
@@ -330,14 +355,14 @@ function bindingForm(ctx, agent, connections, kinds, b) {
     replace(
       actsAs,
       c.per_user
-        ? "It acts as whoever gives the agent work, with their own account; a folder watch acts as you. " +
+        ? "It acts as whoever gives the agent work, with their own account; a watch acts as you. " +
             "Each person connects their account under Connectors." +
             (c.account ? "" : " Connect yours before adding it.")
         : "",
     );
     const keep = mode.value || b?.mode;
     const modes = modesFor(kind, agent.kind === "workspace").filter(
-      (m) => !b || m === b.mode || (isApiMode(m) && isApiMode(b.mode)),
+      (m) => bringsWork(m) === work && (!b || m === b.mode || (isApiMode(m) && isApiMode(b.mode))),
     );
     replace(
       mode,
@@ -358,7 +383,15 @@ function bindingForm(ctx, agent, connections, kinds, b) {
     const kind = kindOf(chosen());
     const chat = mode.value === "chat";
     const any = chat || (kind.api && kind.any_target);
-    promptField.hidden = mode.value !== "watch";
+    promptField.hidden = !watches(mode.value);
+    const mail = mode.value === "inbox";
+    promptLabel.textContent = mail ? "What to do with each new email" : "What to do with each new file";
+    promptHint.textContent = mail
+      ? "The sender, subject and message id come with the task. Mail sent by machines, such as out-of-office replies, is left alone."
+      : "The file comes with the task.";
+    prompt.placeholder = mail
+      ? "Answer questions about our products from the FAQ folder. Forward anything about invoices to accounting@acme.com."
+      : "Read the invoice, check it against its purchase order, and move it to /Checked.";
     shellHint.hidden = !(mode.value === "repo" && lacksShell(agent));
     target.placeholder = any ? "*" : "";
     replace(
@@ -537,8 +570,8 @@ function bindingForm(ctx, agent, connections, kinds, b) {
     submit: () => {
       if (targetField.hidden) target.value = "*";
       if (!target.value.trim()) fail(target, `Fill in the ${lowerFirst(targetLabel.textContent)}.`);
-      if (mode.value === "watch" && !prompt.value.trim()) {
-        fail(prompt, "Say what the agent should do with each new file.");
+      if (watches(mode.value) && !prompt.value.trim()) {
+        fail(prompt, `Say what the agent should do with each new ${mode.value === "inbox" ? "email" : "file"}.`);
       }
       // null is all of them, including tools added later.
       const tools = toolsFold.hidden || toolsAll.input.checked ? null : ticked(toolRows);
@@ -547,7 +580,7 @@ function bindingForm(ctx, agent, connections, kinds, b) {
         target: target.value.trim(),
         label: label.value.trim(),
         mode: mode.value,
-        prompt: mode.value === "watch" ? prompt.value.trim() : "",
+        prompt: watches(mode.value) ? prompt.value.trim() : "",
         tools,
       };
       if (b) return api.updateBinding(b.id, body);

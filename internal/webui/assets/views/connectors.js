@@ -43,7 +43,7 @@ import {
 } from "../ui.js";
 import { render } from "../markdown.js";
 import { kindLabel, gives, machinePath, connectorPath, MODES } from "../common.js";
-import { targetText, modePill, modesFor } from "./bindings.js";
+import { targetText, modePill, modesFor, bringsWork } from "./bindings.js";
 
 const catalogue = "/connectors/catalogue";
 
@@ -353,15 +353,16 @@ export async function connectorView(ctx) {
         sortBy: "Added",
         sortDir: "desc",
         emptyTitle: "No agent uses it yet",
-        emptyBody: "Add it to an agent on the agent's Connectors tab.",
+        emptyBody: "Add it to an agent on the agent's Triggers or Tools tab.",
       },
     ),
   );
 }
 
-/** usePath is the Connectors tab of the agent or workspace using it. */
+/** usePath is the tab of the agent or workspace that shows this use of
+ *  it: Triggers for a chat or a watched folder, Tools for the rest. */
 function usePath(b) {
-  return machinePath(b.agent_kind, b.agent_id, "connectors");
+  return machinePath(b.agent_kind, b.agent_id, bringsWork(b.mode) ? "triggers" : "tools");
 }
 
 /** catalogueView lists every kind of connector, and the organisation's

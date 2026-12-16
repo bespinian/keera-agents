@@ -12,7 +12,6 @@ import {
   modal,
   table,
   rowLink,
-  checkRow,
   gone,
   fail,
   confirm,
@@ -24,13 +23,21 @@ import {
   stamp,
   date,
   empty,
-  emptyCard,
   miniRow,
-  sectionHead,
+  link,
   banner,
   plural,
 } from "../ui.js";
-import { skillPath, machinePath, firstLine } from "../common.js";
+import {
+  skillPath,
+  machinePath,
+  firstLine,
+  listSection,
+  listItem,
+  addButton,
+  removeButton,
+  addModal,
+} from "../common.js";
 import { render } from "../markdown.js";
 
 const DOCS = "https://docs.keera.ch/use/skills";
@@ -292,21 +299,20 @@ function usersCard(ctx, skill) {
   const users = skill.users || [];
   const hidden = skill.used_by - users.length;
   const rows = users.map((u) =>
-    miniRow(
-      ctx,
-      machinePath(u.kind, u.id, "skills"),
-      u.name,
-      u.kind === "workspace" ? "Workspace" : "Agent",
-    ),
+    miniRow(ctx, machinePath(u.kind, u.id, "tools"), u.name, u.kind === "workspace" ? "Workspace" : "Agent"),
   );
   return card(
     "Given to",
     [
       rows.length ? h("div", { class: "mini-list" }, rows) : null,
       hidden > 0
-        ? h("div", { class: "card-body faint small" }, `And ${hidden} other ${plural(hidden, "person's", "people's")} ${plural(hidden, "workspace")}.`)
+        ? h(
+            "div",
+            { class: "card-body faint small" },
+            `And ${hidden} other ${plural(hidden, "person's", "people's")} ${plural(hidden, "workspace")}.`,
+          )
         : null,
-      !skill.used_by ? empty("Not given to any agent yet", "Give it to an agent on the agent's Skills tab.") : null,
+      !skill.used_by ? empty("Not given to any agent yet", "Give it to an agent on the agent's Tools tab.") : null,
     ],
     { bodyClass: null },
   );
@@ -415,72 +421,57 @@ function fileForm(ctx, skill, path) {
   });
 }
 
-/** skillsTab is an agent's or a workspace's skills, and a way to choose
- *  them. */
-export async function skillsTab(ctx, subject) {
+/** skillsSection is an agent's or a workspace's skills, with ways to add
+ *  and take them away, for its Tools tab. */
+export function skillsSection(ctx, subject) {
   const workspace = subject.kind === "workspace";
   const given = subject.skills || [];
-  const where = workspace
-    ? "Its coding agent finds them in ~/.agents/skills, within a few minutes of a change."
-    : "It sees each one's name and description, and reads a skill when a task needs it.";
-  return h(
-    "div",
-    { class: "stack", style: { gap: "12px", maxWidth: "820px" } },
-    sectionHead(
-      `${given.length} ${plural(given.length, "skill")}`,
-      subject.can_edit
-        ? h(
-            "button",
-            { class: "btn btn-primary", onClick: () => chooseSkills(ctx, subject) },
-            icon(icons.plus),
-            "Choose skills",
-          )
-        : null,
-      { margin: "0" },
+  const set = (ids) => api.setSkills(subject, ids);
+  return listSection(
+    "Skills",
+    subject.can_edit ? addButton("Add", () => addSkills(ctx, subject, given, set)) : null,
+    // A button cannot sit inside a link, so only the name links.
+    given.map((k) =>
+      listItem(
+        link(ctx, skillPath(k.id), k.name),
+        h("span", { class: "clamp-2" }, k.description),
+        subject.can_edit
+          ? removeButton(
+              ctx,
+              subject,
+              k.name,
+              workspace
+                ? "Its coding agent no longer finds it, within a few minutes."
+                : `${subject.name} can no longer read it from its next task.`,
+              () => set(given.filter((x) => x.id !== k.id).map((x) => x.id)),
+            )
+          : null,
+      ),
     ),
-    given.length
+    [
+      "No skills yet",
+      subject.can_edit ? "Add skills to give it." : "Its owner or an administrator can give it skills.",
+    ],
+    workspace
       ? h(
           "div",
-          { class: "card" },
-          h(
-            "div",
-            { class: "mini-list" },
-            given.map((k) => miniRow(ctx, skillPath(k.id), k.name, h("span", { class: "clamp-2" }, k.description))),
-          ),
+          { class: "hint" },
+          "Its coding agent finds them in ~/.agents/skills, within a few minutes of a change.",
         )
-      : emptyCard(
-          "No skills yet",
-          subject.can_edit ? "Choose skills to give it." : "Its owner or an administrator can give it skills.",
-        ),
-    h("div", { class: "hint" }, where),
+      : null,
   );
 }
 
-async function chooseSkills(ctx, subject) {
+/** addSkills offers the organisation's skills that subject lacks. */
+async function addSkills(ctx, subject, given, set) {
   const all = (await api.skills()).data || [];
-  const chosen = new Set((subject.skills || []).map((k) => k.id));
-  const rows = all.map(
-    (k) =>
-      checkRow(k.name, k.description, chosen.has(k.id), {
-        onChange: (e) => (e.target.checked ? chosen.add(k.id) : chosen.delete(k.id)),
-      }).el,
-  );
-  formModal({
-    title: `Skills of ${subject.name}`,
-    wide: true,
-    body: h(
-      "form",
-      {},
-      all.length
-        ? h("div", { class: "stack" }, rows)
-        : empty("The organisation has no skills yet", "Create one in Skills first."),
-    ),
-    submitLabel: "Save",
-    done: "Skills saved",
-    ctx,
-    submit: () => {
-      const ids = all.filter((k) => chosen.has(k.id)).map((k) => k.id);
-      return api.setSkills(subject, ids);
-    },
+  const has = new Set(given.map((k) => k.id));
+  addModal(ctx, {
+    title: `Add skills to ${subject.name}`,
+    choices: all.filter((k) => !has.has(k.id)).map((k) => ({ name: k.id, label: k.name, hint: k.description })),
+    none: all.length
+      ? ["It has every skill already", "Create another in Skills first."]
+      : ["The organisation has no skills yet", "Create one in Skills first."],
+    add: (ids) => set([...has, ...ids]),
   });
 }

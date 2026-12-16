@@ -82,11 +82,11 @@ export async function dashboardView(ctx) {
       }),
       listCard({
         title: "Coming up",
-        tools: link(ctx, "/schedules", "All schedules"),
+        tools: link(ctx, "/triggers", "All triggers"),
         rows: upcoming.map((u) =>
           miniRow(
             ctx,
-            agentPath(u.agent_id, "schedules"),
+            agentPath(u.agent_id, "triggers"),
             u.schedule_name,
             u.agent_name,
             stamp(u.next_run_at, { ahead: true, cls: "muted nowrap" }),

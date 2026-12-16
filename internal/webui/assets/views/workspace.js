@@ -1,5 +1,5 @@
-// One workspace: its state and controls, how to reach it, its settings, its
-// connectors and what it printed.
+// One workspace: its state and controls, how to reach it, its tools, what it
+// printed and its settings.
 
 import { api } from "../api.js";
 import {
@@ -43,8 +43,7 @@ import {
   loadMachine,
 } from "../common.js";
 import { noRuntime } from "./agents.js";
-import { bindingsTab } from "./bindings.js";
-import { skillsTab } from "./skills.js";
+import { toolsTab } from "./tools.js";
 import { logPane } from "./logs.js";
 import { workspaceForm, connectSteps } from "./workspaces.js";
 import { agentCostCard } from "./billing.js";
@@ -70,10 +69,9 @@ export async function workspaceView(ctx) {
         view: overviewTab,
         tools: (ctx) => rangePicker(ctx, currentRange()),
       },
-      { value: "settings", label: "Settings", view: settingsTab },
-      { value: "skills", label: "Skills", count: (w.skills || []).length, view: skillsTab },
-      { value: "connectors", label: "Connectors", count: (w.bindings || []).length, view: bindingsTab },
+      { value: "tools", label: "Tools", view: toolsTab, aliases: ["skills", "connectors"] },
       { value: "logs", label: "Logs", view: logPane },
+      { value: "settings", label: "Settings", view: settingsTab },
     ],
     (tab) => workspacePath(w.id, tab),
     w,

@@ -488,6 +488,8 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, p Principal
 		ID: id.New("agt"), OrgID: p.OrgID, OwnerID: p.UserID, OwnerEmail: p.Email, OwnerName: p.Name,
 		Access: store.AccessOwner, Enabled: true,
 		Builtins: []string{protocol.BuiltinMemory, protocol.BuiltinFiles},
+		// No MCP servers until someone adds them, or chooses all.
+		MCPServers: []string{},
 	}
 	if err := s.setOwner(r, p, &a, in.OwnerID); err != nil {
 		return err

@@ -32,7 +32,7 @@ import { agentsView } from "./views/agents.js";
 import { agentView } from "./views/agent.js";
 import { squadsView, squadView } from "./views/squads.js";
 import { tasksView, taskView } from "./views/tasks.js";
-import { schedulesView } from "./views/schedules.js";
+import { triggersView } from "./views/triggers.js";
 import { workspacesView } from "./views/workspaces.js";
 import { workspaceView } from "./views/workspace.js";
 import { keyView } from "./views/keys.js";
@@ -97,22 +97,22 @@ const routes = [
   },
   // What the agents did, as on Keera Gateway.
   {
-    path: "/tasks",
+    path: "/triggers",
     group: "Work",
-    label: "Tasks",
-    icon: "tasks",
-    view: tasksView,
-    perOrg: "Tasks",
-    detail: { label: "Task", view: taskView },
+    label: "Triggers",
+    icon: "triggers",
+    view: triggersView,
+    perOrg: "Triggers",
   },
+  // The page Triggers took over.
   {
-    path: "/workspaces",
+    path: "/schedules",
     group: "Work",
-    label: "Workspaces",
-    icon: "workspace",
-    view: workspacesView,
-    perOrg: "Workspaces",
-    detail: { label: "Workspace", view: workspaceView, sub: true },
+    label: "Triggers",
+    icon: "triggers",
+    view: triggersView,
+    perOrg: "Triggers",
+    under: "/triggers",
   },
   {
     path: "/squads",
@@ -124,21 +124,13 @@ const routes = [
     detail: { label: "Squad", view: squadView },
   },
   {
-    path: "/schedules",
+    path: "/workspaces",
     group: "Work",
-    label: "Schedules",
-    icon: "schedules",
-    view: schedulesView,
-    perOrg: "Schedules",
-  },
-  {
-    path: "/skills",
-    group: "Organisation",
-    label: "Skills",
-    icon: "skills",
-    view: skillsView,
-    perOrg: "Skills",
-    detail: { label: "Skill", view: skillView },
+    label: "Workspaces",
+    icon: "workspace",
+    view: workspacesView,
+    perOrg: "Workspaces",
+    detail: { label: "Workspace", view: workspaceView, sub: true },
   },
   {
     path: "/connectors",
@@ -159,14 +151,41 @@ const routes = [
     perOrg: "Connectors",
     under: "/connectors",
   },
-  // Tasks and machine cost, grouped, as Usage on Keera Gateway.
+  {
+    path: "/skills",
+    group: "Organisation",
+    label: "Skills",
+    icon: "skills",
+    view: skillsView,
+    perOrg: "Skills",
+    detail: { label: "Skill", view: skillView },
+  },
+  // What agents did, and what it cost, as Activity on Keera Gateway.
+  {
+    path: "/tasks",
+    group: "Activity",
+    label: "Tasks",
+    icon: "tasks",
+    view: tasksView,
+    perOrg: "Tasks",
+    detail: { label: "Task", view: taskView },
+  },
+  // Tasks and machine cost, summed for the organisation, whoever reads it.
   {
     path: "/usage",
-    group: "Administration",
+    group: "Activity",
     label: "Usage",
     icon: "usage",
     view: usageView,
     perOrg: "Tasks and machine costs",
+  },
+  {
+    path: "/audit",
+    group: "Administration",
+    label: "Audit log",
+    icon: "audit",
+    view: auditView,
+    perOrg: "Audit log entries",
     admin: true,
   },
   // Only on a deployment that bills machine time.
@@ -179,15 +198,6 @@ const routes = [
     perOrg: "Machine costs",
     admin: true,
     needs: "billing",
-  },
-  {
-    path: "/audit",
-    group: "Administration",
-    label: "Audit log",
-    icon: "audit",
-    view: auditView,
-    perOrg: "Audit log entries",
-    admin: true,
   },
   {
     path: "/organisations",

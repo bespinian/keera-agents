@@ -19,10 +19,17 @@ import {
   busyButton,
   toast,
   confirm,
+  iconButton,
+  formModal,
+  checkRow,
+  ticked,
+  empty,
+  emptyCard,
   actionCard,
   money,
   every,
   plural,
+  sectionHead,
 } from "./ui.js";
 import { api, found } from "./api.js";
 import { areaChart } from "./chart.js";
@@ -180,13 +187,108 @@ export const EXPERIENCES = {
   vscode: { name: "VS Code", icon: icons.code, what: "VS Code in your browser, with the Cline coding agent." },
 };
 
+/** section is a titled part of a tab: its title, an action beside it, such
+ *  as a button for those who may change it, and what it holds. */
+export function section(title, action, ...body) {
+  return h("div", { class: "stack", style: { gap: "12px" } }, sectionHead(title, action, { margin: "0" }), ...body);
+}
+
+/** listSection is a section of items in a card, or what empty, a title and
+ *  a body, says when it has none. after goes below, such as a hint. */
+export function listSection(title, action, items, empty, ...after) {
+  return section(
+    title,
+    action,
+    items.length ? h("div", { class: "card" }, h("div", { class: "mini-list" }, items)) : emptyCard(...empty),
+    ...after,
+  );
+}
+
+/** listItem is one row of a listSection: a name, a line on what it is, and
+ *  on the right its state and actions. */
+export function listItem(name, what, ...end) {
+  return h(
+    "div",
+    { class: "mini-row" },
+    h(
+      "div",
+      { class: "stack", style: { minWidth: "0" } },
+      h("span", { class: "mini-title" }, name),
+      h("span", { class: "faint small" }, what),
+    ),
+    h("div", { class: "row-tight" }, end),
+  );
+}
+
+/** addButton opens a section's form to add to it, such as more skills. */
+export function addButton(label, onClick) {
+  return h("button", { class: "btn", onClick }, icon(icons.plus), label);
+}
+
+/** removeButton removes name from machine, an agent or a workspace, once
+ *  the person agrees. effect says what that changes. */
+export function removeButton(ctx, machine, name, effect, remove) {
+  return iconButton(
+    icons.trash,
+    "Remove",
+    () =>
+      confirm({
+        title: `Remove ${name} from ${machine.name}?`,
+        body: effect,
+        confirmLabel: "Remove",
+        danger: true,
+        onConfirm: remove,
+        done: "Removed",
+        ctx,
+      }),
+    { danger: true, label: `Remove ${name}` },
+  );
+}
+
+/** addModal offers choices, each { name, label, hint }, to tick and add.
+ *  add(names) saves those ticked. none is the empty state's title and
+ *  body, for when there is nothing left to add. */
+export function addModal(ctx, { title, choices, none, add, done = "Added" }) {
+  const rows = choices.map((c) => ({ name: c.name, ...checkRow(c.label, c.hint, false) }));
+  formModal({
+    title,
+    wide: true,
+    body: h(
+      "form",
+      {},
+      rows.length
+        ? h(
+            "div",
+            { class: "stack" },
+            rows.map((x) => x.el),
+          )
+        : empty(...none),
+    ),
+    submitLabel: "Add",
+    done,
+    ctx,
+    submit: () => {
+      const names = ticked(rows);
+      if (!names.length) throw { message: "Tick at least one to add." };
+      return add(names);
+    },
+  });
+}
+
+/** sections is a tab of several sections, set apart. */
+export function sections(...parts) {
+  return h("div", { class: "stack", style: { gap: "28px" } }, ...parts);
+}
+
 /** detailTabs is a screen's tab strip and the panel under it. Each item is
- *  { value, label, count, view, tools }, and view(ctx, subject) builds its
- *  panel. tools(ctx), if given, are controls beside the tabs while that tab
- *  is open, such as a time range. The first tab is the default.
+ *  { value, label, count, view, tools, aliases }, and view(ctx, subject)
+ *  builds its panel. tools(ctx), if given, are controls beside the tabs while
+ *  that tab is open, such as a time range. aliases name tabs it took over, so
+ *  old links still open it. The first tab is the default.
  *  ctx.showTab, given to the views, opens another. */
 export function detailTabs(ctx, items, pathOf, subject) {
-  let current = items.some((t) => t.value === ctx.sub) ? ctx.sub : items[0].value;
+  const named = items.find((t) => t.value === ctx.sub || (t.aliases || []).includes(ctx.sub));
+  let current = named ? named.value : items[0].value;
 
   // Each tab may leave something running, such as the log stream.
   const teardown = [];

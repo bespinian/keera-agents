@@ -1,6 +1,6 @@
-// One agent: its state and controls, and a tab each for what it is, how it
-// is set up, where it takes work, when it runs, what it did and what it
-// printed.
+// One agent: its state and controls, and a tab each for what it is, what it
+// did, where it takes work, what it may use, what it printed and how it is
+// set up.
 
 import { api } from "../api.js";
 import {
@@ -19,7 +19,6 @@ import {
   icons,
   listHead,
   gone,
-  banner,
   confirm,
   link,
   card,
@@ -28,16 +27,16 @@ import {
   miniRow,
   isAdmin,
   plural,
-  sectionHead,
   avatarOf,
   agentIconPath,
   currentRange,
   rangeOf,
   rangePicker,
+  kindMark,
+  brandMark,
 } from "../ui.js";
 import {
   agentStatePill,
-  BUILTINS,
   ACCESS,
   taskStatePill,
   firstLine,
@@ -57,13 +56,17 @@ import {
   machineButtons,
   deleteMachineCard,
   loadMachine,
+  section,
+  sections,
+  listSection,
+  addButton,
 } from "../common.js";
 import { agentForm, noRuntime } from "./agents.js";
-import { bindingsTab } from "./bindings.js";
-import { skillsTab } from "./skills.js";
+import { loadConnectors, bindingsSection, bringsWork } from "./bindings.js";
+import { toolsTab } from "./tools.js";
 import { scheduleTable, openScheduleEditor } from "./schedules.js";
 import { taskList, giveTask } from "./tasks.js";
-import { stepList } from "./firstrun.js";
+import { stepList, flowFigure } from "./firstrun.js";
 import { logPane } from "./logs.js";
 import { agentCostCard } from "./billing.js";
 
@@ -85,15 +88,21 @@ export async function agentView(ctx) {
         value: "overview",
         label: "Overview",
         view: overviewTab,
-        tools: (ctx) => rangePicker(ctx, currentRange()),
+        // A new agent's overview has no figures to pick a range for.
+        tools: isNew(agent) ? null : (ctx) => rangePicker(ctx, currentRange()),
       },
-      { value: "settings", label: "Settings", view: settingsTab },
-      { value: "skills", label: "Skills", count: (agent.skills || []).length, view: skillsTab },
-      { value: "connectors", label: "Connectors", count: (agent.bindings || []).length, view: bindingsTab },
-      { value: "schedules", label: "Schedules", count: (agent.schedules || []).length, view: schedulesTab },
       { value: "tasks", label: "Tasks", view: (ctx) => h("div", {}, taskList(ctx, { agentID: ctx.param })) },
-      // Only its owner and administrators may read its logs.
+      {
+        value: "triggers",
+        label: "Triggers",
+        count: (agent.bindings || []).filter((b) => bringsWork(b.mode)).length + (agent.schedules || []).length,
+        view: workTab,
+        aliases: ["work", "connectors", "schedules"],
+      },
+      { value: "tools", label: "Tools", view: toolsTab, aliases: ["skills"] },
+      // Only its owner and administrators may read its logs or change it.
       agent.can_edit ? { value: "logs", label: "Logs", view: logPane } : null,
+      agent.can_edit ? { value: "settings", label: "Settings", view: settingsTab } : null,
     ].filter(Boolean),
     (tab) => agentPath(agent.id, tab),
     agent,
@@ -146,18 +155,18 @@ function head(ctx, agent) {
 }
 
 async function overviewTab(ctx, agent) {
+  if (isNew(agent)) return h("div", {}, agentFlow(agent), getStarted(ctx, agent));
   const stats = agent.stats || {};
   const since = currentRange();
   const period = rangeOf(since).long.toLowerCase();
   // What its machine costs, for those who can change its size.
   const showCost = ctx.state.me.billing && agent.can_edit;
-  const [recentRes, act, cost, squadsRes] = await Promise.all([
+  const [recentRes, act, cost, squads] = await Promise.all([
     api.tasks({ agent_id: agent.id, limit: 8 }).catch(() => ({ data: [] })),
     api.agentActivity(agent.id, since),
     showCost ? api.machineCost(agent).catch(() => null) : null,
-    api.squads().catch(() => ({ data: [] })),
+    squadsOf(agent),
   ]);
-  const squads = (squadsRes.data || []).filter((q) => q.members.some((m) => m.id === agent.id));
   const keyLink = gatewayKeyLink(ctx, agent);
   const recent = recentRes.data || [];
   const tasks = act.tasks || {};
@@ -165,8 +174,6 @@ async function overviewTab(ctx, agent) {
   return h(
     "div",
     { class: "grid" },
-    // A new agent says how to put it to work, until its first task.
-    !stats.last_task_at && !recent.length && agent.can_edit ? getStarted(ctx, agent) : null,
     h(
       "div",
       { class: "grid grid-4" },
@@ -194,40 +201,7 @@ async function overviewTab(ctx, agent) {
             // machine and dates.
             fact("Owner", ownerLink(ctx, agent)),
             fact("Model", gatewayModelLink(ctx, agent.model)),
-            agent.transcription_model || (agent.ask_models || []).length
-              ? fact(
-                  "Other models",
-                  h(
-                    "div",
-                    { class: "wrap-chips" },
-                    agent.transcription_model ? pill(`${agent.transcription_model} (transcription)`) : null,
-                    (agent.ask_models || []).map((m) => pill(`${m} (to ask)`)),
-                  ),
-                )
-              : null,
             keyLink ? fact("API key", keyLink) : null,
-            (agent.builtins || []).length
-              ? fact(
-                  "Tools",
-                  h(
-                    "div",
-                    { class: "wrap-chips" },
-                    agent.builtins.map((b) => pill((BUILTINS[b] || [b])[0])),
-                  ),
-                )
-              : null,
-            agent.mcp_servers
-              ? fact(
-                  "MCP servers",
-                  agent.mcp_servers.length
-                    ? h(
-                        "div",
-                        { class: "wrap-chips" },
-                        agent.mcp_servers.map((m) => pill(m)),
-                      )
-                    : h("span", { class: "faint" }, "None"),
-                )
-              : null,
             fact(
               "Who may give it work",
               agent.access === "people"
@@ -285,25 +259,80 @@ async function overviewTab(ctx, agent) {
   );
 }
 
-/** getStarted is what a new agent's owner does next: where it works, when,
- *  and its first task. */
+/** isNew is whether an agent has never had a task, and the person may set
+ *  it up. Its overview then shows how to put it to work, since its stats and
+ *  task lists would all be empty. */
+function isNew(agent) {
+  return !(agent.stats || {}).last_task_at && agent.can_edit;
+}
+
+// A side of the agent's graphic shows this many, then how many more.
+const FLOW_MAX = 4;
+
+/** agentFlow is the agent's own graphic: where its work comes from and what
+ *  it works in, so far. It fills in as the steps below it are done. */
+function agentFlow(agent) {
+  const bindings = agent.bindings || [];
+  const bound = (b) => ({ label: b.label || b.connection_name, mark: kindMark(b.kind) });
+  const from = [
+    ...bindings.filter((b) => bringsWork(b.mode)).map(bound),
+    ...(agent.schedules || []).map((sc) => ({ label: sc.description, mark: icon(icons.schedules) })),
+  ];
+  const to = bindings.filter((b) => !bringsWork(b.mode)).map(bound);
+  const builtins = (agent.builtins || []).length;
+  return flowFigure({
+    from: capped(from, { label: "A chat, folder or mailbox", mark: icon(icons.triggers), empty: true }),
+    to: [
+      ...capped(to, { label: "A service, if it needs one", mark: icon(icons.tool), empty: true }, FLOW_MAX - 1),
+      // Keera Gateway carries the same mark as Keera Agents.
+      { label: "Keera Gateway", mark: brandMark(18) },
+    ],
+    mark: avatarOf(agent.name, { agent: true, icon: agent.icon, large: true }),
+    name: agent.name,
+    facts: [
+      { label: agent.model, icon: icons.cloud },
+      agent.instructions ? { label: "Instructions", icon: icons.docs } : null,
+      builtins ? { label: `${builtins} built-in ${plural(builtins, "tool")}`, icon: icons.tool } : null,
+      { label: "Own machine", icon: icons.terminal },
+    ].filter(Boolean),
+    caption:
+      "The chats, folders, mailboxes and schedules it takes work from show on the left. " +
+      "The services it may use, from its Tools tab, show on the right.",
+  });
+}
+
+/** capped is items cut to max, the last saying how many more, or empty
+ *  alone when there are none. */
+function capped(items, empty, max = FLOW_MAX) {
+  if (!items.length) return [empty];
+  if (items.length <= max) return items;
+  const more = items.length - max + 1;
+  return [...items.slice(0, max - 1), { label: `${more} more`, mark: icon(icons.more) }];
+}
+
+/** getStarted is what a new agent's owner does next, in the order of its
+ *  graphic: where its work comes from, what it works in, and its first task. */
 function getStarted(ctx, agent) {
   const chatURL = ctx.state.me.chat_url;
+  const bindings = agent.bindings || [];
   return stepList([
     {
-      title: "Connect it where it works",
-      icon: icons.connections,
-      done: (agent.bindings || []).length > 0,
-      body: "A chat it answers in, a folder it watches, or a repository it codes in.",
-      action: { label: "Open Connectors", run: () => ctx.showTab("connectors") },
+      title: "Choose where its work comes from",
+      icon: icons.triggers,
+      done: bindings.some((b) => bringsWork(b.mode)) || (agent.schedules || []).length > 0,
+      body:
+        "On its Triggers tab: a chat it answers in, a folder or mailbox whose new items become its tasks, " +
+        "or a schedule.",
+      action: { label: "Open Triggers", run: () => ctx.showTab("triggers") },
     },
     {
-      title: "Run it on a schedule, if you like",
-      icon: icons.schedules,
-      done: (agent.schedules || []).length > 0,
-      body: "If it should work on its own, such as a summary every morning.",
-      action: { label: "Add a schedule", run: () => ctx.showTab("schedules") },
-      // Optional, so never the step to do next.
+      title: "Choose the services it works in, if it needs any",
+      icon: icons.tool,
+      done: bindings.some((b) => !bringsWork(b.mode)),
+      body: "On its Tools tab: services such as Google Drive, GitHub or Jira that it may read or change.",
+      action: { label: "Open Tools", run: () => ctx.showTab("tools") },
+      // Many agents need only their built-in tools, so it is never the step
+      // to do next.
       skipped: true,
     },
     {
@@ -344,9 +373,6 @@ export function taskRow(ctx, t, { agent = false } = {}) {
 }
 
 async function settingsTab(ctx, agent) {
-  if (!agent.can_edit) {
-    return banner("info", "Only its owner or an administrator can change this agent.");
-  }
   const form = await agentForm(ctx, agent);
   const settings = settingsCard(
     ctx,
@@ -407,26 +433,47 @@ function takeOverCard(ctx, agent) {
   );
 }
 
-function schedulesTab(ctx, agent) {
-  const schedules = agent.schedules || [];
-  return h(
-    "div",
-    { class: "stack", style: { gap: "12px" } },
-    sectionHead(
-      `${schedules.length} ${plural(schedules.length, "schedule")}`,
-      agent.can_edit
-        ? h(
-            "button",
-            {
-              class: "btn btn-primary",
-              onClick: () => openScheduleEditor(ctx, { agent, onSaved: ctx.reload }),
-            },
-            icon(icons.plus),
-            "New schedule",
-          )
-        : null,
-      { margin: "0" },
+/** workTab is where the agent takes work: schedules, chats, watched folders
+ *  and mailboxes, and squads. */
+async function workTab(ctx, agent) {
+  const [connectors, squads] = await Promise.all([loadConnectors(), squadsOf(agent)]);
+  return sections(
+    schedulesSection(ctx, agent),
+    bindingsSection(ctx, agent, connectors, { work: true, title: "Channels" }),
+    squadsSection(ctx, agent, squads),
+  );
+}
+
+/** squadsOf is the squads the agent is in, or none when they cannot be
+ *  read. */
+async function squadsOf(agent) {
+  const res = await api.squads().catch(() => ({ data: [] }));
+  return (res.data || []).filter((q) => q.members.some((m) => m.id === agent.id));
+}
+
+function schedulesSection(ctx, agent) {
+  return section(
+    "Schedules",
+    agent.can_edit ? addButton("Create schedule", () => openScheduleEditor(ctx, { agent, onSaved: ctx.reload })) : null,
+    scheduleTable(ctx, agent.schedules || [], { agent, onChange: ctx.reload }),
+  );
+}
+
+/** squadsSection lists the squads the agent takes cards from. Members are
+ *  chosen on a squad's page. */
+function squadsSection(ctx, agent, squads) {
+  return listSection(
+    "Squads",
+    null,
+    squads.map((q) =>
+      miniRow(
+        ctx,
+        squadPath(q.id),
+        q.name,
+        firstLine(q.goal, 90) || `${q.members.length} ${plural(q.members.length, "member")}`,
+        q.lead_id === agent.id ? pill("Lead", "accent") : null,
+      ),
     ),
-    scheduleTable(ctx, schedules, { agent, onChange: ctx.reload }),
+    ["In no squad", ["Add it to one on the squad's page, under ", link(ctx, "/squads", "Squads"), "."]],
   );
 }

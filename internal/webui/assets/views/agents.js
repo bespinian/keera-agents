@@ -16,10 +16,7 @@ import {
   dash,
   num,
   banner,
-  replace,
   fold,
-  checkRow,
-  ticked,
   francs,
   microsOf,
   splitList,
@@ -37,7 +34,6 @@ import {
   projectOwnerRows,
   stateNote,
   AGENT_STATES,
-  BUILTINS,
   ACCESS,
 } from "../common.js";
 
@@ -205,7 +201,6 @@ export async function openNewAgent(ctx) {
 export async function agentForm(ctx, agent) {
   const me = ctx.state.me;
   const a = agent || {
-    builtins: ["memory", "files"],
     access: "owner",
     allowed_emails: [],
   };
@@ -241,65 +236,6 @@ export async function agentForm(ctx, agent) {
   const listModels = () => fillModels(model, catalog.models || [], agent && agent.model);
   listModels();
 
-  // Other models it may use as tools.
-  const transcription = h("select", { class: "select" });
-  const transcriptionHint = h("div", { class: "hint" });
-  const askGrid = h("div", { class: "check-grid" });
-  let asks = [];
-  function fillToolModels(keepT, keepAsk) {
-    const speech = (catalog.transcription_models || []).map((m) => m.alias);
-    replace(
-      transcription,
-      h("option", { value: "" }, "None"),
-      speech.map((alias) => h("option", { value: alias, selected: alias === keepT }, alias)),
-      keepT && !speech.includes(keepT)
-        ? h("option", { value: keepT, selected: true }, `${keepT} (no longer allowed)`)
-        : null,
-    );
-    transcriptionHint.textContent = speech.length
-      ? "Turns recordings in its folders into text, such as for meeting minutes."
-      : "This project allows no transcription model.";
-    asks = aliasChecks(
-      askGrid,
-      (catalog.models || []).map((m) => m.alias),
-      keepAsk,
-    );
-  }
-  fillToolModels(a.transcription_model || "", a.ask_models || []);
-  const otherModels = fold(
-    "Other models",
-    field("Transcription", transcription, transcriptionHint),
-    field(
-      "Models it may ask",
-      askGrid,
-      "It sends them a question and reads the answer, such as for a second opinion or work another model does better.",
-    ),
-  );
-  otherModels.open = Boolean(a.transcription_model || (a.ask_models || []).length);
-
-  // The gateway's MCP servers it may call. null is all the project allows.
-  const mcpAll = checkRow("All the project allows", "Also servers added to it later.", a.mcp_servers == null);
-  const mcpGrid = h("div", { class: "check-grid" });
-  const mcpHint = h("div", { class: "hint" });
-  let servers = [];
-  function fillServers(keep) {
-    const allowed = (catalog.mcp_servers || []).map((m) => m.alias);
-    servers = aliasChecks(mcpGrid, allowed, keep);
-    mcpHint.textContent = allowed.length
-      ? "It calls their tools through Keera Gateway, which enforces this list."
-      : "This project allows no MCP server.";
-  }
-  fillServers(a.mcp_servers || []);
-  const syncServers = () => {
-    mcpGrid.hidden = mcpAll.input.checked;
-    // Choosing starts from what it had, so unticking one is enough.
-    if (!mcpAll.input.checked && !ticked(servers).length) servers.forEach((x) => (x.input.checked = true));
-  };
-  mcpAll.input.addEventListener("change", syncServers);
-  mcpGrid.hidden = mcpAll.input.checked;
-  const mcp = fold("MCP servers", field("It may call", h("div", {}, mcpAll.el, mcpGrid), mcpHint));
-  mcp.open = a.mcp_servers != null;
-
   const { project, owner, rows } = projectOwnerRows({
     me,
     catalog,
@@ -313,14 +249,7 @@ export async function agentForm(ctx, agent) {
     onCatalog: (c) => {
       catalog = c;
       listModels();
-      fillToolModels(transcription.value, ticked(asks));
-      fillServers(ticked(servers));
     },
-  });
-
-  const tools = (me.builtins && me.builtins.length ? me.builtins : Object.keys(BUILTINS)).map((b) => {
-    const [label, hint] = BUILTINS[b] || [b, ""];
-    return { name: b, ...checkRow(label, hint, (a.builtins || []).includes(b)) };
   });
 
   const access = h(
@@ -387,16 +316,6 @@ export async function agentForm(ctx, agent) {
     // as in a team chat.
     field("Who may give it work", access, accessHint),
     emailsField,
-    field(
-      "Tools",
-      h(
-        "div",
-        { class: "check-grid" },
-        tools.map((t) => t.el),
-      ),
-    ),
-    mcp,
-    otherModels,
     machine.el,
     fold(
       "Advanced",
@@ -434,10 +353,6 @@ export async function agentForm(ctx, agent) {
       description: description.value.trim(),
       instructions: instructions.value.trim(),
       model: model.value,
-      builtins: tools.filter((t) => t.input.checked).map((t) => t.name),
-      transcription_model: transcription.value,
-      ask_models: ticked(asks),
-      mcp_servers: mcpAll.input.checked ? null : ticked(servers),
       max_steps: steps,
       access: access.value,
       allowed_emails: access.value === "people" ? list : [],
@@ -446,25 +361,25 @@ export async function agentForm(ctx, agent) {
     };
     if (project) body.project_id = project.value;
     if (owner) body.owner_id = owner.value;
+    // Another project may not allow all its other models and MCP servers,
+    // which are set on its Tools tab. Those it does not allow are dropped,
+    // so the move does not fail on them.
+    if (agent && project && project.value !== agent.project_id) Object.assign(body, allowedTools(agent, catalog));
     return body;
   }
 
   return { el, values, cost: machine.cost };
 }
 
-/** aliasChecks fills grid with a checkbox for each allowed alias, ticked if
- *  in keep. One in keep taken away since stays, marked, so saving does not
- *  drop it unasked. */
-function aliasChecks(grid, allowed, keep) {
-  const gone = keep.filter((alias) => !allowed.includes(alias));
-  const rows = [...allowed, ...gone].map((alias) => ({
-    name: alias,
-    ...checkRow(gone.includes(alias) ? `${alias} (no longer allowed)` : alias, "", keep.includes(alias)),
-  }));
-  replace(
-    grid,
-    rows.map((x) => x.el),
-  );
-  return rows;
+/** allowedTools are the agent's other models and MCP servers that catalog,
+ *  a project's, allows. */
+function allowedTools(a, catalog) {
+  const aliases = (refs) => (refs || []).map((m) => m.alias);
+  const models = [...aliases(catalog.models), ...aliases(catalog.transcription_models)];
+  const servers = aliases(catalog.mcp_servers);
+  return {
+    models: (a.models || []).filter((m) => models.includes(m)),
+    // null, every server the project allows, holds in any project.
+    mcp_servers: a.mcp_servers == null ? null : a.mcp_servers.filter((m) => servers.includes(m)),
+  };
 }
-

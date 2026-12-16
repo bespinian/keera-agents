@@ -710,6 +710,27 @@ func TestAgentIcon(t *testing.T) {
 	}
 }
 
+// An agent's MCP servers keep none apart from all: an empty list is none,
+// and nil every one its project allows.
+func TestMCPServersKeepNoneApartFromAll(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	a := newAgent(t, st, "org_a", "Scout")
+	if a.MCPServers != nil {
+		t.Fatalf("an agent made without a list has %q, want all (nil)", a.MCPServers)
+	}
+	for _, want := range [][]string{{}, {"github"}, nil} {
+		a.MCPServers = want
+		got, err := st.UpdateAgent(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.MCPServers == nil) != (want == nil) || !slices.Equal(got.MCPServers, want) {
+			t.Errorf("MCP servers %q came back as %q", want, got.MCPServers)
+		}
+	}
+}
+
 func newWorkspace(t *testing.T, st *Store, org, owner, name string) Agent {
 	t.Helper()
 	a, err := st.CreateAgent(context.Background(), Agent{

@@ -155,6 +155,8 @@ export const api = {
   workspaceActivity: (id, since) => get(V1 + path`/workspaces/${id}/activity` + query({ since })),
   createAgent: (body) => post(V1 + "/agents", body),
   updateAgent: (id, body) => patch(V1 + path`/agents/${id}`, body),
+  // updateMachine saves changes to an agent or a workspace.
+  updateMachine: (m, body) => patch(machine(m), body),
   // An administrator becomes the owner, as when the owner left.
   takeOverAgent: (id) => post(V1 + path`/agents/${id}/take-over`),
   giveTask: (id, prompt) => post(V1 + path`/agents/${id}/tasks`, { prompt }),
@@ -168,6 +170,8 @@ export const api = {
   addBinding: (m, body) => post(machine(m) + "/bindings", body),
   // Gives exactly these skills, by id.
   setSkills: (m, skills) => put(machine(m) + "/skills", { skills }),
+  // modes, if given, keeps the bindings of those modes.
+  bindings: (modes) => get(V1 + "/bindings" + query({ mode: (modes || []).join(",") })),
   updateBinding: (id, body) => patch(V1 + path`/bindings/${id}`, body),
   deleteBinding: (id) => del(V1 + path`/bindings/${id}`),
 

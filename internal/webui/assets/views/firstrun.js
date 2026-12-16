@@ -30,7 +30,7 @@ export function firstRun(ctx, setup, agents) {
       body:
         "Connectors let agents take work from Teams, Google Chat or Slack, " +
         "work with files in Google Drive or OneDrive, and use GitHub, Jira " +
-        "and more. Then add them to your agent on its Connectors tab.",
+        "and more. Then add them to your agent on its Triggers or Tools tab.",
       action: admin ? { label: "Open connector catalogue", run: () => ctx.navigate("/connectors/catalogue") } : null,
       skipped: !admin,
       by: "An administrator",
@@ -117,43 +117,48 @@ const flowAgent = [
 /** overview shows what the steps below set up: work comes in from chats and
  *  the panel, and an agent does it with the services it is connected to. */
 function overview() {
+  return flowFigure({
+    from: flowFrom.map(([label, mark]) => ({ label, mark: mark() })),
+    to: flowTo.map(([label, mark]) => ({ label, mark: mark() })),
+    mark: brandMark(40),
+    name: "Your agent",
+    facts: flowAgent.map(([label, path]) => ({ label, icon: path })),
+    caption:
+      "People give an agent work where they already are. It works in its own machine, with the " +
+      "services you connect, and calls its models through Keera Gateway, within its guardrails " +
+      "and budget.",
+  });
+}
+
+/** flowFigure is an agent in the middle, where its work comes from on the
+ *  left and what it works in on the right. from and to are { label, mark,
+ *  empty }: an empty one is a place still to fill. facts are { label, icon }
+ *  under its name. */
+export function flowFigure({ from, to, mark, name, facts, caption }) {
   // A long name is cut short on a narrow screen.
-  const item = (mark, label) => h("div", { class: "flow-item" }, mark, h("span", { title: label }, label));
+  const item = (i) =>
+    h("div", { class: "flow-item" + (i.empty ? " flow-item-empty" : "") }, i.mark, h("span", { title: i.label }, i.label));
   return h(
     "figure",
     { class: "flow" },
     h("div", { class: "flow-head" }, "Work comes from"),
     h("div", { class: "flow-head flow-head-end" }, "It works in"),
-    h(
-      "div",
-      { class: "flow-list flow-tools" },
-      flowFrom.map(([label, mark]) => item(mark(), label)),
-    ),
-    flowLines(flowFrom.length, false),
+    h("div", { class: "flow-list flow-tools" }, from.map(item)),
+    flowLines(from.length, false),
     h(
       "div",
       { class: "flow-gateway" },
-      brandMark(40),
-      h("strong", {}, "Your agent"),
+      mark,
+      h("strong", {}, name),
       h(
         "ul",
         {},
-        flowAgent.map(([label, path]) => h("li", {}, icon(path), label)),
+        facts.map((f) => h("li", {}, icon(f.icon), f.label)),
       ),
     ),
-    flowLines(flowTo.length, true),
-    h(
-      "div",
-      { class: "flow-list flow-models" },
-      flowTo.map(([label, mark]) => item(mark(), label)),
-    ),
-    h(
-      "figcaption",
-      { class: "hint" },
-      "People give an agent work where they already are. It works in its own machine, with the " +
-        "services you connect, and calls its models through Keera Gateway, within its guardrails " +
-        "and budget.",
-    ),
+    flowLines(to.length, true),
+    h("div", { class: "flow-list flow-models" }, to.map(item)),
+    h("figcaption", { class: "hint" }, caption),
   );
 }
 

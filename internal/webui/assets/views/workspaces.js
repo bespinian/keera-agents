@@ -18,7 +18,6 @@ import {
   plural,
   toast,
   isAdmin,
-  sectionHead,
   iconButton,
   confirm,
   modeTiles,
@@ -34,6 +33,7 @@ import {
   EXPERIENCES,
   shellArg,
   sshHost,
+  section,
 } from "../common.js";
 import { noRuntime } from "./agents.js";
 import { codeBlock } from "../markdown.js";
@@ -272,10 +272,9 @@ export async function workspaceForm(ctx, workspace) {
 
 function sshKeysCard(ctx, keys) {
   const add = h("button", { class: "btn btn-primary", onClick: () => addSSHKey(ctx) }, icon(icons.plus), "Add key");
-  return h(
-    "div",
-    { class: "stack", style: { gap: "12px" } },
-    sectionHead("Your SSH keys", add, { margin: "0" }),
+  return section(
+    "Your SSH keys",
+    add,
     table(
       [
         { label: "Name", cell: (k) => h("strong", {}, k.name || "Key") },

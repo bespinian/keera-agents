@@ -1959,6 +1959,12 @@ a.pill-button:hover {
   height: 16px;
   border-radius: 4px;
 }
+/* A place still to fill, such as an agent's first chat. */
+.flow-item-empty {
+  color: var(--faint);
+  background: transparent;
+  border-style: dashed;
+}
 .flow-lines {
   grid-row: 2;
   display: block;
@@ -1988,6 +1994,20 @@ a.pill-button:hover {
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
+}
+/* An agent's own graphic: its icon and name stand out more than the brand's.
+   The icon sits on the box's own colour, so it takes the page's. */
+.flow-gateway > .avatar {
+  width: 52px;
+  height: 52px;
+  background: var(--surface);
+}
+.flow-gateway > .avatar svg {
+  width: 26px;
+  height: 26px;
+}
+.flow-gateway > .avatar + strong {
+  font-size: 17px;
 }
 .flow-gateway ul {
   display: grid;
