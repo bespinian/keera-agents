@@ -790,6 +790,33 @@ func (s *Server) bind(w http.ResponseWriter, r *http.Request, p Principal, a sto
 	return writeJSON(w, http.StatusCreated, b)
 }
 
+// listBindings is what the organisation's agents are connected to, such as
+// every chat and watched folder for the Triggers page. ?mode=chat,watch
+// keeps those modes. Someone else's workspace is left out, as it is from
+// the workspaces list.
+func (s *Server) listBindings(w http.ResponseWriter, r *http.Request, p Principal) error {
+	var modes []string
+	if m := r.URL.Query().Get("mode"); m != "" {
+		modes = strings.Split(m, ",")
+	}
+	all, err := s.st.OrgBindings(r.Context(), p.OrgID, modes)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"data": visibleBindings(p, all)})
+}
+
+// visibleBindings keeps the bindings of machines the caller may see.
+func visibleBindings(p Principal, all []store.Binding) []store.Binding {
+	seen := make([]store.Binding, 0, len(all))
+	for _, b := range all {
+		if seesMachine(p, b.AgentKind, b.AgentOwnerID) {
+			seen = append(seen, b)
+		}
+	}
+	return seen
+}
+
 // updateBinding changes where a binding points and what it does. Its
 // connector stays: another connector is another binding. Of the modes, only
 // read and write trade places, as both use the connector's tools.

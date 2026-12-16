@@ -306,6 +306,8 @@ func permissionTable(f fixture) []check {
 			route: "POST /api/v1/agents/{id}/bindings", id: f.adaAgent,
 			body: map[string]string{"connection_id": f.conn, "target": "random", "mode": "chat"}, other: notFound, member: forbidden,
 		},
+		{route: "GET /api/v1/bindings", other: ok, member: ok},
+		{route: "GET /api/v1/bindings", query: "mode=chat,watch,inbox", other: ok, member: ok},
 		{route: "PATCH /api/v1/bindings/{id}", id: f.adaBinding, body: map[string]string{"label": "Mine"}, other: notFound, member: forbidden},
 		{route: "DELETE /api/v1/bindings/{id}", id: f.adaBinding, other: notFound, member: forbidden},
 		{route: "PUT /api/v1/agents/{id}/skills", id: f.adaAgent, body: map[string]any{"skills": []string{}}, other: notFound, member: forbidden},

@@ -106,12 +106,7 @@ func (s *Server) getConnection(w http.ResponseWriter, r *http.Request, p Princip
 	if err != nil {
 		return err
 	}
-	bindings := make([]store.Binding, 0, len(all))
-	for _, b := range all {
-		if seesMachine(p, b.AgentKind, b.AgentOwnerID) {
-			bindings = append(bindings, b)
-		}
-	}
+	bindings := visibleBindings(p, all)
 	v := s.view(c, len(all))
 	if v.Account, err = s.ownAccount(ctx, p, c); err != nil {
 		return err

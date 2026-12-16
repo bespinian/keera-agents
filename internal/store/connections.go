@@ -181,6 +181,13 @@ func (s *Store) ConnectionBindings(ctx context.Context, connectionID string) ([]
 	return s.queryBindings(ctx, `b.connection_id = $1`, connectionID)
 }
 
+// OrgBindings are the bindings of an organisation's agents and workspaces,
+// of the given modes, or of every mode when none is given.
+func (s *Store) OrgBindings(ctx context.Context, orgID string, modes []string) ([]Binding, error) {
+	return s.queryBindings(ctx, `a.org_id = $1 AND (coalesce(cardinality($2::text[]), 0) = 0 OR b.mode = ANY($2))`,
+		orgID, modes)
+}
+
 // ChatBindings are the agents listening on a connection.
 func (s *Store) ChatBindings(ctx context.Context, connectionID string) ([]Binding, error) {
 	return s.queryBindings(ctx, `b.connection_id = $1 AND b.mode = 'chat' AND a.enabled`, connectionID)

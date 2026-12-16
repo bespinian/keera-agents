@@ -622,6 +622,17 @@ func TestBindingsAndWatches(t *testing.T) {
 	if own, _ := st.Wrote(ctx, a.ID, c.ID, "file-1", written); own {
 		t.Fatal("a pruned write is still remembered")
 	}
+	// The organisation's triggers, and none of another's.
+	if got, err := st.OrgBindings(ctx, "org_a", []string{ModeChat, ModeWatch, ModeInbox}); err != nil ||
+		len(got) != 2 || got[0].Mode != ModeChat || got[1].Mode != ModeWatch {
+		t.Fatalf("OrgBindings of chats and watches = %+v, %v", got, err)
+	}
+	if got, err := st.OrgBindings(ctx, "org_a", nil); err != nil || len(got) != 5 {
+		t.Fatalf("OrgBindings of every mode = %d, %v", len(got), err)
+	}
+	if got, err := st.OrgBindings(ctx, "org_b", nil); err != nil || len(got) != 0 {
+		t.Fatalf("OrgBindings of another organisation = %+v, %v", got, err)
+	}
 	counts, _ := st.BindingCounts(ctx, "org_a")
 	if counts[c.ID] != 5 {
 		t.Fatalf("BindingCounts = %v", counts)

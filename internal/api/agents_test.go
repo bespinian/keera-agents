@@ -30,6 +30,31 @@ func TestHeldByOther(t *testing.T) {
 	}
 }
 
+// Everyone sees agents' bindings, but a workspace's only its owner and
+// administrators.
+func TestVisibleBindings(t *testing.T) {
+	all := []store.Binding{
+		{ID: "bnd_agent", AgentKind: store.KindAgent, AgentOwnerID: "usr_ada"},
+		{ID: "bnd_mine", AgentKind: store.KindWorkspace, AgentOwnerID: "usr_mallory"},
+		{ID: "bnd_theirs", AgentKind: store.KindWorkspace, AgentOwnerID: "usr_ada"},
+	}
+	ids := func(bs []store.Binding) []string {
+		var out []string
+		for _, b := range bs {
+			out = append(out, b.ID)
+		}
+		return out
+	}
+	member := Principal{Me: gateway.Me{UserID: "usr_mallory"}}
+	if got := ids(visibleBindings(member, all)); !slices.Equal(got, []string{"bnd_agent", "bnd_mine"}) {
+		t.Errorf("a member sees %v", got)
+	}
+	admin := Principal{Me: gateway.Me{UserID: "usr_grace", CanAdminOrg: true}}
+	if got := ids(visibleBindings(admin, all)); len(got) != 3 {
+		t.Errorf("an administrator sees %v", got)
+	}
+}
+
 // A kind takes the modes of what it is, and says which when asked for
 // another.
 func TestModesOf(t *testing.T) {
