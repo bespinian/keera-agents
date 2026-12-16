@@ -48,8 +48,9 @@ func TestChatHistory(t *testing.T) {
 	got, err := chatHistory([]chatMessage{
 		msg("system", `"Be brief."`),
 		msg("user", `[{"type":"text","text":"look"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]`),
-		msg("assistant", `"A cat."`),
+		{Role: "assistant", Content: json.RawMessage(`null`), ToolCalls: json.RawMessage(`[{"id":"c1"}]`)},
 		msg("tool", `"tool output"`),
+		msg("assistant", `"A cat."`),
 	})
 	want := []protocol.Turn{
 		{Role: "user", Content: "look\n\n[1 images, not kept in the history]"},
@@ -73,6 +74,38 @@ func TestChatHistory(t *testing.T) {
 	got, _ = chatHistory([]chatMessage{msg("user", `"oldest"`), msg("user", string(big)), msg("assistant", `"newest"`)})
 	if len(got) != 2 || got[1].Content != "newest" {
 		t.Errorf("over the size: %d turns, want the newest two, which fit", len(got))
+	}
+}
+
+// Open WebUI may add its own tool calls and their results after the
+// person's message. The agent answers the message before them.
+func TestPersonsMessage(t *testing.T) {
+	call := chatMessage{Role: "assistant", Content: json.RawMessage(`null`), ToolCalls: json.RawMessage(`[{"id":"c1"}]`)}
+	for name, tc := range map[string]struct {
+		msgs    []chatMessage
+		want    int
+		refused string
+	}{
+		"plain":           {msgs: []chatMessage{msg("system", `"x"`), msg("user", `"hi"`)}, want: 1},
+		"hidden context":  {msgs: []chatMessage{msg("user", `"hi"`), call, msg("tool", `"memories"`), call, msg("tool", `"skills"`)}, want: 0},
+		"none":            {refused: "no messages"},
+		"an answer last":  {msgs: []chatMessage{msg("user", `"hi"`), msg("assistant", `"Hel"`)}, refused: `role is "assistant"`},
+		"only tool calls": {msgs: []chatMessage{call, msg("tool", `"x"`)}, refused: `role is "tool"`},
+		"system last":     {msgs: []chatMessage{msg("user", `"hi"`), msg("system", `"x"`)}, refused: `role is "system"`},
+	} {
+		got, err := personsMessage(tc.msgs)
+		if tc.refused != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.refused) {
+				t.Errorf("%s: %v, want it refused for %q", name, err, tc.refused)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %d, %v; want %d", name, got, err, tc.want)
+		}
+	}
+	if got := roles([]chatMessage{msg("user", `"hi"`), call, msg("tool", `"x"`)}); got != "user,assistant+tool_calls,tool" {
+		t.Errorf("roles = %q", got)
 	}
 }
 

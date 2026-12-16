@@ -31,7 +31,8 @@ import (
 // agent gets the chat from the request, with people's edits and retries,
 // and keeps no copy of its own. Its system messages come as a file: they
 // hold the model's instructions set there, and may hold the text of
-// attached files.
+// attached files. What it adds after the message as calls of its own tools,
+// such as memories, is left out.
 // https://docs.keera.ch/use/agents/#open-webui
 
 const (
@@ -99,7 +100,7 @@ func (s *Server) withConnector(next handler) http.Handler {
 			s.answer(w, gatewayErr(err))
 			return
 		}
-		p := Principal{Me: gateway.Me{UserID: u.ID, Email: u.Email, Name: u.Name, OrgID: c.OrgID}}
+		p := Principal{UserID: u.ID, Email: u.Email, Name: u.Name, OrgID: c.OrgID}
 		if err := next(w, r, p); err != nil {
 			s.answer(w, err)
 		}
@@ -154,8 +155,55 @@ type chatRequest struct {
 }
 
 type chatMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	ToolCalls json.RawMessage `json:"tool_calls"`
+}
+
+// hidden is context Open WebUI adds after the person's message, as a tool
+// call and its result: memories, its skills and the model's knowledge.
+// They are Open WebUI's own tools, which agents do not have.
+func (m chatMessage) hidden() bool {
+	return m.Role == "tool" || (m.Role == "assistant" && len(m.ToolCalls) > 0 && string(m.ToolCalls) != "null")
+}
+
+// personsMessage is the index of the message the agent is to answer: the
+// last, or the last before Open WebUI's hidden context.
+func personsMessage(msgs []chatMessage) (int, error) {
+	i := len(msgs) - 1
+	for i >= 0 && msgs[i].hidden() {
+		i--
+	}
+	switch {
+	case len(msgs) == 0:
+		return 0, badRequest("the request has no messages")
+	case i < 0 || msgs[i].Role != "user":
+		role := msgs[len(msgs)-1].Role
+		if i >= 0 {
+			role = msgs[i].Role
+		}
+		return 0, badRequest(fmt.Sprintf("the last message must be the person's, but its role is %q", role))
+	}
+	return i, nil
+}
+
+// roles is the order of the messages' roles, to log a request that is
+// refused without logging what people wrote.
+func roles(msgs []chatMessage) string {
+	const most = 20
+	var out []string
+	if len(msgs) > most {
+		out = append(out, fmt.Sprintf("(%d more)", len(msgs)-most))
+		msgs = msgs[len(msgs)-most:]
+	}
+	for _, m := range msgs {
+		r := m.Role
+		if m.hidden() && r == "assistant" {
+			r += "+tool_calls"
+		}
+		out = append(out, r)
+	}
+	return strings.Join(out, ",")
 }
 
 // read is the message's text and images. Content is a string, or parts of
@@ -200,18 +248,23 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request, p Principal)
 		}
 		return badRequest("the request is not valid: " + err.Error())
 	}
-	if len(in.Messages) == 0 || in.Messages[len(in.Messages)-1].Role != "user" {
-		return badRequest("the last message must be the person's")
-	}
-	text, images, err := in.Messages[len(in.Messages)-1].read()
-	if err != nil {
-		return err
-	}
 	// Open WebUI asks the chat's model for titles, tags and follow-ups, and
 	// names them in this header. Each would be a task for the agent.
 	if r.Header.Get(taskHeader) != "" {
 		return refuse(http.StatusBadRequest, "not_a_chat_message", "agents answer chat messages only; "+
 			"for titles, tags and follow-ups, choose a model of Keera Gateway as Open WebUI's External Task Model")
+	}
+	var text string
+	var images []string
+	last, err := personsMessage(in.Messages)
+	if err == nil {
+		text, images, err = in.Messages[last].read()
+	}
+	if err != nil {
+		// Only the roles: what people wrote stays out of the log.
+		s.log.Info("refused a message from Open WebUI", "connector", r.PathValue("id"),
+			"roles", roles(in.Messages), "error", err)
+		return err
 	}
 	a, err := s.agentNamed(r, p, in.Model)
 	if err != nil {
@@ -228,7 +281,7 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request, p Principal)
 	if err := s.checkAttachments(r.Context(), p, a, att); err != nil {
 		return err
 	}
-	history, err := chatHistory(in.Messages[:len(in.Messages)-1])
+	history, err := chatHistory(in.Messages[:last])
 	if err != nil {
 		return err
 	}
@@ -317,6 +370,11 @@ func chatHistory(msgs []chatMessage) ([]protocol.Turn, error) {
 		}
 		if len(images) > 0 {
 			text = strings.TrimSpace(text + fmt.Sprintf("\n\n[%d images, not kept in the history]", len(images)))
+		}
+		// Open WebUI keeps its hidden tool calls in the chat, as answers
+		// without text.
+		if text = strings.TrimSpace(text); text == "" {
+			continue
 		}
 		if size+len(text) > protocol.MaxHistoryBytes || len(out) == protocol.MaxHistoryTurns {
 			break
