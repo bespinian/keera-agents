@@ -128,7 +128,12 @@ func (rn *Runner) bootstrap(w http.ResponseWriter, r *http.Request, a store.Agen
 
 // build makes the agent's bootstrap, without its key, and its version.
 func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap, error) {
-	tools, conn, err := rn.disp.Tools(ctx, a)
+	// The catalog says what its models can do, which shapes its tools too.
+	cat, catErr := rn.gw.Catalog(ctx, a.OrgID, a.ProjectID)
+	if catErr != nil {
+		cat = gateway.Catalog{}
+	}
+	tools, conn, err := rn.disp.Tools(ctx, a, cat)
 	if err != nil {
 		return protocol.Bootstrap{}, err
 	}
@@ -149,8 +154,7 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 	for _, k := range skills {
 		b.Skills = append(b.Skills, protocol.SkillRef{Name: k.Name, Description: k.Description, Version: k.Version()})
 	}
-	cat, err := rn.gw.Catalog(ctx, a.OrgID, a.ProjectID)
-	if err == nil {
+	if catErr == nil {
 		if m, ok := cat.Model(a.Model); ok {
 			b.Agent.TextOnly = !m.ReadsImages()
 		}
@@ -165,7 +169,7 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 			})
 		}
 	} else {
-		rn.log.Warn("could not read the agent's MCP servers from the gateway", "agent", a.ID, "error", err)
+		rn.log.Warn("could not read the agent's MCP servers from the gateway", "agent", a.ID, "error", catErr)
 	}
 	if a.Kind == store.KindWorkspace {
 		var werr error
@@ -176,7 +180,7 @@ func (rn *Runner) build(ctx context.Context, a store.Agent) (protocol.Bootstrap,
 	// Without the catalog, the bootstrap lacks the MCP servers and what the
 	// model reads. With no version, a task does not make the runtime swap a
 	// whole bootstrap for it, and the next whole one replaces it.
-	if err == nil {
+	if catErr == nil {
 		b.Version = version(b, a.GatewayKeyID)
 	}
 	return b, nil

@@ -373,6 +373,10 @@ type CatalogRef struct {
 	// Nil means the gateway is too old to say; it passes on as null, so the
 	// panel can tell.
 	Capabilities []string `json:"capabilities"`
+	// DisplayName and Description help people choose. An older gateway
+	// sends neither.
+	DisplayName string `json:"display_name,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // CallsTools reports whether the model calls tools, which agents and coding
@@ -385,6 +389,11 @@ func (m CatalogRef) CallsTools() bool {
 // say is taken to mean no.
 func (m CatalogRef) ReadsImages() bool {
 	return slices.Contains(m.Capabilities, "vision")
+}
+
+// Reasons reports whether the model reasons before it answers.
+func (m CatalogRef) Reasons() bool {
+	return slices.Contains(m.Capabilities, "reasoning")
 }
 
 // Model finds a model or router by its alias.
@@ -402,7 +411,8 @@ func Find(refs []CatalogRef, alias string) (CatalogRef, bool) {
 }
 
 type MCPRef struct {
-	Alias string `json:"alias"`
+	Alias       string `json:"alias"`
+	Description string `json:"description,omitempty"`
 }
 
 func (c *Client) Catalog(ctx context.Context, orgID, projectID string) (Catalog, error) {

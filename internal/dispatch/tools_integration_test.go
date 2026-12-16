@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bespinian/keera-agents/internal/connectors"
+	"github.com/bespinian/keera-agents/internal/gateway"
 	"github.com/bespinian/keera-agents/internal/id"
 	"github.com/bespinian/keera-agents/internal/protocol"
 	"github.com/bespinian/keera-agents/internal/store"
@@ -564,7 +565,7 @@ func TestFileSearchFindsWhatTheAgentMayRead(t *testing.T) {
 	box := e.bind(t, scout, e.conn(t, "org_a", filesKind, nil), "root", store.ModeFiles)
 
 	// Only a folder that can be searched is offered to files_search.
-	specs, _, err := e.d.Tools(e.ctx, scout)
+	specs, _, err := e.d.Tools(e.ctx, scout, gateway.Catalog{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -806,7 +807,7 @@ func TestToolsListWhatTheAgentIsBoundTo(t *testing.T) {
 	scout := e.agent(t, "org_a", "Scout", store.AccessOrg)
 	names := func(a store.Agent) []string {
 		t.Helper()
-		specs, _, err := e.d.Tools(e.ctx, a)
+		specs, _, err := e.d.Tools(e.ctx, a, gateway.Catalog{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -826,7 +827,7 @@ func TestToolsListWhatTheAgentIsBoundTo(t *testing.T) {
 	if !slices.Contains(got, "files_list") || !slices.Contains(got, "repo_open_change") {
 		t.Fatalf("bound: %v", got)
 	}
-	specs, _, _ := e.d.Tools(e.ctx, scout)
+	specs, _, _ := e.d.Tools(e.ctx, scout, gateway.Catalog{})
 	i := slices.IndexFunc(specs, func(s protocol.ToolSpec) bool { return s.Name == "files_list" })
 	if !strings.Contains(specs[i].Description, b.ID) {
 		t.Fatalf("files_list does not name the folder: %s", specs[i].Description)
@@ -908,7 +909,7 @@ func TestToolsOfSquadsOnlyForMembers(t *testing.T) {
 	scout := e.agent(t, "org_a", "Scout", store.AccessOrg)
 	has := func(name string) bool {
 		t.Helper()
-		specs, _, err := e.d.Tools(e.ctx, scout)
+		specs, _, err := e.d.Tools(e.ctx, scout, gateway.Catalog{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -925,7 +926,7 @@ func TestToolsOfSquadsOnlyForMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The prompt lists the squad, as it lists channels and folders.
-	_, conn, _ := e.d.Tools(e.ctx, scout)
+	_, conn, _ := e.d.Tools(e.ctx, scout, gateway.Catalog{})
 	if !slices.Contains(conn, protocol.Connected{ID: q.ID, What: protocol.ConnectedSquad, Service: "board", Name: "Tasks, which you lead"}) {
 		t.Fatalf("connected %+v", conn)
 	}
@@ -1011,7 +1012,7 @@ func TestFilesOrganize(t *testing.T) {
 	}
 
 	// The tools say where a deleted file goes.
-	specs, _, err := e.d.Tools(e.ctx, scout)
+	specs, _, err := e.d.Tools(e.ctx, scout, gateway.Catalog{})
 	if err != nil {
 		t.Fatal(err)
 	}

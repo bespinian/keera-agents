@@ -1,8 +1,11 @@
 package dispatch
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -17,6 +20,8 @@ const agentKey = "sk-agent-0123"
 // modelCall is what the fake gateway heard of one model call.
 type modelCall struct {
 	path, session, model, file, audio string
+	// images counts the pictures sent with a question.
+	images int
 }
 
 func (g *fakeGateway) model(w http.ResponseWriter, r *http.Request) {
@@ -45,11 +50,24 @@ func (g *fakeGateway) model(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Model    string `json:"model"`
 			Messages []struct {
-				Content string `json:"content"`
+				// Text, or parts when pictures go with it.
+				Content json.RawMessage `json:"content"`
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		c.model = in.Model
+		for _, m := range in.Messages {
+			var parts []struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(m.Content, &parts) == nil {
+				for _, p := range parts {
+					if p.Type == "image_url" {
+						c.images++
+					}
+				}
+			}
+		}
 		answer = fmt.Sprintf(`{"choices":[{"message":{"content":"%d messages"}}]}`, len(in.Messages))
 	}
 	g.mu.Lock()
@@ -142,4 +160,41 @@ func TestModelAskReachesOnlyTheAgentsModels(t *testing.T) {
 	if heard := e.gw.heard(); len(heard) != 1 || heard[0].model != "keera-think" || heard[0].session != task.ID {
 		t.Fatalf("gateway heard %+v", heard)
 	}
+}
+
+// A model that sees images is shown pictures from the agent's folders, once
+// the task may see them. One that does not see images is not asked to.
+func TestModelAskShowsPicturesToAModelThatSeesThem(t *testing.T) {
+	e := setup(t)
+	files := newFakeFiles()
+	connectors.Register(files)
+	scout := e.withModels(t, e.agent(t, "org_a", "Scout", store.AccessOrg), "", "keera-think", "keera-vision")
+	folder := e.bind(t, scout, e.conn(t, "org_a", filesKind, nil), "root", store.ModeFiles)
+	files.put("root", connectors.File{ID: "pic", Name: "receipt.png", MimeType: "image/png"}, tinyPNG(t))
+	files.put("root", connectors.File{ID: "doc", Name: "notes.txt", MimeType: "text/plain"}, "text")
+
+	task := taskFor(scout, "usr_ada", "ada@example.ch")
+	ask := func(model, file, want string) {
+		t.Helper()
+		e.call(t, scout, task, "model_ask", fmt.Sprintf(
+			`{"model":%q,"prompt":"What is it?","images":[{"folder":%q,"file_id":%q}]}`, model, folder.ID, file), want)
+	}
+	ask("keera-think", "pic", "does not see images")
+	ask("keera-vision", "pic", "list the folder first")
+	e.call(t, scout, task, "files_list", fmt.Sprintf(`{"folder":%q}`, folder.ID), "ok")
+	ask("keera-vision", "doc", "cannot be sent as a picture")
+	ask("keera-vision", "pic", "ok")
+	if heard := e.gw.heard(); len(heard) != 1 || heard[0].model != "keera-vision" || heard[0].images != 1 {
+		t.Fatalf("gateway heard %+v", heard)
+	}
+}
+
+// tinyPNG is a picture of one pixel.
+func tinyPNG(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
 }

@@ -61,6 +61,14 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.model(w, r)
 		return
 	}
+	if r.URL.Path == "/control/v1/service/catalog" && r.Header.Get("Authorization") == "Bearer "+serviceKey {
+		// keera-vision sees images; keera-think does not.
+		_, _ = w.Write([]byte(`{"project_id":"prj_1","projects":[],"models":[` +
+			`{"alias":"keera-think","kind":"model","capabilities":["tools","reasoning"]},` +
+			`{"alias":"keera-vision","kind":"model","capabilities":["tools","vision"]}],` +
+			`"transcription_models":[{"alias":"whisper","kind":"model","capabilities":[]}],"mcp_servers":[]}`))
+		return
+	}
 	if r.URL.Path != "/control/v1/service/users" || r.Header.Get("Authorization") != "Bearer "+serviceKey {
 		http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusTeapot)
 		return

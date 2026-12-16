@@ -39,8 +39,10 @@ func WorkspaceTask(a store.Agent) store.Task {
 
 // Tools lists the platform tools an agent may call, described with what it
 // is bound to, so the model knows the ids to use. It also lists what the
-// agent is connected to, for its prompt.
-func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolSpec, []protocol.Connected, error) {
+// agent is connected to, for its prompt. cat, the gateway's catalog, says
+// what its other models can do; an empty one, when the gateway did not
+// answer, leaves that out.
+func (d *Dispatcher) Tools(ctx context.Context, a store.Agent, cat gateway.Catalog) ([]protocol.ToolSpec, []protocol.Connected, error) {
 	bindings, err := d.st.AgentBindings(ctx, a.ID)
 	if err != nil {
 		return nil, nil, err
@@ -152,7 +154,7 @@ func (d *Dispatcher) Tools(ctx context.Context, a store.Agent) ([]protocol.ToolS
 				"required":["folder","query"]}`),
 		})
 	}
-	tools = append(tools, modelTools(a, folders)...)
+	tools = append(tools, modelTools(a, folders, cat)...)
 	tools = append(tools, codeTools(bindings)...)
 	tools = append(tools, apiTools(bindings)...)
 	conn := connected(bindings)
@@ -365,11 +367,13 @@ type toolArgs struct {
 	Draft     bool     `json:"draft"`
 	Model     string   `json:"model"`
 	Prompt    string   `json:"prompt"`
-	Query     string   `json:"query"`
-	Pages     string   `json:"pages"`
-	Slides    string   `json:"slides"`
-	Sheet     string   `json:"sheet"`
-	Part      int      `json:"part"`
+	// Images are pictures in folders to show a model it asks.
+	Images []fileRef `json:"images"`
+	Query  string    `json:"query"`
+	Pages  string    `json:"pages"`
+	Slides string    `json:"slides"`
+	Sheet  string    `json:"sheet"`
+	Part   int       `json:"part"`
 	// Files are the workspace's files the runtime sent with the call.
 	Files       []protocol.FileData `json:"files"`
 	ToSubfolder string              `json:"to_subfolder_id"`

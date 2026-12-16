@@ -48,16 +48,26 @@ func (c *Client) Transcribe(ctx context.Context, key, session, model, filename, 
 }
 
 // Ask sends one message to a chat model and returns its answer, as the agent
-// whose key it is.
-func (c *Client) Ask(ctx context.Context, key, session, model, prompt string) (string, error) {
+// whose key it is. images, as data URLs, go with it for a model that sees
+// them.
+func (c *Client) Ask(ctx context.Context, key, session, model, prompt string, images []string) (string, error) {
 	type message struct {
 		Role    string `json:"role"`
-		Content string `json:"content"`
+		Content any    `json:"content"`
+	}
+	// With pictures, the content is parts, as the chat API takes them.
+	var content any = prompt
+	if len(images) > 0 {
+		parts := []map[string]any{{"type": "text", "text": prompt}}
+		for _, url := range images {
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": url}})
+		}
+		content = parts
 	}
 	in := struct {
 		Model    string    `json:"model"`
 		Messages []message `json:"messages"`
-	}{Model: model, Messages: []message{{"user", prompt}}}
+	}{Model: model, Messages: []message{{"user", content}}}
 	raw, err := json.Marshal(in)
 	if err != nil {
 		return "", err

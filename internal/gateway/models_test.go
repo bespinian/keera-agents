@@ -58,8 +58,40 @@ func TestAskSendsOneMessage(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"4"}}]}`))
 	}))
 	defer srv.Close()
-	answer, err := New(srv.URL, "service").Ask(t.Context(), "sk-agent", "task_1", "keera-think", "2+2?")
+	answer, err := New(srv.URL, "service").Ask(t.Context(), "sk-agent", "task_1", "keera-think", "2+2?", nil)
 	if err != nil || answer != "4" {
+		t.Fatalf("Ask = %q, %v", answer, err)
+	}
+}
+
+// Pictures go with the question as parts of its content.
+func TestAskSendsPictures(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Messages []struct {
+				Content []struct {
+					Type     string `json:"type"`
+					Text     string `json:"text"`
+					ImageURL struct {
+						URL string `json:"url"`
+					} `json:"image_url"`
+				} `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Errorf("decode: %v", err)
+		}
+		parts := in.Messages[0].Content
+		if len(parts) != 2 || parts[0].Text != "What is this?" || parts[1].Type != "image_url" ||
+			parts[1].ImageURL.URL != "data:image/png;base64,AAAA" {
+			t.Errorf("parts = %+v", parts)
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"A cat."}}]}`))
+	}))
+	defer srv.Close()
+	answer, err := New(srv.URL, "service").Ask(t.Context(), "sk-agent", "task_1", "keera-vision", "What is this?",
+		[]string{"data:image/png;base64,AAAA"})
+	if err != nil || answer != "A cat." {
 		t.Fatalf("Ask = %q, %v", answer, err)
 	}
 }
@@ -74,7 +106,7 @@ func TestModelCallsPassOnTheGatewaysWords(t *testing.T) {
 	var heard []string
 	c := New(srv.URL, "service")
 	c.Observe(func(op, outcome string, _ time.Duration) { heard = append(heard, op+" "+outcome) })
-	_, err := c.Ask(t.Context(), "sk-agent", "", "keera-think", "hi")
+	_, err := c.Ask(t.Context(), "sk-agent", "", "keera-think", "hi", nil)
 	if err == nil || err.Error() != "this key's budget is spent" {
 		t.Fatalf("err = %v", err)
 	}
