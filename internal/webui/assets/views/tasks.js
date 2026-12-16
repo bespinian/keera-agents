@@ -63,7 +63,7 @@ export function taskList(ctx, { agentID = "", agents = [] }) {
   const filter = { agent_id: agentID, state: "", source: "" };
   const host = h("div");
   const toolbar = h("div", { class: "toolbar", hidden: true });
-  // The same place as the other screens' New buttons.
+  // The same place as the other screens' Create buttons.
   const head = agents.length
     ? listHead(null, [], { label: "Give a task", onClick: () => giveTask(ctx, { agents, pick: filter.agent_id }) })
     : null;

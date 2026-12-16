@@ -47,7 +47,7 @@ export async function workspacesView(ctx) {
   return h(
     "div",
     { class: "grid" },
-    listHead(null, null, { label: "New workspace", onClick: () => openNewWorkspace(ctx) }),
+    listHead(null, null, { label: "Create workspace", onClick: () => openNewWorkspace(ctx) }),
     noRuntime(ctx.state.me),
     workspaceTable(ctx, workspaces, all),
     sshKeysCard(ctx, keys.data || []),
@@ -145,7 +145,7 @@ async function openNewWorkspace(ctx) {
     return;
   }
   formModal({
-    title: "New workspace",
+    title: "Create workspace",
     subtitle: "A machine with a coding agent. Only its owner can get in.",
     wide: true,
     body: form.el,

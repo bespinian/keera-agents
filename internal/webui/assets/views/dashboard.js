@@ -45,7 +45,7 @@ export async function dashboardView(ctx) {
     return h(
       "div",
       { class: "grid" },
-      listHead(null, null, { label: "New agent", onClick: () => openNewAgent(ctx) }),
+      listHead(null, null, { label: "Create agent", onClick: () => openNewAgent(ctx) }),
       noRuntime(ctx.state.me),
       noAgents(),
     );

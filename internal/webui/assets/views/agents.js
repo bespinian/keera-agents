@@ -49,7 +49,7 @@ export async function agentsView(ctx) {
   return h(
     "div",
     {},
-    listHead(null, [], { label: "New agent", onClick: () => openNewAgent(ctx) }),
+    listHead(null, [], { label: "Create agent", onClick: () => openNewAgent(ctx) }),
     noRuntime(me),
     agents.length ? agentTable(ctx, agents) : noAgents(),
   );
@@ -185,7 +185,7 @@ export async function openNewAgent(ctx) {
     return;
   }
   formModal({
-    title: "New agent",
+    title: "Create agent",
     subtitle: "It runs in its own machine and calls models through Keera Gateway.",
     wide: true,
     body: form.el,

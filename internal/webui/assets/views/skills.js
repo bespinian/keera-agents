@@ -48,7 +48,7 @@ export async function skillsView(ctx) {
     "div",
     { class: "grid" },
     listHead(null, h("button", { class: "btn", onClick: () => uploadSkill(ctx) }, "Upload"), {
-      label: "New skill",
+      label: "Create skill",
       onClick: () => skillForm(ctx),
     }),
     table(
@@ -125,7 +125,7 @@ function skillForm(ctx, skill) {
     skill?.body || "",
   );
   formModal({
-    title: skill ? `Edit ${skill.name}` : "New skill",
+    title: skill ? `Edit ${skill.name}` : "Create skill",
     wide: true,
     body: h(
       "form",
@@ -365,7 +365,7 @@ function filesCard(ctx, skill) {
     {
       bodyClass: null,
       tools: skill.can_edit
-        ? h("button", { class: "btn btn-sm", onClick: () => fileForm(ctx, skill) }, icon(icons.plus), "Add file")
+        ? h("button", { class: "btn btn-sm", onClick: () => fileForm(ctx, skill) }, icon(icons.plus), "Create file")
         : null,
     },
   );
@@ -380,7 +380,7 @@ function viewFile(path, content) {
   modal({ title: path, wide: true, body: h("pre", { class: "prompt-text mono" }, content) });
 }
 
-/** fileForm adds a file to the skill, or changes the one at path. */
+/** fileForm creates a file in the skill, or changes the one at path. */
 function fileForm(ctx, skill, path) {
   const files = skill.files || {};
   const name = h("input", {
@@ -392,7 +392,7 @@ function fileForm(ctx, skill, path) {
   });
   const content = h("textarea", { class: "input mono", rows: 16 }, path ? files[path] : "");
   formModal({
-    title: path ? `Edit ${path}` : "Add a file",
+    title: path ? `Edit ${path}` : "Create a file",
     wide: true,
     body: h(
       "form",
@@ -400,7 +400,7 @@ function fileForm(ctx, skill, path) {
       field("Path", name, "Where it is in the skill's folder. Refer to it by this path in the instructions."),
       field("Content", content, "Text only, such as Markdown, CSV or a script."),
     ),
-    submitLabel: path ? "Save" : "Add file",
+    submitLabel: path ? "Save" : "Create file",
     done: () => `${name.value.trim()} saved`,
     ctx,
     submit: () => {

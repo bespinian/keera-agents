@@ -96,7 +96,7 @@ export async function squadsView(ctx) {
   return h(
     "div",
     { class: "grid" },
-    listHead(null, null, { label: "New squad", onClick: () => squadForm(ctx, agents) }),
+    listHead(null, null, { label: "Create squad", onClick: () => squadForm(ctx, agents) }),
     table(
       [
         {
@@ -187,7 +187,7 @@ function squadForm(ctx, agents, squad) {
     return row.el;
   });
   formModal({
-    title: squad ? `Edit ${squad.name}` : "New squad",
+    title: squad ? `Edit ${squad.name}` : "Create squad",
     wide: true,
     body: h(
       "form",
@@ -548,7 +548,7 @@ export async function squadView(ctx) {
   function newCard(status) {
     const f = cardFields({ status });
     formModal({
-      title: "New card",
+      title: "Create card",
       subtitle: squad.name,
       wide: true,
       body: h("form", {}, f.el),
@@ -767,7 +767,7 @@ export async function squadView(ctx) {
     // On a wide screen the buttons move to the topbar; the members stay here.
     listHead(members.length ? memberChips(ctx, squad) : null, [
       squadMenu,
-      h("button", { class: "btn btn-primary", onClick: () => newCard("backlog") }, icon(icons.plus), "New card"),
+      h("button", { class: "btn btn-primary", onClick: () => newCard("backlog") }, icon(icons.plus), "Create card"),
     ]),
     members.length
       ? null

@@ -666,7 +666,7 @@ export function openScheduleEditor(ctx, { schedule = null, agent = null, agents 
   loadReplies();
 
   formModal({
-    title: schedule ? `Edit ${s.name}` : "New schedule",
+    title: schedule ? `Edit ${s.name}` : "Create schedule",
     subtitle: agent ? `For ${agent.name}` : schedule ? `For ${s.agent_name}` : null,
     wide: true,
     body: h(

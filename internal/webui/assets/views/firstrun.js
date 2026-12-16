@@ -21,7 +21,7 @@ export function firstRun(ctx, setup, agents) {
       done: setup.agents > 0,
       body:
         "An agent is an assistant with its own machine. Give it " + "instructions, a model and the tools it may use.",
-      action: { label: "New agent", run: () => openNewAgent(ctx) },
+      action: { label: "Create agent", run: () => openNewAgent(ctx) },
     },
     {
       title: "Connect your services",
