@@ -160,15 +160,25 @@ func (c *Client) Open(ctx context.Context, conn connectors.Connection) (Site, er
 		}
 		return s, nil
 	}
-	id, ok := c.clouds.Get(s.Base, time.Now())
-	if !ok {
-		if id, err = c.cloudID(ctx, s); err != nil {
-			return Site{}, err
-		}
-		c.clouds.Put(s.Base, id, time.Now())
+	id, err := c.cloudOf(ctx, s, c.cloudID)
+	if err != nil {
+		return Site{}, err
 	}
 	s.API = c.gateway(id)
 	return s, nil
+}
+
+// cloudOf is the site's cloud id, from the cache or else from lookup.
+func (c *Client) cloudOf(ctx context.Context, s Site, lookup func(context.Context, Site) (string, error)) (string, error) {
+	if id, ok := c.clouds.Get(s.Base, time.Now()); ok {
+		return id, nil
+	}
+	id, err := lookup(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	c.clouds.Put(s.Base, id, time.Now())
+	return id, nil
 }
 
 func (c *Client) gateway(cloudID string) string {
@@ -178,28 +188,32 @@ func (c *Client) gateway(cloudID string) string {
 func (s Site) fingerprint() string { return web.Fingerprint(s.Base, s.email, s.token) }
 
 // viaGateway is the site with its calls sent through Atlassian's gateway,
-// for a scoped API token. The site names its cloud id to anyone.
+// for a scoped API token.
 func (c *Client) viaGateway(ctx context.Context, s Site) (Site, error) {
-	id, ok := c.clouds.Get(s.Base, time.Now())
-	if !ok {
-		req, err := web.NewJSONRequest(ctx, http.MethodGet, origin(s.Base)+"/_edge/tenant_info", nil)
-		if err != nil {
-			return Site{}, err
-		}
-		var info struct {
-			CloudID string `json:"cloudId"`
-		}
-		if err := web.DoJSON(c.hc, req, c.service, web.MaxJSON, c.fail, &info); err != nil {
-			return Site{}, err
-		}
-		if info.CloudID == "" {
-			return Site{}, fmt.Errorf("found no Atlassian Cloud site at %s", s.Base)
-		}
-		id = info.CloudID
-		c.clouds.Put(s.Base, id, time.Now())
+	id, err := c.cloudOf(ctx, s, c.tenantID)
+	if err != nil {
+		return Site{}, err
 	}
 	s.API = c.gateway(id)
 	return s, nil
+}
+
+// tenantID asks the site for its cloud id, which it names to anyone.
+func (c *Client) tenantID(ctx context.Context, s Site) (string, error) {
+	req, err := web.NewJSONRequest(ctx, http.MethodGet, origin(s.Base)+"/_edge/tenant_info", nil)
+	if err != nil {
+		return "", err
+	}
+	var info struct {
+		CloudID string `json:"cloudId"`
+	}
+	if err := web.DoJSON(c.hc, req, c.service, web.MaxJSON, c.fail, &info); err != nil {
+		return "", err
+	}
+	if info.CloudID == "" {
+		return "", fmt.Errorf("found no Atlassian Cloud site at %s", s.Base)
+	}
+	return info.CloudID, nil
 }
 
 // cloudID finds the site among those the person let the app reach.

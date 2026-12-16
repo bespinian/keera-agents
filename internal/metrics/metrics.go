@@ -69,7 +69,7 @@ func New(version string) *Registry {
 	r.starts = r.counter("keera_agents_machine_starts_total",
 		"Containers created for agents and workspaces.", "kind", "outcome")
 	r.folderChecks = r.counter("keera_agents_folder_checks_total",
-		"Checks of watched folders for new files.", "kind", "outcome")
+		"Checks of watched folders for new files, and of watched mailboxes for new mail.", "kind", "outcome")
 	r.gatewayCalls = r.histogram("keera_agents_gateway_call_duration_seconds",
 		"How long a call to Keera Gateway took: ok, 4xx, 5xx, unreachable, or error for an answer it could not read.",
 		callBuckets, "op", "outcome")
@@ -130,7 +130,7 @@ func (r *Registry) MachineStart(kind, outcome string) {
 	}
 }
 
-// FolderCheck records one check of a watched folder.
+// FolderCheck records one check of a watched folder or mailbox.
 func (r *Registry) FolderCheck(kind, outcome string) {
 	if r != nil {
 		r.folderChecks.inc(kind, outcome)
